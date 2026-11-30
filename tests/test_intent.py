@@ -99,7 +99,7 @@ def test_ping_dhruv_asks_before_sending(ai_router, contacts):
     ai_router.append(tool_call("whatsapp_message", contact="dhruv", message="I'm running late"))
     ctx = make_ctx(["no"])
     assert handle(ctx, "ping dhruv that i'm running late") == "whatsapp message"
-    assert ctx.voice.said == ["Send 'I'm running late' to Dhruv?", "Okay, I didn't send it."]
+    assert ctx.voice.said == ["Dhruv ko bhejun: 'I'm running late'?", "Theek hai, nahi bheja."]
     assert contacts == []  # nothing sent without a yes
 
     ai_router.append(tool_call("whatsapp_message", contact="dhruv", message="I'm running late"))
@@ -232,7 +232,7 @@ def test_send_the_same_to_riya(ai_router, contacts):
     assert handle(ctx, "send the same to riya") == "whatsapp message"
     context = ai_router.requests[0]["payload"]["messages"][0]["content"]
     assert "send a whatsapp to dhruv saying the demo is at 5" in context
-    assert ctx.voice.said[-2] == "Send 'The demo is at 5' to Riya?"
+    assert ctx.voice.said[-2] == "Riya ko bhejun: 'The demo is at 5'?"
     assert len([u for u in contacts if u != "enter"]) == 2
 
 
@@ -251,7 +251,8 @@ RISKY = {"power", "whatsapp_message", "email_draft", "calendar_add", "calendar_c
          "git_pull", "run_project",
          # laptop control: files change, typing, restarting an app
          "rename_file", "move_file", "delete_file", "type_text", "restart_app",
-         "forget_memory"}  # asks before forgetting
+         "forget_memory",  # asks before forgetting
+         "delete_contact", "whatsapp_call"}  # Google Contacts syncs to the phone; a call rings someone
 
 
 def test_risky_tools_are_marked():
@@ -386,3 +387,51 @@ def test_gemini_function_declarations_and_call(monkeypatch, laptop):
     assert set(declarations) <= {"volume", "media", "web_search", "reply", "play"}  # the shortlist
     assert "required" not in intent.gemini_tools()[0]["functionDeclarations"][
         [d["name"] for d in intent.gemini_tools()[0]["functionDeclarations"]].index("air_quality")]["parameters"]
+
+
+# ---------------------------------------------------------------- never "no tool" for something a skill can do
+def cant_do(text, alternative=""):
+    return tool_call("reply", text=text, kind="cant_do", alternative=alternative)
+
+
+def test_cant_do_is_retried_with_the_matching_skill(ai_router):
+    """A skill's keywords match ("reminder laga"), so "koi tool nahi hai" is never the answer."""
+    ai_router.append(cant_do("Reminder main abhi nahi laga sakta, koi tool nahi hai."))
+    ai_router.append(tool_call("reminder", when="in 10 minutes", message="take medicine"))
+    ctx = make_ctx()
+    assert handle(ctx, "dawai ka reminder laga do 10 minute mein") == "reminder"
+    assert "take medicine" in ctx.voice.last and "tool" not in " ".join(ctx.voice.said)
+    retry = ai_router.requests[1]["payload"]
+    assert {t["function"]["name"] for t in retry["tools"]} == {"reminder", "reply"}
+    assert "Jarvis CAN do this" in retry["messages"][0]["content"]
+
+
+def test_cant_do_reply_text_is_also_retried(ai_router, monkeypatch):
+    from jarvis.skills import notes as notes_skill
+
+    ai_router.append(text_reply("Sorry, I can't do that, I don't have a tool for timers."))
+    ai_router.append(tool_call("timer", duration="5 minutes"))
+    assert handle(make_ctx(), "chai ke liye timer laga de 5 minute") == "timer"
+    notes_skill.cancel_all_timers()
+
+
+def test_cant_do_without_matching_keywords_is_not_retried(ai_router):
+    ai_router.append(cant_do("Pizza order karna mere bas ka nahi.", "open swiggy"))
+    ctx = make_ctx()
+    assert handle(ctx, "ek pizza order kar do") == "offer"
+    assert len(ai_router.requests) == 1
+
+
+def test_a_failed_retry_keeps_the_first_answer(ai_router):
+    ai_router.append(cant_do("Main ye nahi kar sakta.", "open settings"))
+    ai_router.append(cant_do("Still no."))
+    ctx = make_ctx()
+    handle(ctx, "dawai ka reminder laga do")
+    assert len(ai_router.requests) == 2
+    assert ctx.voice.said[0].startswith("Main ye nahi kar sakta")
+
+
+def test_keyword_tools_need_every_word():
+    assert "save_contact" in intent.keyword_tools("riya ka number save kar")
+    assert "save_contact" not in intent.keyword_tools("save this file")
+    assert intent.keyword_tools("chrome khol", min_words=2) == []  # single words never force a retry

@@ -445,8 +445,8 @@ def list_open(ctx, command, match):
 
 @skill("restart app", r"^(?:please\s+)?(?:restart|relaunch|reopen|reload)\s+(?:the\s+|my\s+)?(.+?)(?:\s+app)?$",
        rf"{hi.LEAD}(.+?)\s+(?:restart|dobara\s+(?:khol|chalu)){hi.KAR}$",
-       category="apps", help=["restart Spotify"], params={"app": "app to restart, e.g. spotify"},
-       command="restart {app}", risky=True, confirms=True)
+       category="apps", help=["restart Spotify", 'Spotify restart kar'], params={"app": "app to restart, e.g. spotify"},
+       command="restart {app}", risky=True, confirms=True, keywords=('restart kar', 'dobara chala'))
 def restart_app(ctx, command, match):
     from jarvis.skills import apps
 

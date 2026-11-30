@@ -167,6 +167,11 @@ def find_recipient(service, name):
     close = difflib.get_close_matches(name, list(emails), n=1, cutoff=0.75)
     if close:
         return close[0].title(), emails[close[0]]
+    from jarvis.skills import contacts
+
+    found = contacts.lookup_email(name)  # Jarvis contacts -> Google Contacts -> recent mail
+    if found:
+        return found
     return recent_address(service, name)
 
 
@@ -265,7 +270,7 @@ def create_draft(service, to, subject, body):
 @skill("email draft",
        rf"^(?:please\s+)?(?:send|write|draft|compose)\s+(?:an?\s+)?(?:new\s+)?{MAIL}\s+to\s+(.+)$",
        rf"^(?:please\s+)?(?:e-?\s?mail|mail)\s+(?!(?:from|to me)\b)(.+)$",
-       category="email", help=["email Dhruv saying the demo is at 5", "write an email to Riya about the trip"], params={"to": "contact name or email address", "message": "the email text", "subject?": "short subject"}, command="email {to}[ about {subject}] saying {message}", risky=True, confirms=True)
+       category="email", help=["email Dhruv saying the demo is at 5", "write an email to Riya about the trip", 'Dhruv ko email kar ki demo 5 baje hai'], params={"to": "contact name or email address", "message": "the email text", "subject?": "short subject"}, command="email {to}[ about {subject}] saying {message}", risky=True, confirms=True, keywords=('email bhej', 'mail bhej', 'email likh', 'mail kar', 'email kar'))
 @friendly_errors
 def email_draft(ctx, command, match):
     parsed = parse_compose(match.group(1))
@@ -302,9 +307,11 @@ def connect_google(ctx, command, match):
         return ("First I need a Google OAuth client file. I've printed the setup steps in the terminal and the log, "
                 "and they're in the README too. Save the file as data, google credentials dot json, "
                 "then say connect google again.")
-    if google_auth.is_connected() and not ctx.confirm("Google is already connected. Do you want to sign in again?"):
+    adding_contacts = google_auth.is_connected() and not google_auth.has_scope(google_auth.CONTACTS_SCOPE)
+    if google_auth.is_connected() and not adding_contacts and             not ctx.confirm("Google is already connected. Do you want to sign in again?"):
         return "Okay, keeping the current connection."
-    ctx.say("I'm opening Google sign-in in your browser. Choose your account and allow access.")
+    ctx.say("I'm opening Google sign-in in your browser. Choose your account and allow access"
+            + (", including Contacts." if adding_contacts else "."))
     try:
         google_auth.run_flow()
     except Exception as exc:
@@ -313,7 +320,7 @@ def connect_google(ctx, command, match):
     from jarvis.skills import calendar
 
     calendar.start_reminders(ctx)
-    return "Google is connected. Try: check my email, or what's on my calendar today."
+    return "Google is connected. Try: check my email, what's on my calendar today, or save contact Riya."
 
 
 @skill("disconnect google", r"\b(?:disconnect|unlink|sign out of|log ?out of|remove)\s+(?:my\s+)?(?:google|gmail)"

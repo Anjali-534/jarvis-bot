@@ -141,9 +141,9 @@ def _radio_toggle(ctx, kind, on, label):
        rf"{hi.LEAD}{WIFI}\s+(band|bandh|bnd|off|on|chalu|chaalu|shuru){hi.KAR}$",
        rf"^(?:what(?:'s| is)\s+(?:the\s+|my\s+)?)?{WIFI}\s+(status)\??$", rf"^(?:is|am i on)\s+(?:the\s+)?{WIFI}\s+(on|off|connected|working)\??$",
        rf"^(?:which|what)\s+{WIFI}\s+(?:am i|is it|network am i)\s+(?:on|connected to)\??()$",
-       category="settings", help=["turn off wifi", "wifi status", "yaar wifi band kar de"],
+       category="settings", help=["turn off wifi", "wifi status", "yaar wifi band kar de", 'wifi band kar'],
        params={"state": ["on", "off", "status"]}, command=lambda a: "wifi status" if a.get("state") == "status"
-       else f"turn {a.get('state', 'on')} wifi")
+       else f"turn {a.get('state', 'on')} wifi", keywords=('wifi band', 'wifi chalu', 'wifi on', 'wifi off'))
 def wifi(ctx, command, match):
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
@@ -189,8 +189,8 @@ def connect(ctx, command, match):
        r"^(?:please\s+)?(?:enable|disable)\s+(?:the\s+)?bluetooth()$", r"^bluetooth\s+(on|off|status)$",
        rf"{hi.LEAD}bluetooth\s+(band|bandh|bnd|off|on|chalu|chaalu|shuru){hi.KAR}$",
        r"^is\s+(?:the\s+)?bluetooth\s+(on|off)\??$",
-       category="settings", help=["turn on Bluetooth"], params={"state": ["on", "off"]},
-       command="turn {state} bluetooth")
+       category="settings", help=["turn on Bluetooth", 'bluetooth chalu kar'], params={"state": ["on", "off"]},
+       command="turn {state} bluetooth", keywords=('bluetooth chalu', 'bluetooth band', 'bluetooth on', 'bluetooth off'))
 def bluetooth(ctx, command, match):
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
@@ -261,8 +261,8 @@ def set_theme(values):
        r"^(dark|light)\s+(?:mode|theme)(?:\s+(on|off|please|kar\w*|laga\w*|chalu))?$", r"^(?:toggle)\s+(dark|light)?\s*(?:mode|theme)()$",
        rf"{hi.LEAD}(dark|light)\s+(?:mode|theme)(?:\s+(?:laga|lagao|laga do|laga de|kar|karo|kar do|kar de|chalu|on)"
        rf"(?:\s+(?:na|please|yaar))*)?()$",
-       category="settings", help=["dark mode on", "switch to light mode"],
-       tool="theme", params={"mode": ["dark", "light"]}, command="switch to {mode} mode")
+       category="settings", help=["dark mode on", "switch to light mode", 'dark mode chalu kar'],
+       tool="theme", params={"mode": ["dark", "light"]}, command="switch to {mode} mode", keywords=('dark mode', 'light mode'))
 def dark_mode(ctx, command, match):
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
@@ -329,8 +329,8 @@ def set_dnd(on):
        r"^(?:do not disturb|dnd|focus mode|focus assist)(?:\s+(on|off|mode))?$",
        r"^(?:please\s+)?(?:don't|do not) disturb me()$",
        rf"{hi.LEAD}(?:do not disturb|dnd|notifications?)\s+(band|bandh|off|on|chalu){hi.KAR}$",
-       category="settings", help=["do not disturb on", "DND off"], tool="do_not_disturb",
-       params={"state": ["on", "off"]}, command="do not disturb {state}")
+       category="settings", help=["do not disturb on", "DND off", 'DND chalu kar'], tool="do_not_disturb",
+       params={"state": ["on", "off"]}, command="do not disturb {state}", keywords=('dnd', 'disturb mat', 'do not disturb'))
 def do_not_disturb(ctx, command, match):
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
@@ -370,7 +370,7 @@ def set_battery_saver_threshold(percent):
 
 
 @skill("battery saver", r"\b(?:battery|energy)\s+saver\b", r"\bsave (?:the )?battery\b",
-       category="settings", help=["battery saver on"], params={"state": ["on", "off"]}, command="battery saver {state}")
+       category="settings", help=["battery saver on", 'battery saver chalu kar'], params={"state": ["on", "off"]}, command="battery saver {state}", keywords=('battery saver', 'battery bacha'))
 def battery_saver(ctx, command, match):
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
@@ -397,8 +397,8 @@ def battery_saver(ctx, command, match):
 
 
 @skill("power mode", r"\b(?:power|performance)\s+mode\b", r"\bbest\s+(?:performance|power efficiency|battery life)\b",
-       r"\b(?:balanced)\s+(?:mode|power)\b", category="settings", help=["best performance mode", "balanced power mode"],
-       params={"mode": ["best performance", "balanced", "best power efficiency"]}, command="power mode {mode}")
+       r"\b(?:balanced)\s+(?:mode|power)\b", category="settings", help=["best performance mode", "balanced power mode", 'best performance mode laga'],
+       params={"mode": ["best performance", "balanced", "best power efficiency"]}, command="power mode {mode}", keywords=('power mode', 'performance mode'))
 def power_mode(ctx, command, match):
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
@@ -742,9 +742,10 @@ def open_settings_page(page):
 @skill("open settings page", r"^(?:please\s+)?(?:open|show|go to|take me to)\s+(?:the\s+|my\s+)?(.+?)\s+settings?(?:\s+page)?$",
        r"^(?:please\s+)?(?:open\s+)?settings?\s+(?:for|of)\s+(?:the\s+|my\s+)?(.+)$",
        rf"{hi.LEAD}(.+?)\s+(?:ki|ke|ka)\s+settings?{hi.OPEN}$",
-       category="settings", help=["open display settings", "open bluetooth settings", "open update settings"],
+       rf"{hi.LEAD}(?!.*\b(?:ki|ke|ka)\s+settings?\b)(.+?)\s+settings?(?:\s+page)?{hi.OPEN}$",  # "display settings khol"
+       category="settings", help=["open display settings", "open bluetooth settings", "open update settings", 'display settings khol'],
        tool="settings_page", params={"page": "e.g. display, sound, wifi, bluetooth, battery, apps, updates, privacy"},
-       command="open {page} settings")
+       command="open {page} settings", keywords=('settings khol', 'settings page'))
 def open_settings(ctx, command, match):
     from jarvis.skills import app_index
 

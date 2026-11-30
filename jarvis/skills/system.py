@@ -67,11 +67,11 @@ def _steps(command, default=5):
 
 
 @skill("volume up", r"\bvolume up\b", r"\b(?:increase|raise|turn up)\s+(?:the\s+)?volume\b", r"\bturn (?:it|the volume) up\b",
-       r"\blouder\b", r"\bvolume (?:higher|increase)\b", category='laptop', help=['volume up', 'volume up by 20'], tool="volume",
+       r"\blouder\b", r"\bvolume (?:higher|increase)\b", category='laptop', help=['volume up', 'volume up by 20', 'awaaz badha do'], tool="volume",
        also=("volume down", "mute", "set volume", "app volume"),
        params={"direction": ["up", "down", "mute", "set"], "amount?": ("integer", "percent to change by, or the level for set"),
                "app?": "only this app's volume, e.g. spotify, chrome"},
-       command=lambda a: _volume_command(a))
+       command=lambda a: _volume_command(a), keywords=('awaaz badha', 'awaaz kam', 'volume badha', 'volume kam'))
 @windows_only
 def volume_up(ctx, command, match):
     press("volumeup", _steps(command))
@@ -106,7 +106,7 @@ def media(action, key):
        r"^(?:please\s+)?play(?:\s+it)?$", r"\bplay\s*pause\b", r"^(?:stop|pause) the (?:music|song|video)$",
        r"^(?:yaar\s+)?(?:gaana|gana|music|video)\s+(?:roko|rok do|band karo|band kar|band kar do|pause karo|pause kar)$",
        r"^(?:yaar\s+)?(?:gaana|gana|music|video)\s+(?:chalao|chala do|play karo|resume karo)$",
-       category='laptop', help=['pause the music', 'resume'], tool="media", also=("next track", "previous track"), params={"action": ["pause", "resume", "next", "previous"]}, command=lambda a: {"pause": "pause the music", "resume": "resume", "next": "next song", "previous": "previous song"}.get(a.get("action")))
+       category='laptop', help=['pause the music', 'resume', 'gaana rok do'], tool="media", also=("next track", "previous track"), params={"action": ["pause", "resume", "next", "previous"]}, command=lambda a: {"pause": "pause the music", "resume": "resume", "next": "next song", "previous": "previous song"}.get(a.get("action")), keywords=('gaana rok', 'music rok', 'pause kar', 'resume kar'))
 @windows_only
 def play_pause(ctx, command, match):
     if re.search(r"\b(?:pause|stop|roko|rok|band)\b", command) and "play pause" not in command:
@@ -244,7 +244,7 @@ def cancel_shutdown(ctx, command, match):
        r"\bshut\s?down\b(?:\s+(?:the|my))?\s+(?:laptop|pc|computer|system|machine)\b",
        r"\b(?:restart|reboot)\b(?:\s+(?:the|my))?\s+(?:laptop|pc|computer|system|machine)\b",
        r"^(?:(?:yaar|zara|please|bhai)\s+)*(?:laptop|pc|computer|system)\s+(?:band|bandh|shut\s?down|restart|reboot)"
-       r"(?:\s+(?:kar|karo|kar do|kar de|kar dena|de|do))?(?:\s+(?:na|please|yaar))*$", category='laptop', help=['shut down the laptop', 'restart in 10 minutes'], params={"action": ["shutdown", "restart"], "delay?": "e.g. 10 minutes"}, command=lambda a: ("shut down" if a.get("action") == "shutdown" else "restart") + " the laptop" + (f" in {a['delay']}" if a.get("delay") else ""), risky=True, confirms=True)
+       r"(?:\s+(?:kar|karo|kar do|kar de|kar dena|de|do))?(?:\s+(?:na|please|yaar))*$", category='laptop', help=['shut down the laptop', 'restart in 10 minutes', 'laptop band kar do'], params={"action": ["shutdown", "restart"], "delay?": "e.g. 10 minutes"}, command=lambda a: ("shut down" if a.get("action") == "shutdown" else "restart") + " the laptop" + (f" in {a['delay']}" if a.get("delay") else ""), risky=True, confirms=True, keywords=('laptop band', 'shutdown kar', 'restart kar', 'laptop restart'))
 @windows_only
 def power(ctx, command, match):
     restart = bool(re.search(r"\b(?:restart|reboot)\b", command))

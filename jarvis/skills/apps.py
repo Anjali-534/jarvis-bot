@@ -157,8 +157,8 @@ def open_target(name, ctx=None):
 
 @skill("open", r"^(?:please\s+)?(?:open|launch|start|run)\s+(?:up\s+)?(.+)$",
        rf"{hi.LEAD}{hi.MY}(.+?){hi.OPEN}$",
-       category='apps', help=['open Chrome', 'open VS Code and Notepad', 'open GitHub', 'open Gmail in Chrome'],
-       params={"target": "app or website, e.g. chrome, notepad, github"}, command="open {target}")
+       category='apps', help=['open Chrome', 'open VS Code and Notepad', 'open GitHub', 'open Gmail in Chrome', 'Chrome khol'],
+       params={"target": "app or website, e.g. chrome, notepad, github"}, command="open {target}", keywords=('khol', 'kholo', 'open kar'))
 def open_skill(ctx, command, match):
     opened = [o for o in (open_target(name, ctx) for name in split_targets(match.group(1))) if o]
     if not opened:
@@ -173,8 +173,8 @@ def kill(image):
 
 @skill("close", r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:the\s+|my\s+)?(.+)$",
        rf"{hi.LEAD}(.+?){hi.CLOSE}$",
-       category='apps', help=['close Chrome', 'close this tab'], params={"target": "app to close, e.g. chrome"},
-       command="close {target}", risky=True)
+       category='apps', help=['close Chrome', 'close this tab', 'Chrome band kar'], params={"target": "app to close, e.g. chrome"},
+       command="close {target}", risky=True, keywords=('app band', 'window band', 'close kar'))
 def close_skill(ctx, command, match):
     from jarvis.skills import app_index
 

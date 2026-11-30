@@ -146,3 +146,43 @@ class FakeSpotify:
 
     def shuffle(self, state):
         self.calls.append(("shuffle", state))
+
+
+def person(name, phone="", email="", resource="people/c1"):
+    return {"resourceName": resource, "etag": "etag-" + resource, "names": [{"displayName": name}],
+            "phoneNumbers": [{"value": phone, "canonicalForm": phone}] if phone else [],
+            "emailAddresses": [{"value": email}] if email else []}
+
+
+class FakePeople:
+    """people().searchContacts / createContact / updateContact / deleteContact / connections().list."""
+
+    def __init__(self, contacts=()):
+        self.contacts = list(contacts)
+        self.searches, self.created, self.updated, self.deleted = [], [], [], []
+
+    def people(self):
+        return self
+
+    def connections(self):
+        return self
+
+    def searchContacts(self, query, readMask, pageSize):
+        self.searches.append(query)
+        hits = [p for p in self.contacts if query and query.lower() in p["names"][0]["displayName"].lower()]
+        return _Request({"results": [{"person": p} for p in hits[:pageSize]]})
+
+    def createContact(self, body, personFields):
+        self.created.append(body)
+        return _Request({"resourceName": f"people/new{len(self.created)}"})
+
+    def updateContact(self, resourceName, updatePersonFields, body, personFields):
+        self.updated.append((resourceName, updatePersonFields, body))
+        return _Request({"resourceName": resourceName})
+
+    def deleteContact(self, resourceName):
+        self.deleted.append(resourceName)
+        return _Request({})
+
+    def list(self, resourceName, personFields, pageSize):
+        return _Request({"totalPeople": len(self.contacts)})

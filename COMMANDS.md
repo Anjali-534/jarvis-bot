@@ -80,6 +80,14 @@ Live Indian CPCB AQI for any area or pincode. Jarvis remembers your area for the
 - "Restart Spotify" / "close all apps" (asks first; terminals are left alone)
 - "Refresh apps" (rebuilds the installed-apps list; it also refreshes itself daily)
 
+### Doing things inside an app (the app agent; needs the AI key)
+- "Notepad mein likh 'shopping list'" / "In Notepad, write Hello" (always in a new tab; your open files are never changed)
+- "Calculator mein 45 into 12 kar" (says the result)
+- "Chrome mein new tab khol aur YouTube search kar lofi"
+- "Settings mein Bluetooth wala page khol"
+
+Jarvis reads the app's controls through Windows UI Automation and does **one step at a time** (at most 10), printing each step in the terminal. It asks before anything that sends, buys, deletes, submits or changes account settings; it never types passwords, OTPs, PINs or card/bank details; it refuses banking and payment apps and pages; and if an app shows nothing it can read, it says so instead of guessing where to click. **Stop it at once** with **Ctrl+Alt+J**, by sending "ruk" / "stop" from the phone, or by answering "ruk" to its question. Works with Notepad, Calculator, Chrome, Edge, Firefox, Settings, Paint, File Explorer, Office, Teams and a few more (WhatsApp, Spotify and VS Code have their own commands).
+
 ## Laptop controls
 - "Volume up" / "volume up by 20" / "turn down the volume" / "mute" / "volume 30"
 - "Pause the music" / "resume" / "play" / "next song" / "previous song" (these go to whatever is playing: Spotify, YouTube in Chrome, VLC...; otherwise the media keys)
@@ -179,23 +187,41 @@ Jarvis remembers things for good, like a friend. Memories are kept in `data/memo
 - Never saved: passwords, OTPs, PINs, card and bank numbers, Aadhaar, PAN ("Ye mat bata mujhe yaar, kahin safe jagah rakh").
 - Health and sad personal memories are never brought up unless you bring the topic up first.
 
-## Notes and reminders
-- "Take a note buy milk" / "note down the meeting is at 5"
+## Notes, reminders and alarms
+- "Take a note buy milk" / "note down the meeting is at 5" / "ek note bana doodh lana hai"
 - "Read my notes" / "clear my notes" (asks first)
 - "Remind me in 10 minutes to drink water" / "remind me at 6 pm to call mom" / "remind me in an hour and 30 minutes to stretch"
 - "Set a timer for 5 minutes"
 - "What are my reminders" / "cancel my reminders"
 
-Reminders only work while Jarvis is running.
+Reminders only work while Jarvis is running. For something that must wake you, use an alarm:
+
+- "Alarm laga 6:30 baje" / "kal subah 7 baje uthana" / "set an alarm for 5 pm called gym" / "wake me up at 6 am"
+- "Har weekday 7 baje alarm" / "alarm for 6 am every day" / "every Monday and Friday at 8:15 am alarm"
+- "List my alarms" / "kaun se alarm lage hain"
+- "Cancel the 7 am alarm" / "gym wala alarm hata do" / "cancel all alarms" (asks first)
+- While it rings: "snooze" / "5 minute aur", "band kar" / "stop"
+
+Jarvis confirms the time first ("Kal subah 7:00 ka alarm lagaun?"). Each alarm is a Windows Task Scheduler task ("Jarvis Alarm 3"), so **it rings even when Jarvis is closed**, and it can wake the laptop from sleep where the hardware allows (not from shut down). Ringing: a loud alarm sound (volume raised to at least 60% and put back afterwards), a small always-on-top window with **Stop** and **Snooze 5 min**, "Uth ja! 7 baj gaye", and a Telegram message if the phone remote is paired. After 5 minutes it stops by itself and the alarm is logged as missed. Uninstalling Jarvis removes its alarm tasks.
+
+## Contacts
+- "Save contact Riya 98765 43210" / "Riya ka number save kar" (asks for the number) / "contact add karo mummy 9876543210"
+- "Riya ka number kya hai?" / "what's Dhruv's number"
+- "Update Riya's number" / "Riya ka number change kar 98765 00000"
+- "Delete contact Riya" / "Riya ka contact delete kar" (asks first)
+- "How many contacts do I have" / "list my contacts"
+
+Numbers are saved as +91 numbers. Jarvis asks before saving, and if a similar name is already saved it asks whether to update that one. With Google connected (and the Contacts permission: say "connect google" once more if you connected before contacts existed), contacts also go to **Google Contacts**, which syncs to your phone, so they show up in WhatsApp too. Add "sirf Jarvis mein" / "only in Jarvis" to keep one on the laptop. Lookups (WhatsApp, email, calls) check Jarvis's contacts, then Google Contacts, then WhatsApp Desktop's own search.
 
 ## WhatsApp
-- "Send a WhatsApp to mom saying I'll be late"
+- "Send a WhatsApp to mom saying I'll be late" / "open WhatsApp and message Riya that I'm late"
+- "Riya ko WhatsApp kar ki main late hoon" / "mummy ko msg bhej khana kha liya"
 - "Message Dhruv on WhatsApp that the demo is at 5"
 - "WhatsApp mom" (asks what to say)
-- "Call mom on WhatsApp" (opens the chat; you tap call)
-- "Add contact Riya 98765 43210"
+- "Call Riya on WhatsApp" / "Riya ko WhatsApp video call karo" (asks, then presses the call button)
+- "Read my last WhatsApp message from Riya" / "Riya ka last message padh" (text only)
 
-Jarvis always reads the message back and asks before sending.
+**Message anyone:** when Jarvis knows the number (your contacts or Google Contacts) it opens the chat directly. Otherwise it uses **WhatsApp Desktop** itself: it searches the name, opens the one clear match (or reads the top 3 and asks which), types into the message box (found through UI Automation, never typed blindly), then reads it back ("Riya ko bhejun: 'main late hoon'?") and presses Enter only on yes. On no, it clears the box. It then checks the message appears in the chat. If WhatsApp isn't logged in, or its layout isn't one Jarvis recognises, it stops and says so.
 
 ## Email (Gmail)
 Say "connect google" once first (setup steps are in the README).

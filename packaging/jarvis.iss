@@ -62,6 +62,8 @@ Name: "{userstartup}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: startup
 Filename: "{app}\{#AppExe}"; Description: "Start Jarvis now"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
+; remove the "Jarvis Alarm <id>" Task Scheduler tasks before the app goes
+Filename: "{app}\{#AppExe}"; Parameters: "--remove-alarms"; Flags: runhidden; RunOnceId: "RemoveAlarms"
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#AppExe} /F"; Flags: runhidden; RunOnceId: "StopJarvis"
 
 [UninstallDelete]

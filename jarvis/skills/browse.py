@@ -675,10 +675,10 @@ _ELSEWHERE = re.compile(r"\b(?:on|in)\s+(?:youtube|spotify)$|^(?:my\s+)?(?:e-?ma
        r"check karo|dhundo)$",
        r"^(?:internet|net|online|google|web)\s+(?:pe|par)\s+(?:dekho|search karo|check karo|dhundo)\s+(.+)$",
        category="web", help=["search the web for the latest iPhone", "look up petrol price in Mumbai today",
-                             "who won the match yesterday"],
+                             "who won the match yesterday", 'internet pe search karo latest iPhone'],
        tool="web_search", params={"query": "a short search query in English, e.g. sensex today (no dates the user "
                                            "didn't say)"},
-       command=lambda a: f"search the web for {a['query']}")
+       command=lambda a: f"search the web for {a['query']}", keywords=('search kar', 'google kar', 'pata kar', 'dhoondh ke bata'))
 def web_search(ctx, command, match):
     query = match.group(1).strip(" ?.")
     if _ELSEWHERE.search(query):

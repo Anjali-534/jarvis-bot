@@ -14,7 +14,7 @@ Jarvis is a free voice assistant for Windows 10 and 11. Say "Hey Jarvis" and ask
 3. The **setup wizard** opens. It asks your name and city, lets you pick a voice and personality, checks your microphone, and offers optional extras. Every extra can be skipped.
 4. Jarvis then sits in the tray, by the clock. Say **"Hey Jarvis, what can you do?"**, or press **Ctrl+Alt+J** and talk.
 
-**Works without any keys:** time and date, opening apps and websites, windows, files, Windows settings (Wi-Fi, Bluetooth, dark mode, volume...), notes, reminders, timers, routines, long-term memory, maths, weather and air quality, and web search.
+**Works without any keys:** time and date, opening apps and websites, windows, files, Windows settings (Wi-Fi, Bluetooth, dark mode, volume...), notes, reminders, timers, **real alarms** (they ring even when Jarvis is closed), contacts, WhatsApp messages to anyone, routines, long-term memory, maths, weather and air quality, and web search. With an AI key Jarvis can also **do things inside apps** ("notepad mein likh shopping list", "calculator mein 45 into 12").
 
 **Free extras** (add them in the wizard or later in tray > **Settings**):
 | What | Where to get it | What it adds |
@@ -211,16 +211,16 @@ Your chat id is saved in `data/telegram.json` (git-ignored). From then on, that 
 
 Everything is stored in `data\` (git-ignored). Jarvis never sends email. It only saves drafts, and it asks before creating or deleting anything.
 
-### Google (Gmail + Calendar)
+### Google (Gmail, Calendar, Contacts)
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a **new project** (for example "Jarvis").
-2. **APIs & Services > Library:** enable the **Gmail API** and the **Google Calendar API**.
+2. **APIs & Services > Library:** enable the **Gmail API**, the **Google Calendar API** and the **People API** (Google Contacts: contacts you save with Jarvis then sync to your phone and WhatsApp).
 3. **APIs & Services > OAuth consent screen:** choose **External**, name it Jarvis, and use your own email for the contact fields. Under **Test users**, **add your own Gmail address**.
 4. **APIs & Services > Credentials > Create credentials > OAuth client ID**, with application type **Desktop app**.
 5. Download the JSON and save it as `data\google_credentials.json`.
 6. Say **"connect google"**. A browser opens: pick your account, click *Continue* on the "Google hasn't verified this app" screen (it's your own app), and allow access. The token is saved to `data\google_token.json`.
 
-The permissions are `gmail.readonly`, `gmail.compose` (drafts) and `calendar.events`. If you say "connect google" before the JSON is in place, Jarvis prints these steps in the terminal (and in the log).
+The permissions are `gmail.readonly`, `gmail.compose` (drafts), `calendar.events` and `contacts` (save, look up, update and delete contacts; Jarvis asks before each change). If you connected Google before contacts were added, Gmail and Calendar keep working; say "connect google" once more to allow Contacts (Jarvis reminds you once). If you say "connect google" before the JSON is in place, Jarvis prints these steps in the terminal (and in the log).
 
 ### Spotify
 
@@ -443,6 +443,11 @@ jarvis/tray.py          pystray tray icon + menu; owns the main thread, voice lo
 jarvis/hotkey.py        global hotkey (pynput)
 jarvis/notify.py        Windows toasts (win11toast, tray balloon fallback)
 jarvis/startup.py       Startup-folder shortcut logic
+jarvis/alarms.py        alarms as Task Scheduler tasks ("Jarvis Alarm <id>", WakeToRun, weekly triggers), Hinglish times
+jarvis/alarm_runner.py  the process a task starts: loud looping sound, Stop/Snooze window, spoken line, Telegram
+jarvis/uia.py           Windows UI Automation (pywinauto): find windows, compact control snapshot, click/type/keys
+jarvis/wa_desktop.py    WhatsApp Desktop through UIA: search, open chat, message box, send, read, call
+jarvis/google_contacts.py  Google Contacts (People API): search, create, update, delete, count
 jarvis/instance.py      single instance (named mutex) + "wake the running copy" signal
 jarvis/logs.py          rotating log file + console
 jarvis/voice.py         Voice: interruptible TTS on a worker thread, listening (wake word -> record -> STT), text mode

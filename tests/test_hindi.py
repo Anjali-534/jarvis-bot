@@ -116,9 +116,9 @@ def test_whatsapp_message_text_is_sent_exactly_as_spoken(monkeypatch):
     monkeypatch.setattr(whatsapp, "press_enter", lambda: opened.append("ENTER"))
     ctx = make_ctx(["हाँ"])
     handle(ctx, "माँ को व्हाट्सएप पर मैसेज भेजो कि मैं लेट हूँ")
-    assert ctx.voice.said[0] == "Send 'मैं लेट हूँ' to Mom?"
+    assert ctx.voice.said[0] == "Mom ko bhejun: 'मैं लेट हूँ'?"
     assert opened == [f"whatsapp://send?phone=919876543210&text={urllib.parse.quote('मैं लेट हूँ')}", "ENTER"]
-    assert ctx.voice.last == "Sent to Mom."
+    assert ctx.voice.last == "Mom ko bhej diya."
 
 
 def test_whatsapp_contact_fuzzy_from_devanagari(monkeypatch):
@@ -128,7 +128,7 @@ def test_whatsapp_contact_fuzzy_from_devanagari(monkeypatch):
         "send a whatsapp to dhruv saying डेमो 5 बजे है"
     ctx = make_ctx(["नहीं"])
     handle(ctx, "ध्रुव को मैसेज भेजो कि डेमो 5 बजे है")
-    assert ctx.voice.last == "Okay, I didn't send it."   # "नहीं" is a no
+    assert ctx.voice.last == "Theek hai, nahi bheja."   # "नहीं" is a no
 
 
 def test_hindi_reminder_keeps_message_and_fires():

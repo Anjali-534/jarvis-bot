@@ -515,7 +515,7 @@ def downloads_today(ctx, command, match):
        rf"{hi.LEAD}{hi.MY}(.+?){hi.OPEN}$",
        category="files", help=["open my resume", "meri resume khol"],
        tool="open_file", params={"name": "file name the user said, e.g. my resume, acme pitch deck"},
-       command="open my {name} file")
+       command="open my {name} file", keywords=('file khol', 'resume khol'))
 def open_file(ctx, command, match):
     from jarvis.skills import apps, app_index
 
@@ -545,8 +545,8 @@ def open_file(ctx, command, match):
 @skill("find file", r"^(?:please\s+)?(?:find|locate|look for|search my (?:laptop|pc|computer|files) for|where(?:'s| is) my)\s+"
                     r"(?:me\s+)?(.+?)(?:\s+(?:on|in)\s+my\s+(?:laptop|pc|computer|files))?\??$",
        rf"{hi.LEAD}{hi.MY}(.+?){hi.FIND}$", rf"{hi.LEAD}{hi.MY}(.+?)\s+kahan\s+(?:hai|h|padi hai|pada hai)\??$",
-       category="files", help=["find the acme pitch deck", "where is my resume"],
-       tool="find_file", params={"name": "file or folder name, e.g. acme pitch deck"}, command="find my {name} file")
+       category="files", help=["find the acme pitch deck", "where is my resume", 'meri resume kahan hai'],
+       tool="find_file", params={"name": "file or folder name, e.g. acme pitch deck"}, command="find my {name} file", keywords=('file dhoondh', 'kahan hai', 'file kahan'))
 def find_file(ctx, command, match):
     target = match.group(1).strip(" .?!")
     if re.search(r"\bout\b|^(?:a|an|some|me a|nearby|good)\b|\b(?:near me|nearby|online|restaurant|job|flight)\b", target):
@@ -619,9 +619,9 @@ def create_folder(ctx, command, match):
 
 
 @skill("rename file", r"^(?:please\s+)?rename\s+(?:my\s+|the\s+)?(.+?)\s+(?:to|as|into)\s+(.+)$",
-       category="files", help=["rename notes.txt to ideas.txt"],
+       category="files", help=["rename notes.txt to ideas.txt", 'notes.txt ka naam ideas.txt kar'],
        params={"name": "file or folder to rename", "new_name": "the new name"}, command="rename {name} to {new_name}",
-       risky=True, confirms=True)
+       risky=True, confirms=True, keywords=('naam badal', 'rename kar'))
 def rename_file(ctx, command, match):
     if re.search(r"\broutine\b", match.group(1)):
         return None
@@ -655,9 +655,9 @@ def rename_file(ctx, command, match):
 @skill("move file", r"^(?:please\s+)?move\s+(?:my\s+|the\s+)?(.+?)\s+(?:to|into|in)\s+(?:my\s+|the\s+)?(.+?)(?:\s+folder)?$",
        rf"{hi.LEAD}{hi.MY}(.+?)\s+(?:ko\s+)?(?:my\s+|meri\s+)?(.+?)\s+(?:mein|me|pe|par)\s+(?:move|daal|daalo|daal do|rakh|rakho|rakh do)"
        rf"{hi.KAR}$",
-       category="files", help=["move resume to Documents"],
+       category="files", help=["move resume to Documents", 'resume ko Documents mein move kar'],
        params={"name": "file or folder to move", "destination": "folder, e.g. documents"},
-       command="move {name} to {destination}", risky=True, confirms=True)
+       command="move {name} to {destination}", risky=True, confirms=True, keywords=('move kar', 'file shift'))
 def move_file(ctx, command, match):
     name, dest_name = match.group(1).strip(), match.group(2).strip()
     if re.search(r"\b(?:screen|monitor|display|left|right|desktop \d|next desktop|this|it|window)\b", dest_name) or \
@@ -728,9 +728,9 @@ def zip_file(ctx, command, match):
 
 @skill("delete file", r"^(?:please\s+)?(?:delete|remove|trash|bin|get rid of|recycle)\s+(?:my\s+|the\s+)?(.+?)(?:\s+(?:file|folder))?$",
        rf"{hi.LEAD}{hi.MY}(.+?)\s+(?:ko\s+)?(?:delete|hata|hatao|hata do|mita|mitao|mita do|uda|uda do){hi.KAR}$",
-       category="files", help=["delete old notes.txt"],
+       category="files", help=["delete old notes.txt", 'purani notes.txt delete kar'],
        params={"name": "file or folder to send to the Recycle Bin"}, command="delete {name} file", risky=True,
-       confirms=True)
+       confirms=True, keywords=('file delete', 'file hata', 'file mita'))
 def delete_file(ctx, command, match):
     target = match.group(1).strip()
     named_file = bool(re.search(r"\.\w{1,5}$|\s+dot\s+\w{1,5}$", target))  # "notes.txt" is a file

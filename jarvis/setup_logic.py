@@ -398,6 +398,12 @@ def current_values():
 def reset_everything(data_dir=None):
     """Delete every setting, memory, note, token and secret Jarvis has (asks first in the GUI)."""
     data_dir = Path(data_dir or config.DATA_DIR)
+    try:
+        from jarvis import alarms
+
+        alarms.remove_all()  # the "Jarvis Alarm" tasks would otherwise ring with nothing behind them
+    except Exception as exc:
+        log.warning("[setup] couldn't remove the alarm tasks: %s", exc)
     for key in vault.SECRET_KEYS:
         vault.delete(key)
     set_start_with_windows(False)

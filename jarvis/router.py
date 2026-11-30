@@ -34,6 +34,8 @@ class Skill:
     risky: bool = False           # always confirm before running when the AI picked it
     confirms: bool = False        # the skill already asks for confirmation itself
     module: str = ""              # the module that registered it (jarvis.skills orders SKILLS by module)
+    # extra trigger phrases for the AI pre-filter (Hinglish too): "number save" matches "riya ka number save kar"
+    keywords: tuple = ()
 
 
 SKILLS: list[Skill] = []
@@ -45,7 +47,7 @@ class SpokenError(Exception):
 
 
 def skill(name, *patterns, help=(), category=None, params=None, command=None, tool=None, also=(), risky=False,
-          confirms=False):
+          confirms=False, keywords=()):
     """Register a skill triggered by any of the regex patterns (case-insensitive).
 
     help: an example phrase, or a list of them, shown by "help" / "help with <category>".
@@ -54,6 +56,8 @@ def skill(name, *patterns, help=(), category=None, params=None, command=None, to
         description, a list of allowed values, or ("integer", description); a trailing "?" marks it optional.
         command turns the AI's arguments back into a phrase this skill understands.
     risky: confirm before running when the AI chose it (confirms=True if the skill already asks).
+    keywords: phrases whose words all appearing in a command point at this skill ("number save", "alarm laga"):
+        they help the AI pre-filter pick it, and a "can't do" answer is retried with it (see jarvis.intent).
     """
     examples = [help] if isinstance(help, str) and help else list(help)
     module = sys._getframe(1).f_globals.get("__name__", "")
@@ -61,7 +65,7 @@ def skill(name, *patterns, help=(), category=None, params=None, command=None, to
     def decorator(fn):
         SKILLS.append(Skill(name, [re.compile(p, re.IGNORECASE) for p in patterns], fn, examples, category,
                             params, command or (name if params == {} else None), tool, tuple(also), risky, confirms,
-                            module))
+                            module, tuple(keywords)))
         return fn
 
     return decorator

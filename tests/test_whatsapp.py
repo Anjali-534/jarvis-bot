@@ -18,6 +18,18 @@ def contacts():
 
 
 @pytest.fixture
+def english(monkeypatch):
+    monkeypatch.setattr(config, "LANGUAGE", "english")
+
+
+class NoChats:
+    """WhatsApp Desktop that finds nobody (the search path for unknown names)."""
+
+    def search(self, name):
+        return []
+
+
+@pytest.fixture
 def sent(monkeypatch):
     """Record what would be opened/pressed instead of touching real apps."""
     log = []
@@ -61,7 +73,7 @@ def test_fuzzy_contact_match(contacts):
     assert whatsapp.resolve_contact("santa", book) is None
 
 
-def test_send_confirmed(contacts, sent):
+def test_send_confirmed(contacts, sent, english):
     ctx = make_ctx(["yes"])
     assert handle(ctx, "send a whatsapp to mom saying i'll be late") == "whatsapp message"
     assert ctx.voice.said[0] == "Send 'I'll be late' to Mom?"
@@ -70,7 +82,15 @@ def test_send_confirmed(contacts, sent):
     assert ctx.voice.last == "Sent to Mom."
 
 
-def test_confirm_no_sends_nothing(contacts, sent):
+def test_send_confirmed_hinglish(contacts, sent):
+    ctx = make_ctx(["haan"])
+    assert handle(ctx, "mom ko msg bhej khana kha liya") == "whatsapp message"
+    assert ctx.voice.said[0] == "Mom ko bhejun: 'Khana kha liya'?"
+    assert sent[0] == ("uri", "whatsapp://send?phone=919876543210&text=Khana%20kha%20liya")
+    assert ctx.voice.last == "Mom ko bhej diya."
+
+
+def test_confirm_no_sends_nothing(contacts, sent, english):
     ctx = make_ctx(["no"])
     handle(ctx, "message dhruv on whatsapp that the demo is at 5")
     assert ctx.voice.said[0] == "Send 'The demo is at 5' to Dhruv?"
@@ -78,7 +98,7 @@ def test_confirm_no_sends_nothing(contacts, sent):
     assert sent == []
 
 
-def test_asks_for_missing_message(contacts, sent):
+def test_asks_for_missing_message(contacts, sent, english):
     ctx = make_ctx(["call me when you are free", "yeah"])
     handle(ctx, "whatsapp druv")
     assert ctx.voice.said[0] == "What should I say?"
@@ -86,14 +106,26 @@ def test_asks_for_missing_message(contacts, sent):
     assert ("enter",) in sent
 
 
-def test_unknown_contact(contacts, sent):
+def test_unknown_contact_searches_whatsapp_desktop(contacts, sent, english, monkeypatch):
+    from jarvis import wa_desktop
+
+    monkeypatch.setattr(wa_desktop, "open_session", lambda: NoChats())
     ctx = make_ctx()
     handle(ctx, "send a whatsapp to santa saying hi")
-    assert "don't have santa" in ctx.voice.last and "add contact" in ctx.voice.last
+    assert ctx.voice.last == "I couldn't find Santa in WhatsApp."
     assert sent == []
 
 
-def test_no_contacts_file(sent):
+def test_unknown_contact_without_desktop(contacts, sent, english, monkeypatch):
+    monkeypatch.setattr(whatsapp, "whatsapp_installed", lambda: False)
+    ctx = make_ctx()
+    handle(ctx, "send a whatsapp to santa saying hi")
+    assert "don't have santa" in ctx.voice.last and "save contact" in ctx.voice.last
+    assert sent == []
+
+
+def test_no_contacts_file(sent, english, monkeypatch):
+    monkeypatch.setattr(whatsapp, "whatsapp_installed", lambda: False)
     ctx = make_ctx()
     handle(ctx, "whatsapp mom saying hi")
     assert "haven't saved any WhatsApp contacts" in ctx.voice.last
@@ -108,16 +140,23 @@ def test_web_fallback_when_desktop_missing(contacts, sent, monkeypatch):
     assert "WhatsApp Web" in ctx.voice.last
 
 
-def test_call_opens_chat_only(contacts, sent):
+def test_call_falls_back_to_opening_the_chat(contacts, sent, english, monkeypatch):
+    """WhatsApp's layout not recognised: the chat is open, the user taps call (nothing clicked blindly)."""
+    from jarvis import wa_desktop
+
+    def unknown():
+        raise wa_desktop.LayoutUnknown("I don't recognise WhatsApp's layout.")
+
+    monkeypatch.setattr(wa_desktop, "open_session", unknown)
     ctx = make_ctx()
     assert handle(ctx, "call mom on whatsapp") == "whatsapp call"
-    assert sent == [("uri", "whatsapp://send?phone=919876543210")]
+    assert sent[0] == ("uri", "whatsapp://send?phone=919876543210")
     assert "Tap the voice call button" in ctx.voice.last
 
 
-def test_add_contact_confirms_and_saves(sent):
+def test_add_contact_confirms_and_saves(sent, english):
     ctx = make_ctx(["yes"])
-    handle(ctx, "add contact riya 98765 43210")
+    assert handle(ctx, "add contact riya 98765 43210") == "save contact"
     assert ctx.voice.said[0] == "Save Riya as +91 98765 43210?"
     assert json.loads(config.CONTACTS_FILE.read_text(encoding="utf-8")) == {"riya": "919876543210"}
 

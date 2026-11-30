@@ -1,7 +1,7 @@
 # PyInstaller spec for Jarvis.exe (onedir, windowed). Build with scripts\build.ps1, or:
 #     pyinstaller packaging\jarvis.spec --distpath packaging\dist --workpath packaging\build\pyi --noconfirm
 # Bundled: the app, COMMANDS.md, example files, the icon, the openWakeWord ONNX models, a voice cache of common
-# replies, and only the Gmail + Calendar Google API documents. Left out: faster-whisper, CTranslate2, PyAV
+# replies, the alarm sound, and only the Gmail, Calendar and People Google API documents. Left out: faster-whisper, CTranslate2, PyAV
 # (the in-app "Download offline speech engine"), scipy, scikit-learn, torch and other heavy optional packages.
 import os
 from pathlib import Path
@@ -25,6 +25,7 @@ datas = [
     (str(ROOT / "packaging" / "jarvis.ico"), "packaging"),
     (str(ROOT / "packaging" / "jarvis.png"), "packaging"),
     (str(ROOT / "packaging" / "offline_speech.json"), "packaging"),
+    (str(ROOT / "jarvis" / "assets" / "alarm.wav"), "jarvis/assets"),
 ]
 tts_cache = ROOT / "packaging" / "build" / "tts_cache"
 if tts_cache.is_dir():
@@ -32,9 +33,10 @@ if tts_cache.is_dir():
 # openWakeWord: only the ONNX models ("hey jarvis", embeddings, mel spectrogram, VAD)
 wake = package_dir("openwakeword") / "resources" / "models"
 datas += [(str(p), "openwakeword/resources/models") for p in wake.glob("*.onnx")]
-# Google API: only Gmail and Calendar (the full set of discovery documents is ~100 MB)
+# Google API: only Gmail, Calendar and People (Contacts); the full set of discovery documents is ~100 MB
 docs = package_dir("googleapiclient") / "discovery_cache" / "documents"
-datas += [(str(docs / name), "googleapiclient/discovery_cache/documents") for name in ("gmail.v1.json", "calendar.v3.json")]
+datas += [(str(docs / name), "googleapiclient/discovery_cache/documents")
+          for name in ("gmail.v1.json", "calendar.v3.json", "people.v1.json")]
 # speech_recognition: the FLAC encoder Google speech needs (not the 40 MB of pocketsphinx data)
 sr_dir = package_dir("speech_recognition")
 datas += [(str(p), "speech_recognition") for p in sr_dir.glob("flac-win32.exe")]

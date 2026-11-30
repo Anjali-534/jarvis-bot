@@ -349,7 +349,7 @@ def _clean_fact(text):
        r"^(?:save|store) (?:this )?(?:in|to) (?:your )?memory:?\s+(.+)$",
        category="memory", help=["remember that Dhruv's birthday is 12 Feb", "yaad rakhna ki meri bike ki service March mein hai",
                                 "remember I like cold coffee"],
-       tool="remember", params={"fact": "the thing to remember, in the user's own words"}, command="remember that {fact}")
+       tool="remember", params={"fact": "the thing to remember, in the user's own words"}, command="remember that {fact}", keywords=('yaad rakh', 'yaad rakhna', 'remember that'))
 def remember(ctx, command, match):
     original = ctx.state.get("original") or ""
     if original.lower() == command:  # keep the capitals ("Dhruv")
@@ -439,7 +439,7 @@ def recall(ctx, question, about_me=False, must_answer=False):
        category="memory", help=["Dhruv ka birthday kab hai?", "what do you know about me?",
                                 "what did I tell you about my bike?"],
        tool="recall_memory", params={"topic": "what to recall, e.g. dhruv birthday, my bike service"},
-       command="what did i tell you about {topic}")
+       command="what did i tell you about {topic}", keywords=('kab hai', 'yaad hai', 'kya bataya'))
 def recall_memory(ctx, command, match):
     if re.search(r"\babout me\b|mere (?:baare|bare)", command):
         return recall(ctx, command, about_me=True)
@@ -459,7 +459,7 @@ def recall_memory(ctx, command, match):
        r"^(.+?)\s+(?:bhool|bhul)\s+(?:ja|jao|jaa)$",
        category="memory", help=["forget that", "bhool ja ki meri bike ki service March mein hai"],
        tool="forget_memory", params={"topic": "which memory to forget"}, command="forget that {topic}", risky=True,
-       confirms=True)
+       confirms=True, keywords=('bhool ja', 'bhool jao', 'forget that'))
 def forget_memory(ctx, command, match):
     topic = (match.group(1) or "").strip(" .?!")
     if re.search(r"\b(?:conversation|chat|history|everything we said)\b", topic):
@@ -502,8 +502,8 @@ def _do_update(ctx, old, new_text):
 
 @skill("update memory", r"^(?:please\s+)?(?:update|correction|correct that|change that|update memory)\s*[:,-]?\s+(.+)$",
        r"^(?:actually|nahi|nahin|no),?\s+(.+?)\s+(?:hai|h),?\s+(?:update kar\w*|change kar\w*)$",
-       category="memory", help=["update: Dhruv's birthday is 14 Feb"],
-       tool="update_memory", params={"fact": "the corrected fact"}, command="update: {fact}")
+       category="memory", help=["update: Dhruv's birthday is 14 Feb", 'Dhruv ka birthday 14 Feb hai, update kar'],
+       tool="update_memory", params={"fact": "the corrected fact"}, command="update: {fact}", keywords=('update memory', 'galat yaad'))
 def update_memory(ctx, command, match):
     original = ctx.state.get("original") or ""
     if original.lower() == command:

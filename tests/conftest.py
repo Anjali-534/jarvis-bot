@@ -97,6 +97,26 @@ def offline(monkeypatch, tmp_path):
         monkeypatch.setattr(spotify, name, forbidden)
     monkeypatch.setattr(spotify, "sleep", lambda seconds: None)
     monkeypatch.setattr(calendar, "schedule_alert", forbidden)
+    # Alarms, UI Automation, WhatsApp Desktop and the app agent: no real task, click, keypress or AI step
+    from jarvis import alarm_runner, alarms, uia, wa_desktop
+    from jarvis.skills import app_agent
+
+    monkeypatch.setattr(alarms, "run_schtasks", forbidden)
+    for name in ("windows", "find_window", "window_for_handle", "focus", "bring_to_front", "snapshot", "find", "click", "type_text",
+                 "set_text", "press"):
+        monkeypatch.setattr(uia, name, forbidden)
+    monkeypatch.setattr(wa_desktop, "open_session", forbidden)
+    monkeypatch.setattr(wa_desktop, "_start_app", forbidden)
+    for name in ("speak", "send_phone", "Sound", "Volume", "Window"):
+        monkeypatch.setattr(alarm_runner, name, forbidden)
+    monkeypatch.setattr(app_agent, "ask_ai", forbidden)
+    monkeypatch.setattr(app_agent, "STEP_PAUSE", 0)
+    monkeypatch.setattr(app_agent, "OPEN_TIMEOUT", 0)
+    app_agent.STOP.clear()
+    app_agent.RUNNING.clear()
+    from jarvis import google_contacts
+
+    google_contacts._warmed["done"] = False
 
     monkeypatch.setattr(config, "USER_NAME", "Meera")
     # Personality: the original professional wording, always the first variant (friend tests switch it on)

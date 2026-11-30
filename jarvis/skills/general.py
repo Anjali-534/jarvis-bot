@@ -69,9 +69,10 @@ CATEGORIES = {
     "routines": ("routines", {"routines", "routine", "work mode", "movie mode", "break time", "modes", "schedules",
                               "automation"}),
     "web": ("web", {"web", "internet", "youtube", "google", "news", "search", "browser", "browse", "online"}),
-    "notes": ("notes and reminders", {"notes and reminders", "notes", "note", "reminders", "reminder", "timers",
-                                      "timer", "alarms"}),
-    "whatsapp": ("WhatsApp", {"whatsapp", "whats app", "contacts", "messaging"}),
+    "notes": ("notes, reminders and alarms", {"notes, reminders and alarms", "notes and reminders", "notes", "note",
+                                              "reminders", "reminder", "timers", "timer", "alarms", "alarm"}),
+    "contacts": ("contacts", {"contacts", "contact", "phone numbers", "numbers", "google contacts"}),
+    "whatsapp": ("WhatsApp", {"whatsapp", "whats app", "messaging"}),
     "email": ("email", {"email", "emails", "e-mail", "e mail", "mail", "gmail", "inbox", "google", "drafts"}),
     "calendar": ("calendar", {"calendar", "google calendar", "meetings", "meeting", "events", "event", "schedule",
                               "agenda"}),
@@ -86,9 +87,9 @@ CATEGORIES = {
 }
 
 SHORT_HELP = (
-    "I can help with air quality, time and weather, remembering things for you, apps, windows, typing, files, settings, routines, laptop "
-    "controls, web, notes and reminders, WhatsApp, email, calendar, Spotify, VS Code, your daily briefing, and "
-    "general questions. Say 'help with' and a category to hear its commands."
+    "I can help with air quality, time and weather, remembering things for you, apps (and doing things inside them), "
+    "windows, typing, files, settings, routines, laptop controls, web, notes, reminders and alarms, contacts, WhatsApp, "
+    "email, calendar, Spotify, VS Code, your daily briefing, and general questions. Say 'help with' and a category to hear its commands."
 )
 
 
@@ -97,7 +98,8 @@ NOT_LISTED = {"crisis"}
 
 # Housekeeping skills: listed in the printed help, but not worth speaking as examples.
 NOT_SPOKEN = {"exit", "sleep", "help", "help category", "greet", "who are you", "how are you", "thanks",
-              "forget conversation", "connect google", "disconnect google", "connect spotify"}
+              "forget conversation", "connect google", "disconnect google", "connect spotify",
+              "stop alarm", "snooze alarm", "stop app agent"}  # only while an alarm rings or the agent works
 
 
 def examples_for(category, limit=None, spoken=False):
@@ -225,7 +227,9 @@ def who_are_you(ctx, command, match):
     return persona.line("who_are_you")
 
 
-@skill("how are you", r"\bhow are you\b", r"\bhow(?:'s| is) it going\b", r"\bhow do you do\b", category='general', help=['how are you'])
+@skill("how are you", r"^(?!(?:please\s+)?type\b).*\bhow are you\b", r"^(?!(?:please\s+)?type\b).*\bhow(?:'s| is) it going\b",
+       r"^(?!(?:please\s+)?type\b).*\bhow do you do\b",  # "type hello, how are you" is typing
+       category='general', help=['how are you'])
 def how_are_you(ctx, command, match):
     return persona.line("how_are_you")
 

@@ -57,7 +57,7 @@ ROUTES = [
     # whatsapp
     ("send a whatsapp to mom saying i'll be late", "whatsapp message"),
     ("message dhruv on whatsapp that the demo is at 5", "whatsapp message"), ("whatsapp mom", "whatsapp message"),
-    ("call mom on whatsapp", "whatsapp call"), ("add contact riya 9876543210", "whatsapp add contact"),
+    ("call mom on whatsapp", "whatsapp call"), ("add contact riya 9876543210", "save contact"),
     ("open whatsapp", "open"),
     # vs code
     ("open acme in vs code", "vscode open project"), ("open acme project", "vscode open project"),
@@ -506,7 +506,7 @@ def test_spoken_general_help_skips_housekeeping():
 
 @pytest.mark.parametrize("phrase, title", [
     ("help with whatsapp", "WhatsApp"), ("help laptop", "laptop controls"),
-    ("what can you do with vs code", "VS Code"), ("help me with my notes", "notes and reminders"),
+    ("what can you do with vs code", "VS Code"), ("help me with my notes", "notes, reminders and alarms"),
     ("help with the air quality", "air quality"), ("help with whats app", "WhatsApp"),
     ("help with vs cod", "VS Code"), ("commands for weather", "time and weather"), ("help with youtube", "web"),
     ("help with email", "email"), ("help with gmail", "email"), ("help with calendar", "calendar"),

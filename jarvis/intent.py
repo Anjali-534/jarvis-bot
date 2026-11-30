@@ -18,7 +18,11 @@ The last 3 turns are sent along so follow-ups work: "what about Noida?", "and to
 Two-stage routing keeps each call small (Groq's free tier allows 7,000 input tokens a minute): a local
 pre-filter (keywords, Hinglish synonyms, fuzzy matching against each skill's name, examples and parameters)
 picks the 5 likeliest tools, and only those go to the AI, with web_search, the previous turn's tool and the
-reply / cant_do / clarify tools. About 800 input tokens per routed question instead of 2,500.
+reply / cant_do / clarify tools. About 800 input tokens per routed question instead of 2,500. A skill's keywords=
+("number save", "alarm laga") always put it on the shortlist when all their words are in the command.
+
+Never "no tool" for something a skill can do: if the AI answers "can't do" (or says so in a reply) while a skill's
+keywords match the command, routing is retried once with only that skill's tool, before anything is said.
 """
 import difflib
 import json
@@ -124,15 +128,24 @@ SYNONYMS = {
     "bajao": "play", "chalao": "play open", "sunao": "play", "music": "play", "playlist": "playlist spotify",
     "kholo": "open", "khol": "open", "launch": "open", "band": "close shut", "bandh": "close shut",
     "yaad": "remind reminder remember recall memory", "dila": "remind", "bola": "tell told recall",
-    "bataya": "tell told recall", "bhool": "forget", "bhul": "forget", "baare": "about recall", "dilana": "remind", "remind": "reminder", "alarm": "reminder timer",
+    "bataya": "tell told recall", "bhool": "forget", "bhul": "forget", "baare": "about recall", "dilana": "remind",
+    "remind": "reminder", "alarm": "alarm", "alarms": "alarm", "uthana": "alarm wake", "utha": "alarm wake",
+    "uthao": "alarm wake", "jagana": "alarm wake", "jaga": "alarm wake", "wake": "alarm", "snooze": "alarm snooze",
+    "laga": "set", "lagao": "set", "lagado": "set",
     "baje": "at", "subah": "morning am", "shaam": "evening pm", "kal": "tomorrow",
     "mausam": "weather", "barish": "rain weather", "baarish": "rain weather", "garmi": "weather temperature",
     "thand": "weather temperature", "temperature": "weather", "hawa": "air quality aqi", "pradushan": "pollution aqi",
     "pollution": "aqi air quality", "smog": "aqi", "mask": "aqi",
     "message": "whatsapp message send", "msg": "message whatsapp", "bhejo": "send message", "bhej": "send message",
+    "messages": "message whatsapp", "sms": "message whatsapp", "call": "call whatsapp", "padh": "read", "padho": "read",
+    "contact": "contact contacts number save", "contacts": "contact contacts", "number": "number contact phone",
+    "nambar": "number contact", "naya": "new add save", "nayi": "new add save", "save": "save add",
+    "daal": "save add", "dal": "save add", "hata": "delete remove cancel", "hatao": "delete remove cancel",
+    "mita": "delete remove", "badal": "change update", "badlo": "change update", "kitne": "how many count",
     "mail": "email", "emails": "email", "inbox": "email",
     "meeting": "calendar meeting schedule", "meetings": "calendar", "event": "calendar", "schedule": "calendar",
-    "likh": "note write", "likho": "note write", "note": "note", "notes": "note",
+    "likh": "note write type", "likho": "note write type", "note": "note", "notes": "note",
+    "notepad": "notepad app", "calculator": "calculator app", "calc": "calculator app",
     "roshni": "brightness", "screen": "brightness screenshot", "battery": "battery",
     "shutdown": "shut down shutdown laptop", "restart": "restart laptop", "lock": "lock laptop",
     "agla": "next", "agle": "next", "pichla": "previous", "ruko": "pause", "roko": "pause",
@@ -152,7 +165,7 @@ def _doc_words(sk):
     """Words describing a skill tool: its names, examples and parameter descriptions (and its also= skills')."""
     from jarvis import router
 
-    parts = [sk.name, sk.tool or "", *sk.examples]
+    parts = [sk.name, sk.tool or "", *sk.examples, *sk.keywords]
     for key, spec in (sk.params or {}).items():
         parts += [key.rstrip("?"), " ".join(spec) if isinstance(spec, (list, tuple)) else str(spec)]
     for other in router.SKILLS:
@@ -174,6 +187,20 @@ def _tool_index():
     return _index
 
 
+def keyword_tools(command, min_words=1):
+    """Tools with a keyword phrase whose words ALL appear in the command ("number save" in "riya ka number save kar").
+    min_words=2: only phrases of two or more words (the "can't do" retry ignores single words like "khol")."""
+    said = set(re.findall(r"[a-z0-9]+", (command or "").lower()))
+    hits = []
+    for name, _, _, sk in tools():
+        for phrase in sk.keywords:
+            words = set(re.findall(r"[a-z0-9]+", phrase.lower()))
+            if len(words) >= min_words and words <= said:
+                hits.append(name)
+                break
+    return hits
+
+
 def shortlist(ctx, command, limit=SHORTLIST):
     """Stage 1: the tool names most likely to be needed for `command`, scored locally (no AI)."""
     index = _tool_index()
@@ -193,6 +220,9 @@ def shortlist(ctx, command, limit=SHORTLIST):
             scores[name] = score
     ranked = sorted(scores, key=lambda n: -scores[n])
     picked = [n for n in ranked[:limit] if scores[n] >= KEEP_RATIO * scores[ranked[0]]]
+    for name in keyword_tools(command)[:2]:  # an exact keyword hit always goes to the AI
+        if name not in picked:
+            picked.append(name)
     previous = _previous_tool(ctx)
     for name in (*ALWAYS, previous):
         if name and name not in picked and name in index["docs"]:
@@ -361,12 +391,12 @@ def count_tokens(kind, reported, payload):
     return tokens
 
 
-def ask_openai(ctx, command):
-    """Returns (status, decision or None) or (status, error body)."""
-    names = shortlist(ctx, command)
+def ask_openai(ctx, command, names=None, hint=""):
+    """Returns (status, decision or None) or (status, error body). names/hint: the "can't do" retry."""
+    names = names or shortlist(ctx, command)
     body = {
         "model": router_model(),
-        "messages": [{"role": "system", "content": system_text(ctx)}, {"role": "user", "content": command}],
+        "messages": [{"role": "system", "content": system_text(ctx) + hint}, {"role": "user", "content": command}],
         "tools": openai_tools(names), "tool_choice": "required", "temperature": 0, "max_tokens": 200,
     }
     if config.AI_REASONING_EFFORT:
@@ -390,14 +420,14 @@ def ask_openai(ctx, command):
     return 200, (("text", text) if text else None)
 
 
-def ask_gemini(ctx, command, model=None, key=None, timeout=None):
+def ask_gemini(ctx, command, model=None, key=None, timeout=None, names=None, hint=""):
     """Returns (status, decision or None) or (status, error body). model/key/timeout: the backup's."""
     from jarvis.skills import ai
 
     body = {
-        "systemInstruction": {"parts": [{"text": system_text(ctx)}]},
+        "systemInstruction": {"parts": [{"text": system_text(ctx) + hint}]},
         "contents": [{"role": "user", "parts": [{"text": command}]}],
-        "tools": gemini_tools(shortlist(ctx, command)),
+        "tools": gemini_tools(names or shortlist(ctx, command)),
         "toolConfig": {"functionCallingConfig": {"mode": "ANY"}},  # must call a tool (a skill, or "reply")
         "generationConfig": {"temperature": 0, "maxOutputTokens": 200},
     }
@@ -416,20 +446,21 @@ def ask_gemini(ctx, command, model=None, key=None, timeout=None):
     return 200, (("text", text) if text else None)
 
 
-def ask_backup(ctx, command):
+def ask_backup(ctx, command, names=None, hint=""):
     """Pick the action with the backup AI (Gemini): slower, so a longer timeout and "One sec." after 1.5 s."""
     from jarvis import router
 
     with router.one_sec(ctx):
         return ask_gemini(ctx, command, model=config.GEMINI_MODEL, key=config.GEMINI_API_KEY,
-                          timeout=config.GEMINI_ROUTER_TIMEOUT)
+                          timeout=config.GEMINI_ROUTER_TIMEOUT, names=names, hint=hint)
 
 
-def decide(ctx, command):
-    """('tool', name, args), ('text', answer) or None (couldn't decide: fall back to normal chat)."""
+def decide(ctx, command, names=None, hint=""):
+    """('tool', name, args), ('text', answer) or None (couldn't decide: fall back to normal chat).
+    names/hint: offer only these tools, with an extra instruction (the "can't do" retry; never cached)."""
     if not (config.AI_ROUTING and config.AI_API_KEY):
         return None
-    key = command if not FOLLOW_UP.search(command) else None  # follow-ups depend on context: never cached
+    key = command if not FOLLOW_UP.search(command) and not names else None  # follow-ups depend on context
     cache = ctx.state.setdefault("intent_cache", {})
     if key in cache:
         return cache[key]
@@ -437,7 +468,8 @@ def decide(ctx, command):
 
     ask = ask_gemini if ai.provider() == "gemini" else ask_openai
     try:
-        status, decision = ai.failover(lambda: ask(ctx, command), lambda: ask_backup(ctx, command), "routing")
+        status, decision = ai.failover(lambda: ask(ctx, command, names=names, hint=hint),
+                                       lambda: ask_backup(ctx, command, names=names, hint=hint), "routing")
     except ai.BothFailed:
         ctx.state["ai_down"] = command  # the chat fallback says so at once instead of trying both again
         return None
@@ -453,9 +485,37 @@ def decide(ctx, command):
 
 
 # ---------------------------------------------------------------- running the decision
+CANT = re.compile(r"\b(?:can'?t|cannot|can not|unable to|not able to|no tool|don'?t have (?:a |an |the )?(?:tool|way|"
+                  r"option|ability)|nahi?n? kar (?:sakta|sakti|sakte|paunga|paungi|paata)|koi tool nahi|"
+                  r"tool nahi?n? hai|abhi nahi kar)\b", re.IGNORECASE)
+
+
+def says_cant(decision):
+    """Did the AI decline ("can't do" offer, or a reply that says it can't)?"""
+    if not decision:
+        return False
+    if decision[0] == "offer":
+        return True
+    return decision[0] in ("text", "clarify") and bool(CANT.search(decision[1] or ""))
+
+
+def retry_with_keywords(ctx, command, decision):
+    """The AI declined, but a skill's keywords match: ask once more, offering only that skill's tool."""
+    if not says_cant(decision):
+        return decision
+    names = keyword_tools(command, min_words=2)
+    if not names:
+        return decision
+    log.info("[intent] the AI said it can't, but %s matches: retrying with only that", ", ".join(names))
+    hint = (f"\n\nThe user's words match the {' / '.join(names)} tool. Jarvis CAN do this: call that tool "
+            "(missing details are asked by the tool itself).")
+    retried = decide(ctx, command, names=names, hint=hint)
+    return retried if retried and retried[0] == "tool" else decision
+
+
 def resolve(ctx, command):
     """Handle a command no regex skill matched. Returns the handling skill's name, or None for plain chat."""
-    decision = decide(ctx, command)
+    decision = retry_with_keywords(ctx, command, decide(ctx, command))
     if decision is None:
         return None
     if decision[0] in ("text", "clarify"):

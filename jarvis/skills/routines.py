@@ -194,8 +194,8 @@ _START = r"(?:start|run|begin|activate|do|turn on|switch to|switch on|enable|go 
 @skill("run routine", rf"^(?:please\s+)?{_START}\s+(?:the\s+|my\s+)?(.+?)(?:\s+routine)?$",
        r"^(?:please\s+)?(.+?\s+(?:mode|time|routine))(?:\s+(?:on|please|now|shuru\w*|chalu|start))?$",
        rf"{hi.LEAD}(.+?)\s+(?:shuru|chalu|start|on){hi.KAR}$",
-       category="routines", help=["start work mode", "movie mode", "break time"],
-       tool="routine", params={"name": "routine name, e.g. work mode"}, command="start {name} routine")
+       category="routines", help=["start work mode", "movie mode", "break time", 'work mode chalu kar'],
+       tool="routine", params={"name": "routine name, e.g. work mode"}, command="start {name} routine", keywords=('mode chalu', 'mode start', 'routine chala'))
 def run_routine(ctx, command, match):
     name = match.group(1)
     if find(name) is None:

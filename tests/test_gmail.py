@@ -45,7 +45,7 @@ def test_connect_google_without_client_file_prints_steps(caplog):
     ctx = make_ctx()
     with caplog.at_level(logging.INFO):
         assert handle(ctx, "connect google") == "connect google"
-    assert "enable both \"Gmail API\" and \"Google Calendar API\"" in caplog.text.replace("ENABLE", "enable")
+    assert "enable \"Gmail API\", \"Google Calendar API\" and \"People API\"" in caplog.text.replace("ENABLE", "enable")
     assert "test user" in caplog.text and "Desktop app" in caplog.text
     assert "google credentials dot json" in ctx.voice.last
 

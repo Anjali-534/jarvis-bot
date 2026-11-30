@@ -38,7 +38,7 @@ def target_window(name):
        r"^(?:please\s+)?(?:bring up|show me|focus(?: on)?|bring|activate)\s+(?:the\s+|my\s+)?(.+?)(?:\s+window)?(?:\s+to the front)?$",
        rf"{hi.LEAD}(.+?){hi.SWITCH}$",
        category="windows", help=["switch to Chrome", "chrome pe switch kar"],
-       params={"app": "the open app to bring to the front, e.g. chrome"}, command="switch to {app}")
+       params={"app": "the open app to bring to the front, e.g. chrome"}, command="switch to {app}", keywords=('pe switch', 'switch kar', 'pe jao'))
 def switch_window(ctx, command, match):
     name = match.group(1).strip()
     if re.search(r"\b(?:desktop|screen|mode|hindi|english|tab|headphones?|speakers?|earphones?|"
@@ -95,9 +95,9 @@ def show_desktop(ctx, command, match):
 
 @skill("window size", r"^(?:please\s+)?(minimi[sz]e|maximi[sz]e|restore|unminimi[sz]e|hide)(?:\s+(?:the\s+|my\s+)?(.+?))?$",
        rf"{hi.LEAD}(.+?)\s+(?:ko\s+)?(minimi[sz]e|maximi[sz]e|restore|chhota|bada){hi.KAR}$",
-       category="windows", help=["minimize Chrome", "maximize this window", "restore Notepad"],
+       category="windows", help=["minimize Chrome", "maximize this window", "restore Notepad", 'Chrome chhota kar'],
        tool="window", params={"action": ["minimize", "maximize", "restore"], "app?": "open app; empty = this window"},
-       command=lambda a: f"{a.get('action', 'minimize')} {a.get('app') or 'this window'}")
+       command=lambda a: f"{a.get('action', 'minimize')} {a.get('app') or 'this window'}", keywords=('chhota kar', 'bada kar', 'minimize kar', 'maximize kar'))
 def window_size(ctx, command, match):
     first, second = match.group(1), match.group(2)
     how = _how(first)

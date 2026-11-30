@@ -5,6 +5,8 @@
     Jarvis.exe --setup         the setup wizard
     Jarvis.exe --selftest OUT  check the bundle works (no Python needed) and write a JSON report to OUT
     Jarvis.exe --reset-data    delete all settings, data and saved keys (the uninstaller, when asked to)
+    Jarvis.exe --alarm ID      ring alarm ID (Task Scheduler starts this; see jarvis.alarm_runner)
+    Jarvis.exe --remove-alarms delete every "Jarvis Alarm" task (the uninstaller)
 """
 import json
 import os
@@ -89,6 +91,10 @@ def selftest(out):
         "gmail", "v1") is not None)
     check("calendar_discovery", lambda: __import__("googleapiclient.discovery_cache", fromlist=["x"]).get_static_doc(
         "calendar", "v3") is not None)
+    check("people_discovery", lambda: __import__("googleapiclient.discovery_cache", fromlist=["x"]).get_static_doc(
+        "people", "v1") is not None)
+    check("alarm_sound", lambda: (config.BASE_DIR / "jarvis" / "assets" / "alarm.wav").stat().st_size)
+    check("alarm_runner", lambda: __import__("jarvis.alarm_runner", fromlist=["x"]).parse_args(["--alarm", "3"])[0])
     check("speech_recognition", lambda: __import__("speech_recognition").__version__)
     check("flac", lambda: __import__("speech_recognition").get_flac_converter())
     check("send2trash", lambda: __import__("send2trash").__name__)
@@ -136,6 +142,15 @@ def main(argv=None):
         index = argv.index("--selftest")
         out = argv[index + 1] if len(argv) > index + 1 else str(Path.cwd() / "jarvis-selftest.json")
         return selftest(out)
+    if "--alarm" in argv:  # Task Scheduler: ring one alarm, then exit
+        from jarvis import alarm_runner
+
+        return alarm_runner.main(argv)
+    if "--remove-alarms" in argv:  # the uninstaller
+        from jarvis import alarms
+
+        alarms.remove_all()
+        return 0
     if "--reset-data" in argv:  # the uninstaller, when the user chose to delete their data too
         from jarvis import setup_logic
 

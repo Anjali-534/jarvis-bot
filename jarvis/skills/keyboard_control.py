@@ -56,8 +56,8 @@ def clean_dictation(text):
 @skill("type text", r"^(?:please\s+)?(?:type|write out|dictate)(\s+(?:in|into|on)\s+(?:the\s+)?(?:terminal|command prompt|"
                     r"powershell|cmd|console))?\s*:?\s+(.+)$",
        rf"{hi.LEAD}(.+?)\s+type{hi.KAR}$",
-       category="keyboard", help=["type hello, how are you", "type in terminal git status"],
-       params={"text": "exactly what to type"}, command="type {text}", risky=True)
+       category="keyboard", help=["type hello, how are you", "type in terminal git status", 'type kar hello kaise ho'],
+       params={"text": "exactly what to type"}, command="type {text}", risky=True, keywords=('type kar', 'type karo', 'likh de'))
 def type_text(ctx, command, match):
     original = ctx.state.get("original") or ""
     if original.lower() == command:  # the same words with their capitals: "type Hello Riya"
@@ -175,8 +175,8 @@ _SHORTCUT = re.compile("^(?:please\\s+)?(?:" + "|".join(f"(?P<{k.replace(' ', '_
 
 @skill("shortcut", _SHORTCUT.pattern, category="keyboard",
        help=["select all", "copy", "paste", "undo", "save", "new tab", "close tab", "reopen tab", "go back",
-             "refresh", "zoom in"],
-       tool="keyboard_shortcut", params={"action": list(SHORTCUTS)}, command="{action}")
+             "refresh", "zoom in", 'sab select kar'],
+       tool="keyboard_shortcut", params={"action": list(SHORTCUTS)}, command="{action}", keywords=('select all', 'copy kar', 'paste kar', 'undo kar'))
 def shortcut(ctx, command, match):
     name = next(k.replace("_", " ") for k, v in match.groupdict().items() if v)
     keys, did, undo, terminal_risky = SHORTCUTS[name]

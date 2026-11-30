@@ -1,10 +1,11 @@
-"""Google sign-in shared by the Gmail and Calendar skills.
+"""Google sign-in shared by the Gmail, Calendar and Contacts skills.
 
 Desktop OAuth flow: the client file you download from Google Cloud Console lives in
 data/google_credentials.json and the sign-in token is saved to data/google_token.json
 (both git-ignored, paths set in config). Say "connect google" to sign in.
 """
 import functools
+import json
 import logging
 
 import config
@@ -12,10 +13,12 @@ from jarvis.router import SpokenError
 
 log = logging.getLogger(__name__)
 
+CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts"
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.compose",
     "https://www.googleapis.com/auth/calendar.events",
+    CONTACTS_SCOPE,  # added later: older sign-ins don't have it until "connect google" is said again
 ]
 
 TIMEOUT = 6
@@ -24,10 +27,11 @@ EXPIRED = "Your Google sign-in has expired or was revoked. Say connect google to
 MISSING_LIBS = "The Google libraries aren't installed. Run pip install -r requirements.txt, then try again."
 
 SETUP_STEPS = """
-=== Connect Jarvis to Google (Gmail + Calendar), one-time setup ===
+=== Connect Jarvis to Google (Gmail, Calendar, Contacts), one-time setup ===
 1. Open https://console.cloud.google.com/ and create a new project (top bar > project picker > New project),
    for example "Jarvis".
-2. APIs & Services > Library: search for and ENABLE both "Gmail API" and "Google Calendar API".
+2. APIs & Services > Library: search for and ENABLE "Gmail API", "Google Calendar API" and "People API"
+   (People API = Google Contacts, so contacts you save with Jarvis appear on your phone).
 3. APIs & Services > OAuth consent screen (Google Auth Platform):
    - User type: External. App name: Jarvis. Use your own email for the support and developer contact.
    - Audience / Test users: ADD YOUR OWN GMAIL ADDRESS as a test user.
@@ -36,7 +40,7 @@ SETUP_STEPS = """
        {path}
 6. Say "connect google" again. A browser opens: pick your account, click Continue on the
    "Google hasn't verified this app" screen (it's your own app), and allow access.
-Jarvis can then read your inbox, save email DRAFTS (it never sends) and manage calendar events.
+Jarvis can then read your inbox, save email DRAFTS (it never sends), manage calendar events and save contacts.
 """
 
 
@@ -71,6 +75,21 @@ def is_connected():
     return config.GOOGLE_TOKEN_FILE.exists()
 
 
+def granted_scopes():
+    """The scopes the saved sign-in actually allows (empty if not connected)."""
+    try:
+        data = json.loads(config.GOOGLE_TOKEN_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    scopes = data.get("scopes") or data.get("scope") or []
+    return set(scopes.split() if isinstance(scopes, str) else scopes)
+
+
+def has_scope(scope):
+    """Does the saved sign-in allow this? (Contacts came later: older sign-ins need "connect google" again.)"""
+    return scope in granted_scopes()
+
+
 def _save(creds):
     path = config.GOOGLE_TOKEN_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,7 +105,8 @@ def load_credentials():
     from google.oauth2.credentials import Credentials
 
     try:
-        creds = Credentials.from_authorized_user_file(str(config.GOOGLE_TOKEN_FILE), SCOPES)
+        # the token's own scopes, not SCOPES: asking a refresh for a scope that was never granted fails
+        creds = Credentials.from_authorized_user_file(str(config.GOOGLE_TOKEN_FILE))
     except (ValueError, OSError) as exc:
         log.warning("[google] token file unreadable: %s", exc)
         return None
@@ -168,8 +188,8 @@ def friendly_errors(fn):
             if status in (401, 403):
                 reason = str(exc).lower()
                 if "has not been used" in reason or "disabled" in reason:
-                    return ("Google says that API isn't enabled for your project. Enable the Gmail API and the "
-                            "Google Calendar API in Google Cloud Console, then try again.")
+                    return ("Google says that API isn't enabled for your project. Enable the Gmail API, the "
+                            "Google Calendar API and the People API in Google Cloud Console, then try again.")
                 return f"Google refused that request. {EXPIRED}"
             if status == 404:
                 return "Google couldn't find that item. It may have been deleted already."

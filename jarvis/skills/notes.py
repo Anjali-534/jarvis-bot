@@ -59,7 +59,8 @@ def read_notes_skill(ctx, command, match):
 
 
 @skill("take note", r"\b(?:take|make|write|add|create)\s+(?:a\s+|down\s+a\s+|this\s+)?note(?:\s+(?:that|saying|of))?\s*:?\s*(.*)$",
-       r"\bnote (?:down|this|that)\s*:?\s*(.*)$", category='notes', help=['take a note buy milk', 'note down the meeting is at 5'], params={"text": "what to note down"}, command="take a note {text}")
+       r"\bnote (?:down|this|that)\s*:?\s*(.*)$",
+       r"\bnote\s+(?:bana\w*|likh\w*)(?:\s+(?:do|de|lo|le))?\s*:?\s*(.*)$", category='notes', help=['take a note buy milk', 'note down the meeting is at 5', 'ek note bana doodh lana hai'], params={"text": "what to note down"}, command="take a note {text}", keywords=('note kar', 'note likh', 'likh le', 'note bana'))
 def take_note(ctx, command, match):
     text = match.group(1).strip(" .:")
     if not text:
@@ -158,7 +159,7 @@ def list_reminders(ctx, command, match):
     return speak_list(ctx, f"You have {len(active)} active:", items, join="; ".join)
 
 
-@skill("timer", r"\b(?:set|start)\s+(?:a\s+|an\s+)?timer\b(.*)$", r"\btimer for\b(.*)$", r"^(.+?)\s+timer$", category='notes', help=['set a timer for 5 minutes'], params={"duration": "how long, e.g. 5 minutes"}, command="set a timer for {duration}")
+@skill("timer", r"\b(?:set|start)\s+(?:a\s+|an\s+)?timer\b(.*)$", r"\btimer for\b(.*)$", r"^(.+?)\s+timer$", category='notes', help=['set a timer for 5 minutes', '5 minute ka timer laga'], params={"duration": "how long, e.g. 5 minutes"}, command="set a timer for {duration}", keywords=('timer laga', 'timer set', 'timer chala'))
 def timer_skill(ctx, command, match):
     seconds = find_duration(match.group(1))
     if not seconds:
@@ -171,7 +172,7 @@ def timer_skill(ctx, command, match):
     return persona.line("timer_set", duration=say_duration(seconds))
 
 
-@skill("reminder", r"\bremind me\b(.*)$", r"\bset (?:a\s+)?reminder\b(.*)$", category='notes', help=['remind me in 10 minutes to drink water', 'remind me at 6 pm to call mom'], params={"when": "when, e.g. 'in 10 minutes', 'at 6 pm', 'tomorrow at 9 am'", "message": "what to remind about, in English"}, command="remind me {when} to {message}")
+@skill("reminder", r"\bremind me\b(.*)$", r"\bset (?:a\s+)?reminder\b(.*)$", category='notes', help=['remind me in 10 minutes to drink water', 'remind me at 6 pm to call mom', '10 minute baad paani peene ki yaad dilana'], params={"when": "when, e.g. 'in 10 minutes', 'at 6 pm', 'tomorrow at 9 am'", "message": "what to remind about, in English"}, command="remind me {when} to {message}", keywords=('yaad dila', 'yaad dilana', 'remind kar', 'reminder laga'))
 def reminder_skill(ctx, command, match):
     seconds, rest, when = parse_when(match.group(1))
     if seconds is None:

@@ -100,7 +100,7 @@ def describe(item):
 @skill("now playing", r"\bwhat(?:'s| is)\s+(?:this\s+song|playing|the\s+song|on)(?:\s+(?:right\s+)?now)?\??$",
        r"\bwhat song is (?:this|playing)\b", r"\bwhich song is (?:this|playing)\b", r"\bwhat am i (?:listening to|watching)\b",
        r"\b(?:kaunsa|kya|konsa)\s+(?:gaana|gana|song)\s+(?:chal|baj)\s+raha\b", r"\bkya\s+chal\s+raha\s+hai\b",
-       category="laptop", help=["what's playing"], params={}, tool="now_playing")
+       category="laptop", help=["what's playing", 'kaunsa gaana chal raha hai'], params={}, tool="now_playing", keywords=('kya chal raha', 'kaunsa gaana', 'kya baj raha'))
 def now_playing(ctx, command, match):
     if re.search(r"\bwhat(?:'s| is) on\b", command) and not re.search(r"\b(?:now|right now)\b", command):
         return None  # "what's on" alone is too vague (the calendar skill has "what's on my calendar")
