@@ -83,7 +83,8 @@ def selftest(out):
     check("keyring", lambda: str(__import__("keyring").get_keyring()))
     check("winrt_media", lambda: __import__("winrt.windows.media.control", fromlist=["x"]).__name__)
     check("winrt_radios", lambda: __import__("winrt.windows.devices.radios", fromlist=["x"]).__name__)
-    check("pycaw", lambda: __import__("pycaw.pycaw", fromlist=["x"]).AudioUtilities.GetSpeakers().FriendlyName)
+    check("pycaw", lambda: __import__("pycaw.pycaw", fromlist=["x"]).AudioUtilities.__name__)
+    check("speakers", lambda: __import__("pycaw.pycaw", fromlist=["x"]).AudioUtilities.GetSpeakers().FriendlyName)
     check("pywinauto", lambda: __import__("pywinauto").__version__)
     check("telegram", lambda: __import__("telegram").__version__)
     check("google_api", lambda: __import__("googleapiclient.discovery", fromlist=["x"]).__name__)
@@ -129,7 +130,8 @@ def selftest(out):
 
     notes.cancel_all_timers()
     report["seconds"] = round(time.monotonic() - started, 1)
-    failed = [k for k, v in report["checks"].items() if not v["ok"]] + \
+    hardware = {"speakers"}  # needs sound hardware (a build server has none): reported, not a broken bundle
+    failed = [k for k, v in report["checks"].items() if not v["ok"] and k not in hardware] + \
              [k for k, v in report["commands"].items() if "error" in v or not v.get("skill")]
     report["failed"] = failed
     Path(out).write_text(json.dumps(report, indent=2), encoding="utf-8")

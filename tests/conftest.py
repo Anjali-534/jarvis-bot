@@ -112,7 +112,10 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(app_agent, "ask_ai", forbidden)
     monkeypatch.setattr(app_agent, "STEP_PAUSE", 0)
     monkeypatch.setattr(app_agent, "OPEN_TIMEOUT", 0)
-    app_agent.STOP.clear()
+    app_agent.STOP.clear()  # the shared stop flag (jarvis.stop_listener.ABORT)
+    from jarvis import stop_listener
+
+    stop_listener.ACTIVE.clear()
     app_agent.RUNNING.clear()
     from jarvis import google_contacts
 

@@ -229,7 +229,10 @@ def type_text(text):
     """Type into whatever has the keyboard focus."""
     from pywinauto import keyboard
 
-    keyboard.send_keys(escape_keys(text), with_spaces=True, with_tabs=True, with_newlines=False, pause=0.01)
+    from jarvis import stop_listener
+
+    for piece in stop_listener.chunks(text):  # "Hey Jarvis, ruk" stops it mid-text (raises Aborted)
+        keyboard.send_keys(escape_keys(piece), with_spaces=True, with_tabs=True, with_newlines=False, pause=0.01)
 
 
 def set_text(node_or_wrapper, text, replace=True):

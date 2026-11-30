@@ -13,7 +13,7 @@
 | `python -m jarvis.benchmark` | Compare Google and Whisper speech-to-text on your recorded samples. |
 
 **Wake word:** say **"Hey Jarvis"**, wait for the **beep**, then say the command. The wake word is detected offline on your laptop. (If the offline detector can't load, it falls back to "Jarvis", "Hey Jarvis" or "OK Jarvis" at the start or end of the sentence.)
-**Interrupt:** press **Ctrl+Alt+J** while Jarvis is talking to stop it and give a new command.
+**Interrupt:** press **Ctrl+Alt+J** while Jarvis is talking to stop it and give a new command. During a long action (the app agent, a routine, long typing), **"Hey Jarvis, ruk"** stops it: only the offline wake word listens all the time; the short "ruk" after it is checked with speech recognition (Google, or your offline engine if you chose one).
 **Microphone:** "recalibrate mic" if it struggles to hear you, or keeps hearing noise. "Record samples" saves 5 test phrases for `python -m jarvis.benchmark`.
 After Jarvis replies you have **20 seconds** to carry on without the wake word.
 
@@ -86,7 +86,7 @@ Live Indian CPCB AQI for any area or pincode. Jarvis remembers your area for the
 - "Chrome mein new tab khol aur YouTube search kar lofi"
 - "Settings mein Bluetooth wala page khol"
 
-Jarvis reads the app's controls through Windows UI Automation and does **one step at a time** (at most 10), printing each step in the terminal. It asks before anything that sends, buys, deletes, submits or changes account settings; it never types passwords, OTPs, PINs or card/bank details; it refuses banking and payment apps and pages; and if an app shows nothing it can read, it says so instead of guessing where to click. **Stop it at once** with **Ctrl+Alt+J**, by sending "ruk" / "stop" from the phone, or by answering "ruk" to its question. Works with Notepad, Calculator, Chrome, Edge, Firefox, Settings, Paint, File Explorer, Office, Teams and a few more (WhatsApp, Spotify and VS Code have their own commands).
+Jarvis reads the app's controls through Windows UI Automation and does **one step at a time** (at most 10), printing each step in the terminal. It asks before anything that sends, buys, deletes, submits or changes account settings; it never types passwords, OTPs, PINs or card/bank details; it refuses banking and payment apps and pages; and if an app shows nothing it can read, it says so instead of guessing where to click. **Stop it at once**: say **"Hey Jarvis, ruk"** (or stop / bas / cancel / rehne de), press **Ctrl+Alt+J**, send "ruk" from the phone, or answer "ruk" to its question. It stops between steps, and even halfway through typing. Works with Notepad, Calculator, Chrome, Edge, Firefox, Settings, Paint, File Explorer, Office, Teams and a few more (WhatsApp, Spotify and VS Code have their own commands).
 
 ## Laptop controls
 - "Volume up" / "volume up by 20" / "turn down the volume" / "mute" / "volume 30"
@@ -153,7 +153,7 @@ Jarvis knows the **names** of your files in Desktop, Documents, Downloads, Pictu
 - "Open display settings" / "sound" / "wifi" / "bluetooth" / "battery" / "apps" / "updates" / "privacy" / "storage" / "notifications" / "taskbar"... settings
 
 ## Routines
-One phrase runs several commands. They're in `data/routines.json` (copied from `routines.example.json` the first time), so you can edit them by hand too.
+One phrase runs several commands. Say **"Hey Jarvis, ruk"** (or press Ctrl+Alt+J) to stop one halfway, even during a wait step. They're in `data/routines.json` (copied from `routines.example.json` the first time), so you can edit them by hand too.
 - "Start work mode": VS Code with bogie, Gmail and GitHub in Chrome, your Spotify focus playlist, Do not disturb on, volume 30
 - "Break time": pauses the music, Do not disturb off, reminds you in 15 minutes to get back to work
 - "Movie mode": dark mode, brightness 40, volume 70, Netflix

@@ -184,8 +184,12 @@ KEYEVENTF_UNICODE, KEYEVENTF_KEYUP, INPUT_KEYBOARD, VK_RETURN = 0x0004, 0x0002, 
 
 def type_text(text, delay=0.004):
     """Type text into the focused window, character by character. Newlines become Enter."""
+    from jarvis import stop_listener
+
     send = ctypes.windll.user32.SendInput
-    for char in text:
+    for index, char in enumerate(text):
+        if index % stop_listener.TYPE_CHUNK == 0:
+            stop_listener.check()  # "Hey Jarvis, ruk" / Ctrl+Alt+J stops long typing (raises Aborted)
         if char == "\n":
             events = [(VK_RETURN, 0, 0), (VK_RETURN, 0, KEYEVENTF_KEYUP)]
         else:

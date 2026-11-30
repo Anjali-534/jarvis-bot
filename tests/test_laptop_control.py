@@ -673,7 +673,8 @@ def test_routine_runs_its_steps_in_order(recorder, monkeypatch):
     assert [c for _, c in recorder] == routines.steps_of(routines.load()["routines"]["work mode"])
     recorder.clear()
     handle(make_ctx(), "start the shutdown routine")
-    assert waited == [10.0] and [n for n, _ in recorder] == ["close all apps", "power"]
+    # the 10 s wait is taken in half-second naps, so "Hey Jarvis, ruk" can end it
+    assert sum(waited) == 10.0 and set(waited) == {0.5} and [n for n, _ in recorder] == ["close all apps", "power"]
 
 
 def test_aliases_and_not_a_routine(recorder):

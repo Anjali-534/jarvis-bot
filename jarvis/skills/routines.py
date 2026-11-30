@@ -9,6 +9,7 @@ A step is a command (it runs through the normal skills, so every confirmation st
 or {"say": "text"}. Schedules run while Jarvis is running; a scheduled run never answers "yes" for you, so a
 step that needs a yes (closing apps, shutting down) is skipped and you're told.
 """
+import contextlib
 import copy
 import json
 import logging
@@ -131,7 +132,12 @@ def run_step(ctx, step):
 
     if isinstance(step, dict):
         if "wait" in step:
-            sleep(max(0, min(600, float(step["wait"]))))
+            from jarvis import stop_listener
+
+            seconds = max(0.0, min(600.0, float(step["wait"])))
+            for _ in range(int(seconds / 0.5 + 0.999)):  # half-second naps: "Hey Jarvis, ruk" ends the wait
+                stop_listener.check()
+                sleep(min(0.5, seconds))
             return True
         if "say" in step:
             ctx.say(str(step["say"]))
@@ -160,7 +166,11 @@ def run(ctx, name, unattended=False):
     if top and not _lock.acquire(timeout=1):
         return "Another routine is still running."
     failed = []
+    from jarvis import stop_listener
+
+    listener = stop_listener.listening(ctx) if top and not unattended else contextlib.nullcontext()
     try:
+        listener.__enter__()
         ctx.state["routine_depth"] = depth + 1
         actions.record(f"Started the routine {key}" + (" (scheduled)" if unattended else ""))
         if top:
@@ -168,7 +178,11 @@ def run(ctx, name, unattended=False):
         for step in steps[:MAX_STEPS]:
             label = step if isinstance(step, str) else json.dumps(step)
             try:
+                stop_listener.check()  # "Hey Jarvis, ruk" between steps
                 ok = run_step(runner, step)
+            except stop_listener.Aborted:
+                actions.note(f"  routine {key}: stopped by voice before {label}")
+                return f"Stopped {key}."
             except Exception:
                 log.exception("[routine] step %r failed", step)
                 ok = False
@@ -176,6 +190,7 @@ def run(ctx, name, unattended=False):
             if not ok:
                 failed.append(label)
     finally:
+        listener.__exit__(None, None, None)
         ctx.state["routine_depth"] = depth
         if top:
             _lock.release()

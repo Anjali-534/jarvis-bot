@@ -146,8 +146,11 @@ class Context:
             self.voice.speak(text, wait=wait)
 
     def ask(self, prompt):
+        from jarvis import stop_listener
+
         self.say(prompt)
-        return (self.voice.listen() or "").strip().lower()
+        with stop_listener.paused(self):  # a running "ruk" listener lets go of the mic for the answer
+            return (self.voice.listen() or "").strip().lower()
 
     def confirm(self, prompt):
         return is_yes(self.ask(prompt))
@@ -235,6 +238,10 @@ def _run_handler(ctx, sk, command, match):
     except SpokenError as exc:
         return str(exc)
     except Exception as exc:  # never let one skill crash the assistant
+        from jarvis import stop_listener
+
+        if isinstance(exc, stop_listener.Aborted):  # "Hey Jarvis, ruk" / Ctrl+Alt+J during a long action
+            return "Theek hai, ruk gaya." if persona.hinglish() else "Okay, stopped."
         from jarvis import http
 
         if http.is_request_error(exc):

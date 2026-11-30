@@ -12,7 +12,8 @@ Safety, enforced here and not left to the AI:
 * anything that sends, buys, deletes, submits or changes account settings is confirmed first;
 * passwords, OTPs, PINs and card or bank details are never typed, and password boxes are never filled;
 * banking and payment apps and pages are refused;
-* Ctrl+Alt+J, or "ruk" / "stop" (from the phone, or as the answer to a question), stops it at once;
+* "Hey Jarvis, ruk" (stop, bas, cancel, rehne de), Ctrl+Alt+J, or "ruk" from the phone stops it between steps
+  and mid-typing (jarvis.stop_listener);
 * an app that exposes nothing useful through UI Automation is reported, never clicked at random.
 """
 import json
@@ -22,7 +23,7 @@ import threading
 import time
 
 import config
-from jarvis import actions, persona, uia
+from jarvis import actions, persona, stop_listener, uia
 from jarvis.router import SpokenError, skill
 
 log = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ log = logging.getLogger(__name__)
 MAX_STEPS = 10
 STEP_PAUSE = 0.8
 OPEN_TIMEOUT = 10
-STOP = threading.Event()
+STOP = stop_listener.ABORT  # shared: Ctrl+Alt+J, "Hey Jarvis, ruk", or "ruk" from the phone
 RUNNING = threading.Event()
 
 # Apps the agent may drive (spoken name -> what to search for). Apps with their own skills (WhatsApp, Spotify,
@@ -58,7 +59,6 @@ RISKY = re.compile(r"\b(?:send|submit|post|publish|buy|purchase|order|checkout|c
                    r"change password|unsubscribe|forward|reply|share|tweet|upload|confirm|accept|agree|install|"
                    r"discard|clear (?:all|history|data)|factory|account|subscribe|book|transfer)\b", re.IGNORECASE)
 TEXT_TARGETS = re.compile(r"message|comment|reply|post|tweet|chat|mail|compose|caption|status", re.IGNORECASE)
-STOP_WORDS = re.compile(r"^(?:ruk|ruko|ruk ja|ruk jao|stop|bas|cancel|abort|band kar\w*)\b")
 
 SYSTEM = (
     "You operate ONE Windows app through UI Automation, one step at a time, for a voice assistant. "
@@ -251,6 +251,15 @@ def stopped():
 
 
 def run(ctx, app, task):
+    """The step loop, with "Hey Jarvis, ruk" listened for alongside. Returns what to say."""
+    with stop_listener.listening(ctx):
+        try:
+            return _run(ctx, app, task)
+        except stop_listener.Aborted:  # "ruk" while it was typing
+            return stopped()
+
+
+def _run(ctx, app, task):
     """The step loop. Returns what to say."""
     if app in BANKING_APPS or BANKING.search(f"{app} {task}"):
         actions.note(f"Refused app agent in {app}: {task} (banking/payment)")
@@ -321,7 +330,7 @@ def run(ctx, app, task):
             log.info("[agent] %s step %d: %s", app, step, said)
             if is_risky(action, node, last_typed):
                 answer = ctx.ask(hl(f"Step {step}: {said}. Karun?", f"Step {step}: {said}. Go ahead?"))
-                if STOP_WORDS.search(answer or "") or not _yes(answer):
+                if stop_listener.is_stop(answer) or not _yes(answer):
                     return hl("Theek hai, us step se pehle ruk gaya.", "Okay, I stopped before that step.")
             if STOP.is_set():
                 return stopped()
@@ -364,7 +373,7 @@ def app_agent(ctx, command, match):
     return run(ctx, app, task)
 
 
-@skill("stop app agent", r"^(?:please\s+)?(?:ruk|ruko|ruk ja|ruk jao|stop|bas|stop it|abort)(?:\s+(?:na|yaar|jarvis))*[.!]?$",
+@skill("stop app agent", r"^(?:please\s+)?(?:ruk|ruko|ruk ja|ruk jao|stop|bas|stop it|abort|cancel|rehne de|rehne do)(?:\s+(?:na|yaar|jarvis))*[.!]?$",
        category="apps", help=["ruk / stop (while the app agent works)"])
 def stop_agent(ctx, command, match):
     if not request_stop():

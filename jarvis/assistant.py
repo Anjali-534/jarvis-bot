@@ -120,9 +120,11 @@ class Assistant:
     def wake(self):
         """Hotkey / tray: stop talking (barge-in) and listen right now, no wake word needed.
         It also stops the app agent before its next step ("In notepad, ..." running)."""
+        from jarvis import stop_listener
         from jarvis.skills import app_agent
 
         app_agent.request_stop()
+        stop_listener.request_if_active()  # a routine or long typing too
         for action in ("stop_speaking", "cancel_wait"):
             fn = getattr(self.voice, action, None)
             if fn:

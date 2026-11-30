@@ -63,5 +63,6 @@ jobs:
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
+          name: Jarvis ${{ env.VERSION }}
           files: dist/JarvisSetup-${{ env.VERSION }}.exe
-          generate_release_notes: true
+          body_path: packaging/RELEASE_NOTES.md
