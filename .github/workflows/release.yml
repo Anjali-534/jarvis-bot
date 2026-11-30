@@ -37,7 +37,17 @@ jobs:
           pip install -r requirements.txt pyinstaller pytest
 
       - name: Tests
-        run: python -m pytest -q -p no:warnings
+        run: python -m pytest -q -p no:warnings -rfE --junitxml=test-results.xml
+
+      - name: Report failed tests as annotations
+        if: failure()
+        shell: python
+        run: |
+          import xml.etree.ElementTree as ET
+          for case in ET.parse("test-results.xml").iter("testcase"):
+              for bad in [*case.findall("failure"), *case.findall("error")]:
+                  text = ((bad.get("message") or "") + " | " + (bad.text or "")[-600:]).replace("\n", " ")
+                  print(f"::error title={case.get('classname')}.{case.get('name')}::{text[:900]}")
 
       - name: Inno Setup
         shell: pwsh
