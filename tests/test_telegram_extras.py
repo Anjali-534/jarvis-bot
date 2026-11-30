@@ -271,6 +271,12 @@ def test_typing_is_shown_while_working(paired, monkeypatch):
 def test_status_has_wifi_playing_state_and_last_action(paired, monkeypatch):
     monkeypatch.setattr(tg, "_wifi_name", lambda: "Home WiFi (82%)")
     monkeypatch.setattr(tg, "_now_playing", lambda: "Kesariya by Arijit Singh on Spotify")
+    import psutil
+    from types import SimpleNamespace
+
+    # a fake battery: build servers (and desktops) have none
+    monkeypatch.setattr(psutil, "sensors_battery", lambda: SimpleNamespace(percent=76, power_plugged=True,
+                                                                           secsleft=psutil.POWER_TIME_UNLIMITED))
     actions.record("Opened chrome")
     paired.laptop.sleeping = True
     text = tg.status_text(paired.laptop)
