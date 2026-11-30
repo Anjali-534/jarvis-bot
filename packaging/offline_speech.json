@@ -1,0 +1,68 @@
+{
+  "packages": [
+    {
+      "name": "faster-whisper",
+      "version": "1.2.1"
+    },
+    {
+      "name": "tqdm",
+      "version": "4.70.1"
+    },
+    {
+      "name": "av",
+      "version": "19.0.2"
+    },
+    {
+      "name": "tokenizers",
+      "version": "0.23.3"
+    },
+    {
+      "name": "huggingface_hub",
+      "version": "2.5.0"
+    },
+    {
+      "name": "PyYAML",
+      "version": "6.0.4"
+    },
+    {
+      "name": "httpx2",
+      "version": "2.16.2"
+    },
+    {
+      "name": "truststore",
+      "version": "0.10.5"
+    },
+    {
+      "name": "httpcore2",
+      "version": "2.16.2"
+    },
+    {
+      "name": "h11",
+      "version": "0.16.0"
+    },
+    {
+      "name": "anyio",
+      "version": "4.16.0"
+    },
+    {
+      "name": "hf-xet",
+      "version": "1.8.0"
+    },
+    {
+      "name": "fsspec",
+      "version": "2026.9.0"
+    },
+    {
+      "name": "filelock",
+      "version": "4.3.1"
+    },
+    {
+      "name": "click",
+      "version": "8.5.1"
+    },
+    {
+      "name": "ctranslate2",
+      "version": "4.9.1"
+    }
+  ]
+}

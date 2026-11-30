@@ -117,6 +117,9 @@ def make(engine=None, language="en-IN"):
     engine = (engine or config.STT_ENGINE or "google").lower()
     google = GoogleSTT()
     if engine == "whisper":
+        from jarvis import offline_speech
+
+        offline_speech.activate()  # the installed app downloads it into the data folder
         try:
             import faster_whisper  # noqa: F401
         except ImportError:

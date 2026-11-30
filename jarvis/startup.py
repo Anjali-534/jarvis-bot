@@ -9,7 +9,8 @@ import config
 
 log = logging.getLogger(__name__)
 
-SHORTCUT_NAME = f"{config.ASSISTANT_NAME}.lnk"
+# The installed app always uses Jarvis.lnk (the installer's "start with Windows" makes the same one)
+SHORTCUT_NAME = "Jarvis.lnk" if getattr(config, "FROZEN", False) else f"{config.ASSISTANT_NAME}.lnk"
 LAUNCHER = "run_jarvis.pyw"
 
 

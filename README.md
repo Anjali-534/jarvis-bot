@@ -1,8 +1,45 @@
-# Jarvis: personal voice assistant
+# Jarvis: a voice assistant for Windows
 
-Jarvis is a voice assistant for a Windows laptop, written in Python 3.13. It started as an AQI bot and still focuses on air quality. It gives live CPCB AQI, PM2.5, PM10, NO2 and red zones for any area or pincode in India. It also handles weather, apps, websites, YouTube, news, notes, reminders, laptop controls, Gmail, Google Calendar, Spotify, maths and general questions.
+Jarvis is a free voice assistant for Windows 10 and 11. Say "Hey Jarvis" and ask it to open apps, find files, switch windows, change settings, play music, set reminders and timers, remember things for you, check the weather and air quality (live CPCB AQI for any Indian city or pincode), search the web, or just chat, in English or Hinglish. It can also be controlled from your phone through Telegram.
 
-Each feature lives in its own **skill file**, so new integrations (WhatsApp, VS Code and so on) can be added without touching the rest.
+* **Install it:** read [Install](#install) below. No Python is needed.
+* **Develop it:** read [For developers](#for-developers).
+* **Privacy:** see [PRIVACY.md](PRIVACY.md). Jarvis is MIT-licensed ([LICENSE](LICENSE)).
+
+## Install
+
+1. Download **JarvisSetup-&lt;version&gt;.exe** from the [latest release](https://github.com/Anjali-534/jarvis-bot/releases/latest).
+2. Run it. It installs for your Windows user only, so it doesn't need admin rights. You can choose to add a desktop shortcut and to start Jarvis when you log in.
+   * Windows may say **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
+3. The **setup wizard** opens. It asks your name and city, lets you pick a voice and personality, checks your microphone, and offers optional extras. Every extra can be skipped.
+4. Jarvis then sits in the tray, by the clock. Say **"Hey Jarvis, what can you do?"**, or press **Ctrl+Alt+J** and talk.
+
+**Works without any keys:** time and date, opening apps and websites, windows, files, Windows settings (Wi-Fi, Bluetooth, dark mode, volume...), notes, reminders, timers, routines, long-term memory, maths, weather and air quality, and web search.
+
+**Free extras** (add them in the wizard or later in tray > **Settings**):
+| What | Where to get it | What it adds |
+|---|---|---|
+| AI brain: **Groq** (recommended) or **Gemini** | [console.groq.com/keys](https://console.groq.com/keys) or [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | Chat about anything, understand any phrasing, friendlier answers |
+| **WAQI** token | [aqicn.org/data-platform/token](https://aqicn.org/data-platform/token/) | Air quality from real monitoring stations near you |
+| **Tavily** key | [app.tavily.com](https://app.tavily.com) | Better web search answers |
+| **Telegram** bot | @BotFather in Telegram (steps in [Telegram phone remote](#telegram-phone-remote)) | Control Jarvis from your phone |
+| Google, Spotify (advanced) | Your own developer app (steps in [Connecting Google and Spotify](#connecting-google-and-spotify)) | Gmail, Calendar and Spotify control |
+
+Each key has a **Test** button in Settings. Keys are stored in the Windows Credential Manager, not in files.
+
+**Offline speech recognition:** by default, what you say after the wake word goes to Google's free speech recognition. To keep your voice on the PC, open Settings > Microphone, click **Download offline speech engine** (about 55 MB, plus a speech model the first time you use it), and pick **Offline**. Telegram voice notes also need this engine (or ffmpeg).
+
+**Updates:** once a day Jarvis checks GitHub for a new version. If there is one, it shows a notification and an **Update available** item in the tray menu. Clicking it downloads the new installer and opens it. Nothing installs by itself.
+
+**Uninstall:** Windows Settings > Apps > Jarvis > Uninstall. It asks whether to keep your data (settings, memories, notes) or delete it.
+
+**If something goes wrong:** Jarvis shows a message and saves a crash log in `%APPDATA%\Jarvis\crashes` (tray > Settings > Open data folder). Nothing is sent anywhere. Attach the log if you report the problem on GitHub.
+
+---
+
+# For developers
+
+Jarvis is written in Python 3.13. Each feature lives in its own **skill file**, so new integrations can be added without touching the rest.
 
 ## Setup wizard and Settings
 
@@ -469,6 +506,26 @@ How a command is handled:
 3. When one matches, the handler runs. Returning a string speaks it; returning `""` or `True` means "handled"; returning `None` means "not mine", and the router moves on to the next skill. For example, the calculator returns `None` for "what is python", so Wikipedia answers instead.
 4. If nothing handles it, the AI fallback does.
 5. Network errors and crashes inside a skill are caught and turned into a short spoken apology. Jarvis never crashes.
+
+## Building the installer
+
+```powershell
+pip install -r requirements.txt pyinstaller
+winget install JRSoftware.InnoSetup --scope user
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1          # add -SkipTests to skip the test run
+```
+
+This runs the tests, draws the icon (`scripts/make_icon.py`), records the offline-speech wheels (`packaging/offline_speech.json`), pre-generates a voice cache of common replies, builds `packaging\dist\Jarvis\` with PyInstaller (`packaging/jarvis.spec`, onedir, no console), self-tests the built `Jarvis.exe --selftest` with no Python involved, and makes `dist\JarvisSetup-<version>.exe` with Inno Setup (`packaging/jarvis.iss`).
+
+* **Version:** `__version__` in `jarvis/__init__.py` is the only version number (app, installer, update check).
+* **Releases:** bump the version, commit, then `git tag v1.0.1 && git push origin v1.0.1`. The GitHub Actions workflow (`.github/workflows/release.yml`) builds on `windows-latest`, runs the tests and uploads the installer to a GitHub Release. Installed copies find it with their daily update check.
+* **Code signing (optional):** set `JARVIS_SIGN_CERT` (a `.pfx`) and `JARVIS_SIGN_PASSWORD`, with `signtool.exe` from the Windows SDK on PATH (or `JARVIS_SIGNTOOL`). `build.ps1` then signs `Jarvis.exe` and the installer. In GitHub Actions, add the secrets `SIGN_CERT_BASE64` and `SIGN_CERT_PASSWORD`.
+  * **Without a certificate,** SmartScreen shows "Windows protected your PC" until enough people have run that exact file. Users click **More info** > **Run anyway**.
+  * **To fix that later:**
+    * an **OV code-signing certificate** (about $200-400 a year). Reputation still builds up over time.
+    * an **EV certificate** (more expensive, on a hardware token or cloud HSM). SmartScreen trusts it immediately.
+    * **Azure Trusted Signing** (a low-cost monthly service, for eligible individuals and organisations).
+    * publishing as **MSIX in the Microsoft Store**, where Microsoft signs it and there's no SmartScreen warning.
 
 ## Keeping secrets out of git
 

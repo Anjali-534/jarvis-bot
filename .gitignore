@@ -7,3 +7,7 @@ venv/
 .idea/
 .vscode/
 data/
+dist/
+packaging/dist/
+packaging/build/
+*.spec.bak

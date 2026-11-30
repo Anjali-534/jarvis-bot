@@ -163,6 +163,7 @@ def test_no_personal_defaults(monkeypatch):
 
 # Shipped code (not tests, docs or examples) must not contain one user's personal details
 PERSONAL = re.compile(r"anjali|bogie|delhi", re.IGNORECASE)
+REPO_SLUG = "Anjali-534/jarvis-bot"
 SHIPPED = ["config.py", "main.py", "run_jarvis.pyw", "install_startup.py", "uninstall_startup.py",
            "routines.example.json", "projects.example.json", "contacts.example.json"]
 
@@ -172,7 +173,8 @@ def shipped_files():
     files += [p for p in (ROOT / "jarvis").rglob("*") if p.suffix in (".py", ".json", ".txt", ".html", ".css", ".js")
               and "__pycache__" not in p.parts]
     files += [p for p in (ROOT / "scripts").rglob("*.py")] + [p for p in (ROOT / "packaging").rglob("*")
-                                                              if p.suffix in (".py", ".spec", ".iss", ".ps1")]
+                                                              if p.suffix in (".py", ".spec", ".iss", ".ps1")
+                                                              and not {"build", "dist"} & set(p.relative_to(ROOT).parts)]
     return files
 
 
@@ -180,6 +182,7 @@ def test_no_personal_data_left_in_the_code():
     hits = []
     for path in shipped_files():
         for number, text in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            text = text.replace(REPO_SLUG, "")  # the project's GitHub address (updates, installer links) is fine
             if PERSONAL.search(text) and "personal-data-check: ignore" not in text:
                 hits.append(f"{path.relative_to(ROOT)}:{number}: {text.strip()[:80]}")
     assert hits == []

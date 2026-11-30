@@ -217,6 +217,27 @@ class MicSection(Section):
         self.result = self.status()
         self.buttons(("Test: say 'hello'", self.speech_test))
         self.mic, self.running = None, False
+        from jarvis import offline_speech
+
+        self.engine = self.choice("Speech recognition", {
+            "google": "Online (Google: free, fast; audio after the wake word goes to Google)",
+            "whisper": "Offline (on this PC only; needs the offline engine below)"},
+            self.app.values.get("STT_ENGINE", "google"))
+        self.engine_status = self.status()
+        self.engine_status.configure(text="Offline engine: installed." if offline_speech.installed() else
+                                     "Offline engine: not downloaded yet (about 55 MB, plus a speech model on first "
+                                     "use).")
+        self.buttons(("Download offline speech engine", self.download_engine))
+
+    def download_engine(self):
+        from jarvis import offline_speech
+
+        self.engine_status.configure(text="Starting the download...")
+        self.background(lambda: offline_speech.download(
+            progress=lambda text: self.app.later(lambda: self.engine_status.configure(text=text))),
+            lambda r: self.engine_status.configure(
+                text=f"Couldn't download it: {r}" if isinstance(r, Exception) else
+                "Offline engine installed. Pick 'Offline' above and save."))
 
     def chosen(self):
         return "" if self.device.get() == "Windows default" else self.device.get()
@@ -273,7 +294,13 @@ class MicSection(Section):
         self.background(job, done)
 
     def collect(self):
-        return {"MIC_DEVICE": self.chosen()}, {}
+        from jarvis import offline_speech
+
+        engine = self.engine()
+        if engine == "whisper" and not offline_speech.installed():
+            self.engine_status.configure(text="Download the offline engine first, or pick Online.")
+            return {}, {"STT_ENGINE": "not downloaded"}
+        return {"MIC_DEVICE": self.chosen(), "STT_ENGINE": engine}, {}
 
 
 # ---------------------------------------------------------------- 4. AI

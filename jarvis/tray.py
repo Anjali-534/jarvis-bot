@@ -65,6 +65,7 @@ class TrayApp:
         self.voice = None
         self._hotkey = None
         self._restart = False
+        self.update = None  # a newer release found by the daily update check
         self.status = "Starting"
         item, menu = pystray.MenuItem, pystray.Menu
         self.menu = menu(
@@ -72,6 +73,8 @@ class TrayApp:
             item("Sleep", self.on_sleep),
             item(lambda _: "Unmute mic" if self.assistant and self.assistant.mic_muted else "Mute mic", self.on_mute),
             menu.SEPARATOR,
+            item(lambda _: f"Update available ({self.update['version']})" if self.update else "Update available",
+                 self.on_update, visible=lambda _: self.update is not None),
             item("Settings", self.on_settings),
             item("Open COMMANDS.md", self.on_open_commands),
             item("Open notes", self.on_open_notes),
@@ -155,6 +158,33 @@ class TrayApp:
         config.LOG_DIR.mkdir(parents=True, exist_ok=True)
         open_path(config.LOG_DIR)
 
+    def on_update_found(self, release):
+        self.update = release
+        notify.toast("Update available", f"{config.ASSISTANT_NAME} {release['version']} is out. "
+                                         "Right-click the tray icon > Update available to install it.")
+        try:
+            self.icon.update_menu()
+        except Exception:
+            pass
+
+    def on_update(self, *_):
+        """Download the new installer and open it (the user clicks through it; never silent)."""
+        release = self.update
+        if not release:
+            return
+
+        def run():
+            from jarvis import updates
+
+            notify.toast("Downloading the update", f"{config.ASSISTANT_NAME} {release['version']}...")
+            try:
+                updates.install(release)
+            except Exception as exc:
+                log.warning("[tray] update download failed: %s", exc)
+                notify.toast("Update failed", "Couldn't download it. Try again later, or get it from GitHub.")
+
+        threading.Thread(target=run, name="update-download", daemon=True).start()
+
     def on_settings(self, *_):
         """Open the Settings window (its own process: Tk and the tray each want a main thread). Restart on save."""
         def run():
@@ -186,6 +216,9 @@ class TrayApp:
         if self.instance:
             self.instance.listen(self.on_second_launch)
         threading.Thread(target=self._voice_loop, name="voice-loop", daemon=True).start()
+        from jarvis import updates
+
+        updates.start_background_check(self.on_update_found)  # the installed app only, once a day
         self.icon.run()
         self.shutdown()
 

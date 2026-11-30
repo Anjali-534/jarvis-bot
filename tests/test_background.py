@@ -308,8 +308,8 @@ class FakeIcon:
 
 
 class FakeMenuItem:
-    def __init__(self, text, action, default=False):
-        self.text, self.action, self.default = text, action, default
+    def __init__(self, text, action, default=False, visible=True):
+        self.text, self.action, self.default, self.visible = text, action, default, visible
 
     def label(self):
         return self.text(self) if callable(self.text) else self.text
@@ -348,7 +348,8 @@ def test_tray_menu_and_status(fake_pystray, monkeypatch):
     opened = []
     monkeypatch.setattr(tray, "open_path", opened.append)
     app = tray.TrayApp()
-    labels = [i.label() for i in app.menu.items if isinstance(i, FakeMenuItem)]
+    labels = [i.label() for i in app.menu.items if isinstance(i, FakeMenuItem)
+              and (i.visible(i) if callable(i.visible) else i.visible)]
     assert labels == ["Wake up", "Sleep", "Mute mic", "Settings", "Open COMMANDS.md", "Open notes", "Open logs",
                       f"Restart {config.ASSISTANT_NAME}", "Quit"]
     assert app.icon.title == f"{config.ASSISTANT_NAME}: Starting"

@@ -1,0 +1,161 @@
+"""Jarvis.exe: the entry point of the installed app (PyInstaller builds this file).
+
+    Jarvis.exe                 the tray app (the setup wizard first, the first time)
+    Jarvis.exe --settings      the Settings window
+    Jarvis.exe --setup         the setup wizard
+    Jarvis.exe --selftest OUT  check the bundle works (no Python needed) and write a JSON report to OUT
+    Jarvis.exe --reset-data    delete all settings, data and saved keys (the uninstaller, when asked to)
+"""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+
+def _here():
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+
+
+if not getattr(sys, "frozen", False):  # running the source file directly: make "import config" work
+    sys.path.insert(0, str(_here()))
+
+
+def seed_data():
+    """First run: copy the bundled voice cache (common short replies) into the data folder."""
+    import shutil
+
+    import config
+
+    bundled = config.BASE_DIR / "tts_cache"
+    target = config.TTS_CACHE_DIR
+    if bundled.is_dir() and not (target.exists() and any(target.iterdir())):
+        target.mkdir(parents=True, exist_ok=True)
+        for item in bundled.iterdir():
+            if not (target / item.name).exists():
+                shutil.copyfile(item, target / item.name)
+
+
+def wake_models():
+    """The bundled "hey jarvis" ONNX models (found without importing openwakeword, which pulls in its trainer)."""
+    import importlib.util
+
+    folder = Path(importlib.util.find_spec("openwakeword").origin).parent / "resources" / "models"
+    names = sorted(p.name for p in folder.glob("*.onnx"))
+    missing = {"hey_jarvis_v0.1.onnx", "embedding_model.onnx", "melspectrogram.onnx"} - set(names)
+    if missing:
+        raise FileNotFoundError(f"missing wake word models: {', '.join(sorted(missing))}")
+    return names
+
+
+def selftest(out):
+    """Import everything the app needs, run a few commands with no keys, and report (exit code 0 = all good)."""
+    started = time.monotonic()
+    report = {"checks": {}, "commands": {}}
+
+    def check(name, fn):
+        try:
+            value = fn()
+            report["checks"][name] = {"ok": True, "value": value if isinstance(value, (str, int, float, bool))
+                                      else str(value)[:200]}
+        except Exception as exc:
+            report["checks"][name] = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+
+    import config
+
+    report.update(version=config.VERSION, frozen=config.FROZEN, dev=config.DEV, data_dir=str(config.DATA_DIR),
+                  base_dir=str(config.BASE_DIR), python=sys.version.split()[0], executable=sys.executable)
+    check("skills", lambda: __import__("jarvis.skills") and len(__import__("jarvis.router").router.SKILLS))
+    check("commands_md", lambda: (config.BASE_DIR / "COMMANDS.md").exists())
+    check("routines_example", lambda: (config.BASE_DIR / "routines.example.json").exists())
+    check("icon", lambda: (config.BASE_DIR / "packaging" / "jarvis.ico").exists())
+    check("wake_models", lambda: wake_models())
+    check("wake_word", lambda: type(__import__("jarvis.audio", fromlist=["x"]).WakeWord().model).__name__)
+    check("onnxruntime", lambda: __import__("onnxruntime").get_device())
+    check("pyaudio", lambda: __import__("pyaudio").get_portaudio_version_text())
+    check("microphones", lambda: len(__import__("jarvis.audio", fromlist=["x"]).input_devices()))
+    check("edge_tts", lambda: __import__("edge_tts").__name__)
+    check("pygame", lambda: __import__("pygame").version.ver)
+    check("pyttsx3", lambda: len(__import__("pyttsx3").init().getProperty("voices")))
+    check("customtkinter", lambda: __import__("customtkinter").__version__)
+    check("keyring", lambda: str(__import__("keyring").get_keyring()))
+    check("winrt_media", lambda: __import__("winrt.windows.media.control", fromlist=["x"]).__name__)
+    check("winrt_radios", lambda: __import__("winrt.windows.devices.radios", fromlist=["x"]).__name__)
+    check("pycaw", lambda: __import__("pycaw.pycaw", fromlist=["x"]).AudioUtilities.GetSpeakers().FriendlyName)
+    check("pywinauto", lambda: __import__("pywinauto").__version__)
+    check("telegram", lambda: __import__("telegram").__version__)
+    check("google_api", lambda: __import__("googleapiclient.discovery", fromlist=["x"]).__name__)
+    check("gmail_discovery", lambda: __import__("googleapiclient.discovery_cache", fromlist=["x"]).get_static_doc(
+        "gmail", "v1") is not None)
+    check("calendar_discovery", lambda: __import__("googleapiclient.discovery_cache", fromlist=["x"]).get_static_doc(
+        "calendar", "v3") is not None)
+    check("speech_recognition", lambda: __import__("speech_recognition").__version__)
+    check("flac", lambda: __import__("speech_recognition").get_flac_converter())
+    check("send2trash", lambda: __import__("send2trash").__name__)
+    check("win11toast", lambda: __import__("win11toast").__name__)
+    check("pystray", lambda: __import__("pystray").__name__)
+    check("faster_whisper_absent", lambda: __import__("importlib.util").util.find_spec("faster_whisper") is None)
+    check("tts_cache_seeded", lambda: (seed_data(), len(list(config.TTS_CACHE_DIR.glob("*.mp3"))))[1])
+
+    from jarvis.router import Context, handle
+
+    class Voice:
+        text_mode = True
+
+        def __init__(self):
+            self.said = []
+
+        def speak(self, text, wait=True):
+            self.said.append(text)
+
+        def listen(self, *args, **kwargs):
+            return "no"
+
+    for command in ("what time is it", "what is 25 times 4", "take a note selftest note", "set a timer for 1 minute",
+                    "list my routines", "tell me a joke", "help"):
+        ctx = Context(Voice())
+        try:
+            skill = handle(ctx, command)
+            report["commands"][command] = {"skill": skill, "said": ctx.voice.said[-1][:120] if ctx.voice.said else ""}
+        except Exception as exc:
+            report["commands"][command] = {"error": f"{type(exc).__name__}: {exc}"}
+    from jarvis.skills import notes
+
+    notes.cancel_all_timers()
+    report["seconds"] = round(time.monotonic() - started, 1)
+    failed = [k for k, v in report["checks"].items() if not v["ok"]] + \
+             [k for k, v in report["commands"].items() if "error" in v or not v.get("skill")]
+    report["failed"] = failed
+    Path(out).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return 0 if not failed else 1
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--selftest" in argv:
+        index = argv.index("--selftest")
+        out = argv[index + 1] if len(argv) > index + 1 else str(Path.cwd() / "jarvis-selftest.json")
+        return selftest(out)
+    if "--reset-data" in argv:  # the uninstaller, when the user chose to delete their data too
+        from jarvis import setup_logic
+
+        setup_logic.reset_everything()
+        return 0
+    from jarvis import crash
+
+    crash.install()
+    seed_data()
+    if "--settings" in argv or "--setup" in argv:
+        from jarvis.gui.setup_window import run_settings, run_wizard
+        from jarvis.logs import setup_logging
+
+        setup_logging(console=False)
+        return run_wizard() if "--setup" in argv else run_settings()
+    from jarvis.tray import main as tray_main
+
+    return tray_main()
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    sys.exit(main())
