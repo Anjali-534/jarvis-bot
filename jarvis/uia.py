@@ -76,12 +76,17 @@ def windows():
     return result
 
 
-def find_window(title=None, exe=None, timeout=0.0):
-    """The first top-level window whose title contains `title` (case-insensitive) or whose process is `exe`."""
+def find_window(title=None, exe=None, timeout=0.0, title_re=None):
+    """The first top-level window whose process is one of `exe` (a name or a tuple), whose title matches
+    `title_re` (a full match), or whose title contains `title` (case-insensitive)."""
     deadline = time.monotonic() + timeout
+    exes = {e.lower() for e in ((exe,) if isinstance(exe, str) else (exe or ()))}
+    pattern = re.compile(title_re, re.IGNORECASE) if isinstance(title_re, str) else title_re
     while True:
         for win_title, win_exe, wrapper in windows():
-            if exe and win_exe == exe.lower():
+            if exes and win_exe in exes:
+                return wrapper
+            if pattern is not None and pattern.fullmatch(win_title):
                 return wrapper
             if title and title.lower() in win_title.lower():
                 return wrapper
@@ -183,14 +188,50 @@ def as_text(nodes):
     return "\n".join(node.line() for node in nodes)
 
 
+def _native_find_all(window, kind=None):
+    """UI Automation's own FindAll (one COM call): seconds faster than walking a WebView tree in Python, and
+    WhatsApp's tree holds its web content twice, so copies at the same place with the same name are dropped."""
+    from pywinauto.controls.uiawrapper import UIAWrapper
+    from pywinauto.uia_defines import IUIA
+    from pywinauto.uia_element_info import UIAElementInfo
+
+    iuia = IUIA()
+    element = window.element_info.element
+    if kind:
+        condition = iuia.iuia.CreatePropertyCondition(iuia.UIA_dll.UIA_ControlTypePropertyId,
+                                                      iuia.known_control_types[kind])
+    else:
+        condition = iuia.true_condition
+    found = element.FindAll(iuia.tree_scope["descendants"], condition)
+    result, seen = [], set()
+    for index in range(found.Length):
+        wrapper = UIAWrapper(UIAElementInfo(found.GetElement(index)))
+        info = wrapper.element_info
+        try:
+            rect = info.rectangle
+            key = (info.control_type, info.name, info.automation_id, rect.left, rect.top, rect.right, rect.bottom)
+        except Exception:
+            key = None
+        if key is not None and key in seen:
+            continue
+        seen.add(key)
+        result.append(wrapper)
+    return result
+
+
 def find(window, kind=None, name=None, class_part=None, limit=MAX_VISITED):
     """Descendants matching a control type, a name regex and/or part of the class name, in tree order."""
     pattern = re.compile(name, re.IGNORECASE) if isinstance(name, str) else name
     found = []
     try:
-        candidates = window.descendants(control_type=kind) if kind else window.descendants()
-    except Exception as exc:
-        raise UIAError(str(exc)) from exc
+        candidates = _native_find_all(window, kind)
+    except Exception:  # not a real UIA element (tests), or the native call failed: walk the tree instead
+        candidates = None
+    if candidates is None:
+        try:
+            candidates = window.descendants(control_type=kind) if kind else window.descendants()
+        except Exception as exc:
+            raise UIAError(str(exc)) from exc
     for wrapper in candidates[:limit]:
         info = wrapper.element_info
         if pattern and not pattern.search(info.name or ""):
@@ -214,6 +255,13 @@ def click(node_or_wrapper):
         return
     except Exception:
         pass
+    wrapper.click_input()
+
+
+def click_real(node_or_wrapper):
+    """A real mouse click at the element's centre, for controls that ignore UIA's Invoke (WhatsApp's chat rows,
+    web text boxes). The window must already be in front."""
+    wrapper = getattr(node_or_wrapper, "ref", None) or node_or_wrapper
     wrapper.click_input()
 
 

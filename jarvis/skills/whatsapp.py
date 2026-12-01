@@ -18,7 +18,7 @@ import webbrowser
 
 import config
 from jarvis import persona
-from jarvis.router import join_and, skill
+from jarvis.router import app_followup, join_and, skill
 
 log = logging.getLogger(__name__)
 
@@ -211,28 +211,23 @@ def find_number(text):
     return None
 
 
-def _squash(text):
-    return re.sub(r"\W+", "", (text or "").lower())
-
-
 def _same(message, draft):
     """Does the message box hold exactly this message (ignoring its "Type a message" placeholder)?"""
+    from jarvis import wa_desktop
+
     draft = re.sub(r"^type (?:a message|to \S+)", "", (draft or "").strip(), flags=re.IGNORECASE)
-    return _squash(message) == _squash(draft)
-
-
-def _shows(message, bubble):
-    """Is this chat bubble the message (WhatsApp adds the time and ticks after the text)?"""
-    return bool(_squash(message)) and _squash(bubble).startswith(_squash(message))
+    return wa_desktop.squash(message) == wa_desktop.squash(draft)
 
 
 def choose_chat(ctx, query, names):
     """Index of the chat to open: one clear match opens; several ask "which one" (top 3); None if none/cancelled."""
+    from jarvis import wa_desktop
     from jarvis.skills import contacts
 
     if not names:
         return None
-    exact = [i for i, n in enumerate(names) if n.lower() == query.lower()]
+    wanted = wa_desktop.squash(query)
+    exact = [i for i, n in enumerate(names) if wa_desktop.squash(n) == wanted]
     if len(exact) == 1:
         return exact[0]
     if len(names) == 1:
@@ -243,47 +238,268 @@ def choose_chat(ctx, query, names):
     return contacts.pick(answer, top)
 
 
-def desktop_chat(ctx, contact):
-    """Open WhatsApp Desktop and the chat for `contact` by searching. Returns (session, chat name) or a reply."""
-    from jarvis import wa_desktop
+def speakable(name):
+    """'Riya Didi 👻' -> 'Riya Didi': chat names often carry emoji, which TTS reads out or garbles."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s.'&+-]", " ", name or "")).strip() or (name or "").strip()
+
+
+def desktop_chat(ctx, contact, number=None):
+    """Open the chat in WhatsApp Desktop: with a known number through whatsapp://send (no search), else by searching
+    the name ("Riya Didi" finds nothing -> "Riya" too). Returns (session, chat name), or a reply to speak."""
+    from jarvis import wa_desktop, wa_parse
 
     session = wa_desktop.open_session()
+    if contact == wa_parse.SELF:
+        return session, speakable(session.open_self())
+    if number:
+        return session, speakable(session.open_number(number, contact))
+    contact = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", contact)).strip().lower()  # "Riya Didi 👻" -> "riya didi"
     names = session.search(contact)
+    shorter = wa_parse.without_relation(contact)
+    if not names and shorter:
+        log.info("[whatsapp] nothing for %r; trying %r", contact, shorter)
+        names = session.search(shorter)
     if not names:
         return hl(f"WhatsApp mein {contact.title()} naam ka koi chat nahi mila.",
                   f"I couldn't find {contact.title()} in WhatsApp.")
     index = choose_chat(ctx, contact, names)
     if index is None:
         return hl("Theek hai, chhod diya.", "Okay, never mind.")
-    session.open(index)
-    return session, names[index]
+    return session, speakable(session.open(index) or names[index])
 
 
-def send_by_desktop(ctx, contact, message):
-    """Search the contact in WhatsApp Desktop, type the message into the box, read it back, Enter only on yes."""
+BUSY = ("Tu laptop use kar rahi thi, maine roka. Phir bolun?", "You were using the laptop, so I stopped. Shall I try again?")
+
+
+def with_focus_retry(ctx, attempt):
+    """Run attempt(); if WhatsApp lost the front or another chat opened (wa_desktop.Busy), say so and offer one
+    retry. Any other WhatsApp problem is spoken as it is."""
+    from jarvis import wa_desktop
+
+    ctx.state.pop("wa_draft_left", None)
+    try:
+        return attempt()
+    except wa_desktop.Busy as exc:
+        log.info("[whatsapp] stopped: %s", exc)
+    except wa_desktop.Locked:
+        return hl("Ye chat locked hai (secret code wali). Main secret code nahi daalta, isliye nahi kholi.",
+                  "That chat is locked with a secret code. I never type secret codes, so I didn't open it.")
+    except wa_desktop.WhatsAppError as exc:
+        return str(exc)
+    if not ctx.confirm(hl(*BUSY)):
+        left = ctx.state.pop("wa_draft_left", None)
+        return hl("Theek hai, kuch nahi bheja." + (f" {left} ki message box mein draft reh gaya hai, use hata dena."
+                                                     if left else ""),
+                  "Okay, nothing was sent." + (f" The draft is still in {left}'s message box." if left else ""))
+    try:
+        return attempt()
+    except wa_desktop.Busy as exc:
+        log.info("[whatsapp] stopped again: %s", exc)
+        return hl("Tu phir laptop use kar rahi thi, isliye roka. Kuch nahi bheja.",
+                  "You were using the laptop again, so I stopped. Nothing was sent.")
+    except wa_desktop.WhatsAppError as exc:
+        return str(exc)
+
+
+def deliver(ctx, session, chat, message, me=False):
+    """Paste the message into the open chat, read the box back, ask "<chat> ko bhejun: '<message>'?", and only on
+    yes press Enter (the session checks the chat header first) and check the chat's last outgoing message."""
     from jarvis import wa_desktop
 
     try:
-        opened = desktop_chat(ctx, contact)
+        session.paste_message(message)
+        draft = session.draft()
+        if not _same(message, draft):
+            cleared = session.clear_draft()
+            return hl(f"Message box mein '{draft}' aaya, '{message}' nahi, isliye nahi bheja."
+                      + ("" if cleared else " Box saaf nahi ho paya, use dekh lena."),
+                      f"The message box showed '{draft}', not '{message}', so I didn't send it."
+                      + ("" if cleared else " I couldn't clear the box; please check it."))
+        if not ctx.confirm(hl(f"{'Khud' if me else chat} ko bhejun: '{message}'?",
+                              f"Send '{message}' to {'yourself' if me else chat}?")):
+            if session.clear_draft():
+                return hl("Theek hai, nahi bheja. Message box saaf kar diya.", "Okay, not sent. I cleared the message box.")
+            return hl("Theek hai, nahi bheja, par message box mein draft reh gaya; use hata dena.",
+                      "Okay, not sent, but the draft is still in the message box.")
+        session.send()
+    except wa_desktop.Busy:
+        ctx.state["wa_draft_left"] = chat
+        raise
+    ok, why = session.sent_ok(message, any_direction=me)
+    if ok:
+        return hl("Bhej diya ✓", "Sent ✓")
+    return {
+        "wrong chat": hl(f"Enter ke baad doosri chat khul gayi, isliye {chat} mein confirm nahi kar paya. WhatsApp dekh lo.",
+                         f"Another chat opened after Enter, so I couldn't confirm it in {chat}. Please check WhatsApp."),
+        "no message": hl(f"Enter daba diya, par {chat} ki chat mein koi bheja hua message nahi dikh raha. WhatsApp dekh lo.",
+                         f"I pressed Enter, but I can't see any sent message in {chat}. Please check WhatsApp."),
+    }.get(why, hl(f"Enter daba diya, par {chat} ki chat ka aakhri bheja hua message '{message}' nahi hai. WhatsApp dekh lo.",
+                  f"I pressed Enter, but the last sent message in {chat} isn't '{message}'. Please check WhatsApp."))
+
+
+OFFERS_FILE = "whatsapp_save_offers.json"
+
+
+def _offered(contact):
+    """True if Jarvis already offered to save this contact's number (it asks once per contact, ever)."""
+    path = config.DATA_DIR / OFFERS_FILE
+    try:
+        done = set(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else set()
+    except (OSError, ValueError):
+        done = set()
+    if contact in done:
+        return True
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sorted(done | {contact}), ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return False
+
+
+def offer_save(ctx, session, contact, chat, reply):
+    """After a chat was found by searching: say the reply, then offer once to save the number WhatsApp shows for it,
+    so next time it opens straight through whatsapp://send. Returns what is left to say."""
+    try:
+        number = normalize_number(session.number() or "")
+    except Exception:
+        number = None
+    if not number or _offered(contact):
+        return reply
+    ctx.say(reply)
+    if not ctx.confirm(hl(f"{chat} ka number {spoken_number(number)} save kar doon? Agli baar seedha khulega.",
+                          f"Shall I save {chat}'s number, {spoken_number(number)}, so it opens straight away next time?")):
+        return hl("Theek hai, save nahi kiya.", "Okay, not saved.")
+    save_contact(contact, number)
+    return hl(f"{chat} ka number save kar diya.", f"Saved {chat}'s number.")
+
+
+def send_by_desktop(ctx, contact, message, number=None):
+    """WhatsApp Desktop: open the chat (by number, else by search), paste, confirm, send, verify."""
+    from jarvis import wa_parse
+
+    me = contact == wa_parse.SELF
+
+    def attempt():
+        opened = desktop_chat(ctx, contact, number)
         if isinstance(opened, str):
             return opened
         session, chat = opened
-        session.type_message(message)
-        draft = session.draft()
-        if draft and not _same(message, draft):
-            session.clear_draft()
-            return hl("Message box mein wo nahi dikha jo maine likha, isliye nahi bheja.",
-                      "The message box didn't show what I typed, so I didn't send it.")
-        if not ctx.confirm(hl(f"{chat} ko bhejun: '{message}'?", f"Send '{message}' to {chat}?")):
-            session.clear_draft()
-            return hl("Theek hai, nahi bheja.", "Okay, I didn't send it.")
-        session.send()
-        if any(direction == "out" and _shows(message, text) for direction, text in session.messages()):
-            return hl(f"{chat} ko bhej diya.", f"Sent to {chat}.")
-        return hl("Enter daba diya, par chat mein message abhi dikh nahi raha. WhatsApp ek baar check kar lo.",
-                  "I pressed send, but I can't see the message in the chat yet. Please check WhatsApp.")
-    except wa_desktop.WhatsAppError as exc:
-        return str(exc)
+        ctx.state["wa_contact"] = contact if me else chat
+        reply = deliver(ctx, session, chat, message, me)
+        return reply if me or number else offer_save(ctx, session, contact, chat, reply)
+
+    return with_focus_retry(ctx, attempt)
+
+
+CANCEL = re.compile(r"^(?:cancel|rehne\s+d[eo]|rahne\s+d[eo]|nahi|nahin|na|no|mat\s+bhej\w*|mat|chhodo|chodo|"
+                    r"kuch\s+nahi|nothing|stop|ruk|bas)\b")
+DICTATION_SECONDS = 15
+
+
+def ask_message(ctx):
+    """'Kya bolna hai?' Nothing heard -> ask once more with a longer listen; only an explicit cancel cancels.
+    Returns the message, or None."""
+    answer = ctx.ask(hl("Kya bolna hai?", "What should I say?"), phrase_limit=DICTATION_SECONDS)
+    if answer and CANCEL.match(answer):
+        return None
+    if not answer:
+        answer = ctx.ask(hl("Sunai nahi diya. Kya bolna hai? Aaram se boliye.",
+                            "I didn't catch that. What should I say? Take your time."),
+                         timeout=10, phrase_limit=DICTATION_SECONDS)
+        if not answer or CANCEL.match(answer):
+            return None
+    return answer
+
+
+def remember_whatsapp(ctx, contact=None):
+    """WhatsApp is the app in use now: follow-ups like "now search X" go to it (router.app_context)."""
+    from jarvis import router
+
+    router.set_active_app(ctx, "whatsapp")
+    if contact:
+        ctx.state["wa_contact"] = contact
+
+
+def open_chat(ctx, contact, number=None):
+    from jarvis import wa_parse
+
+    if not whatsapp_installed():
+        return "WhatsApp Desktop isn't installed, so I can't open chats."
+
+    def attempt():
+        opened = desktop_chat(ctx, contact, number)
+        if isinstance(opened, str):
+            return opened
+        session, chat = opened
+        remember_whatsapp(ctx, chat)
+        reply = hl(f"{chat} ki chat khol di.", f"I've opened your chat with {chat}.")
+        return reply if number or contact == wa_parse.SELF else offer_save(ctx, session, contact, chat, reply)
+
+    return with_focus_retry(ctx, attempt)
+
+
+def handle_request(ctx, request):
+    """Run a parsed WhatsApp request (send or open). A known number (Jarvis or Google Contacts) always opens the
+    chat through whatsapp://send; only without one is WhatsApp searched. Returns the reply."""
+    from jarvis import wa_parse
+
+    remember_whatsapp(ctx)
+    if request.misheard:
+        log.info("(understood message: hi)")
+    found = None if request.is_self else find_number(request.contact)
+    name, number = (found[0], found[1]) if found else (request.contact, None)
+    if found:
+        log.info("[whatsapp] %s has a saved number: opening the chat by number (no search)", name)
+    if request.action == "open":
+        return open_chat(ctx, name if found else request.contact, number)
+    message = request.message or (found[2] if found and found[2] else None) or ask_message(ctx)
+    if not message or not message.strip():
+        return hl("Theek hai, cancel.", "Okay, cancelled.")
+    message = tidy_message(message)
+    installed = whatsapp_installed()
+    if request.is_self:
+        if not installed:
+            return "WhatsApp Desktop isn't installed, so I can't message you."
+        return send_by_desktop(ctx, wa_parse.SELF, message)
+    if installed:
+        return send_by_desktop(ctx, name if found else request.contact, message, number)
+    if not found:
+        if not load_contacts():
+            return f"You haven't saved any WhatsApp contacts yet. {ADD_HOW}"
+        return f"I don't have {request.contact} in your contacts, and WhatsApp Desktop isn't installed. {ADD_HOW}"
+    ctx.state["wa_contact"] = name
+    if not ctx.confirm(hl(f"{name} ko bhejun: '{message}'?", f"Send '{message}' to {name}?")):
+        return hl("Theek hai, nahi bheja.", "Okay, I didn't send it.")
+    send(number, message)  # WhatsApp Web (no Desktop app)
+    return (f"Sent to {name} using WhatsApp Web. "
+            "If it asked you to scan a QR code, log in and try again.")
+
+
+def parse_request(ctx, command):
+    from jarvis import wa_parse
+
+    request = wa_parse.parse(command, previous=ctx.state.get("wa_contact"))
+    if request is None or not request.contact:
+        return None
+    # "whatsapp mom i'm on my way": a saved contact followed by the message
+    if request.action == "send" and not request.message and not request.is_self:
+        found = resolve_contact(request.contact, load_contacts())
+        if found and found[2]:
+            request.contact, request.message = found[0], found[2]
+    return request
+
+
+def message_args(ctx, args):
+    """The whatsapp_message tool, called directly with the AI's arguments (no re-parsing of text)."""
+    from jarvis import wa_parse
+
+    contact = str(args.get("contact", "")).strip()
+    if not contact:
+        return None
+    contact = wa_parse.SELF if contact.lower() in wa_parse.SELF_WORDS | {"me", "myself", "self"} else contact.lower()
+    action = "open" if str(args.get("action", "send")).lower() == "open" else "send"
+    return handle_request(ctx, wa_parse.Request(contact, str(args.get("message") or "").strip() or None, action))
 
 
 @skill("whatsapp call", rf"^(?:please\s+)?(?:video\s+|voice\s+)?call\s+(.+?)\s+on\s+{WA}$",
@@ -293,34 +509,36 @@ def send_by_desktop(ctx, contact, message):
        params={"contact": "contact name"}, command="call {contact} on whatsapp", risky=True, confirms=True,
        keywords=("whatsapp call", "call whatsapp"))
 def call_contact(ctx, command, match):
-    from jarvis import wa_desktop
-
     contact = re.sub(r"^(?:my|to)\s+", "", match.group(1).strip())
     video = "video" in command
     kind = "video" if video else "voice"
     if not whatsapp_installed():
         return "WhatsApp Desktop isn't installed, and WhatsApp Web can't make calls. Please call from your phone."
     found = find_number(contact)
-    try:
-        if found:
-            name, number, _ = found
-            open_uri(f"whatsapp://send?phone={number}")
-            sleep(2)
-            session = wa_desktop.open_session()
-        else:
-            opened = desktop_chat(ctx, contact)
-            if isinstance(opened, str):
-                return opened
-            session, name = opened
+
+    def call():
+        opened = desktop_chat(ctx, found[0] if found else contact, found[1] if found else None)
+        if isinstance(opened, str):
+            return opened
+        session, name = opened
         if not ctx.confirm(hl(f"{name} ko WhatsApp {kind} call karun?", f"Start a WhatsApp {kind} call with {name}?")):
             return hl(f"Theek hai, {name} ki chat khuli hai, call nahi kiya.", f"Okay, {name}'s chat is open; no call.")
         session.call(video=video)
         return hl(f"{name} ko call kar raha hoon.", f"Calling {name}.")
-    except wa_desktop.WhatsAppError as exc:
-        if found:
+
+    def attempt():
+        from jarvis import wa_desktop
+
+        try:
+            return call()
+        except wa_desktop.LayoutUnknown as exc:
+            if not found:
+                raise
+            open_uri(f"whatsapp://send?phone={found[1]}")  # the chat, so the user can tap call themselves
             return (f"I've opened your chat with {found[0]}. Tap the {kind} call button at the top to start the call."
                     f" ({exc})")
-        return str(exc)
+
+    return with_focus_retry(ctx, attempt)
 
 
 @skill("whatsapp read",
@@ -336,8 +554,9 @@ def read_last(ctx, command, match):
     from jarvis import wa_desktop
 
     contact = re.sub(r"^(?:my|to)\s+", "", match.group(1).strip())
+    found = find_number(contact)
     try:
-        opened = desktop_chat(ctx, contact)
+        opened = desktop_chat(ctx, found[0] if found else contact, found[1] if found else None)
         if isinstance(opened, str):
             return opened
         session, chat = opened
@@ -349,38 +568,71 @@ def read_last(ctx, command, match):
     return hl(f"{chat} ka last message: {incoming[-1]}", f"{chat}'s last message: {incoming[-1]}")
 
 
-@skill("whatsapp message", rf"^(?:please\s+)?(?:send|write|message|text|msg|tell)\b.*\b{WA}\b",
-       rf"^(?:please\s+)?{WA}\s+\S", rf"^(?:please\s+)?(?:open|khol(?:o)?)\s+{WA}\s+(?:and|then|aur)\s+(?:send|message|text|msg|"
-       r"tell|write)\b", rf"^.+?\s+ko\s+(?:{WA}|msg|message|text|sms)\b(?!\s+(?:pe\s+|par\s+)?(?:video\s+)?call\b)",
+def whatsapp_request(ctx, command, match):
+    request = parse_request(ctx, command)
+    if request is None:
+        return None
+    return handle_request(ctx, request)
+
+
+@skill("whatsapp open",
+       rf"\b(?:search|find|dhoondh\w*|dhoond\w*|dhundh\w*|dhund\w*)\b.*\b{WA}\b",
+       rf"\b{WA}\b.*\b(?:search|find|dhoondh\w*|dhoond\w*|dhundh\w*|dhund\w*)\b",
+       rf"^.+?\s+(?:ka|ki|ke)\s+(?:chat|{WA})\s+(?:khol\w*|open\w*|dikha\w*)",
+       rf"^(?:open|khol(?:o)?)\s+(?:the\s+)?(?:chat\s+(?:with|of)\s+.+|.+?(?:'s)?\s+chat)(?:\s+on\s+{WA})?$",
+       category='whatsapp', help=["WhatsApp pe Riya Didi search karo", "Riya ka chat khol", "search Dhruv on WhatsApp"],
+       keywords=("chat khol", "whatsapp search", "search whatsapp"))
+def open_whatsapp_chat(ctx, command, match):
+    request = parse_request(ctx, command)
+    if request is None or request.action == "send":
+        return None  # "search X aur unhen message likho hi" is a send: the message skill takes it
+    return handle_request(ctx, request)
+
+
+@skill("whatsapp message",
+       # anything mentioning WhatsApp, except opening / closing / switching to the app itself
+       rf"^(?!(?:please\s+)?(?:open|khol\w*|launch|start|close|quit|band\s+kar\w*|switch\s+to|go\s+to)\s+{WA}"
+       rf"(?:\s+(?:app|kar\w*|do|de))*\s*$|{WA}\s+(?:khol\w*|band\s+kar\w*|open|close)(?:\s+(?:kar\w*|do|de))*\s*$)"
+       rf".*\b{WA}\b",
+       rf"^(?:please\s+)?(?:message|msg|text|sms)\s+\S",
+       rf"^(?:please\s+)?(?:send|write)\s+(?:a\s+|an\s+)?(?:message|msg|text)\s+to\s+\S",
+       rf"^.+?\s+ko\s+(?:.+\s+)?(?:likh\w*|bhej\w*|bol\w*|keh\w*|kaho)\b",
+       r"\b(?:khud|myself|apne\s+aap)\b.*\b(?:message|msg|bhej\w*|send|likh\w*)\b",
+       r"^(?:unko|usko|isko|inko|unhen|unhe|unhein)\s+.*\b(?:bhej\w*|likh\w*|bol\w*|keh\w*|kaho)\b",  # "unko hi bhej"
        category='whatsapp', help=["send a WhatsApp to mom saying I'll be late", 'message Dhruv on WhatsApp that the demo is at 5',
                                   'Riya ko WhatsApp kar ki main late hoon', 'mummy ko msg bhej khana kha liya',
-                                  'open WhatsApp and message Riya that I am late'],
-       params={"contact": "contact name", "message": "the message text"}, command="send a whatsapp to {contact} saying {message}",
-       risky=True, confirms=True, keywords=("whatsapp kar", "msg bhej", "message bhej", "msg kar", "message kar"))
+                                  'Riya Didi ko message likho hi', 'Riya Didi ko bol ki main aa rahi hoon',
+                                  'khud ko message bhej buy milk', 'open WhatsApp and message Riya that I am late'],
+       params={"contact": "contact name (or 'myself')", "message?": "the message text, in the user's words",
+               "action?": ["send", "open"]},
+       command=lambda args: (f"search {args.get('contact', '')} on whatsapp" if args.get("action") == "open" else
+                             f"send a whatsapp to {args.get('contact', '')}"
+                             + (f" saying {args['message']}" if args.get("message") else "")),
+       run_args=message_args, risky=True, confirms=True,
+       keywords=("whatsapp kar", "msg bhej", "message bhej", "msg kar", "message kar", "message likh", "ko likho",
+                 "ko bhej", "ko bol"))
 def send_message(ctx, command, match):
-    parsed = parse_message_command(command)
-    if not parsed:
+    return whatsapp_request(ctx, command, match)
+
+
+# ---------------------------------------------------------------- follow-ups while WhatsApp is in use
+_FOLLOW_SEARCH = re.compile(r"^(?:(?:now|ab|abhi|ok|okay|acha|accha|phir|fir|then|and)\s+)*(?:search|find|dhoondh\w*|"
+                            r"dhoond\w*|dhundh\w*|dhund\w*)\s+(?!(?:the\s+)?(?:web|google|internet|online|net)\b)\S")
+_FOLLOW_OTHER = [
+    re.compile(r"\s(?:ko\s+)?(?:search|dhoondh\w*|dhoond\w*|dhundh\w*|dhund\w*)(?:\s+(?:karo|kar|kar\s+do|kijiye))?$"),
+    re.compile(r"\s(?:ka|ki|ke)\s+chat\s+(?:khol\w*|open\w*|dikha\w*)"),
+    re.compile(r"^(?:(?:now|ab|abhi)\s+)?(?:message|msg|text)\s+\S"),
+    re.compile(r"\sko\s+(?:.+\s+)?(?:likh\w*|bhej\w*|bol\w*)\b"),
+]
+
+
+@app_followup("whatsapp")
+def whatsapp_followup(command):
+    """While WhatsApp is open / in front: "now search Riya", "Riya ko search karo", "Riya ka chat khol",
+    "message Riya", "Riya ko likho hi" are about WhatsApp, not the web or chat."""
+    text = command.strip().lower()
+    if re.search(rf"\b{WA}\b|\b(?:e-?mail|mail)\b", text):
         return None
-    contact_text, message = parsed
-    if not contact_text:
-        return None
-    found = find_number(contact_text)
-    if not found and not whatsapp_installed():
-        if not load_contacts():
-            return f"You haven't saved any WhatsApp contacts yet. {ADD_HOW}"
-        return f"I don't have {contact_text} in your contacts, and WhatsApp Desktop isn't installed. {ADD_HOW}"
-    leftover = found[2] if found else ""
-    message = message or leftover or ctx.ask(hl("Kya bolna hai?", "What should I say?"))
-    if not message or not message.strip():
-        return hl("Theek hai, cancel.", "Okay, cancelled.")
-    message = tidy_message(message)
-    if not found:
-        return send_by_desktop(ctx, contact_text, message)
-    name, number, _ = found
-    if not ctx.confirm(hl(f"{name} ko bhejun: '{message}'?", f"Send '{message}' to {name}?")):
-        return hl("Theek hai, nahi bheja.", "Okay, I didn't send it.")
-    how = send(number, message)
-    if how == "web":
-        return (f"Sent to {name} using WhatsApp Web. "
-                "If it asked you to scan a QR code, log in and try again.")
-    return hl(f"{name} ko bhej diya.", f"Sent to {name}.")
+    if _FOLLOW_SEARCH.search(text) or any(p.search(text) for p in _FOLLOW_OTHER):
+        return f"{text} on whatsapp"
+    return None

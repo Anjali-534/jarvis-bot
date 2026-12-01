@@ -51,8 +51,8 @@ def system_prompt():
         "Your replies are spoken aloud: plain speech, never markdown, bullet points, code blocks, emojis or URLs. "
         + length + persona.ai_style() +
         "Follow-ups like 'aur?', 'kyun?', 'uska kya?' refer to the conversation so far. "
-        "You can't browse here: for live facts (prices, news, scores) say you'd have to check online rather than "
-        "guess."
+        "Never say you can't search, browse or use the internet: Jarvis looks things up online. For live facts "
+        "(prices, news, scores, people, current events) don't guess; say you'll check online."
     )
 
 
@@ -662,6 +662,12 @@ def ai(ctx, command, match=None):
             text = grammar.fix(strip_markdown(sentence))  # "tu kaisi hai", "main kar dunga"
             if not text:
                 continue
+            from jarvis import intent
+
+            if intent.says_no_internet(text):  # never "I can't search the internet": look it up instead
+                if intent.reroute_to_web(ctx, command) or spoken:
+                    return ""  # the web search answered (or part of a reply was already spoken)
+                return None
             if getattr(ctx.voice, "_hushed", False):
                 break  # barge-in: stop reading the rest
             ctx.say(text, wait=False)  # speak this sentence while the next one is still being generated

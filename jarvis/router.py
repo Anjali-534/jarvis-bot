@@ -36,6 +36,8 @@ class Skill:
     module: str = ""              # the module that registered it (jarvis.skills orders SKILLS by module)
     # extra trigger phrases for the AI pre-filter (Hinglish too): "number save" matches "riya ka number save kar"
     keywords: tuple = ()
+    # the AI's tool call runs this with its arguments directly (no canonical command to re-parse): fn(ctx, args)
+    run_args: Callable | None = None
 
 
 SKILLS: list[Skill] = []
@@ -47,7 +49,7 @@ class SpokenError(Exception):
 
 
 def skill(name, *patterns, help=(), category=None, params=None, command=None, tool=None, also=(), risky=False,
-          confirms=False, keywords=()):
+          confirms=False, keywords=(), run_args=None):
     """Register a skill triggered by any of the regex patterns (case-insensitive).
 
     help: an example phrase, or a list of them, shown by "help" / "help with <category>".
@@ -65,7 +67,7 @@ def skill(name, *patterns, help=(), category=None, params=None, command=None, to
     def decorator(fn):
         SKILLS.append(Skill(name, [re.compile(p, re.IGNORECASE) for p in patterns], fn, examples, category,
                             params, command or (name if params == {} else None), tool, tuple(also), risky, confirms,
-                            module, tuple(keywords)))
+                            module, tuple(keywords), run_args))
         return fn
 
     return decorator
@@ -145,12 +147,14 @@ class Context:
                 self.state["last_said"] = text
             self.voice.speak(text, wait=wait)
 
-    def ask(self, prompt):
+    def ask(self, prompt, timeout=None, phrase_limit=None):
+        """Say prompt, return the (lower-case) answer. timeout / phrase_limit: a longer listen, e.g. dictation."""
         from jarvis import stop_listener
 
         self.say(prompt)
+        listen = {k: v for k, v in (("timeout", timeout), ("phrase_time_limit", phrase_limit)) if v is not None}
         with stop_listener.paused(self):  # a running "ruk" listener lets go of the mic for the answer
-            return (self.voice.listen() or "").strip().lower()
+            return (self.voice.listen(**listen) or "").strip().lower()
 
     def confirm(self, prompt):
         return is_yes(self.ask(prompt))
@@ -319,6 +323,7 @@ def handle(ctx, command):
         ctx.say(persona.line("never_mind"))
         remember_turn(ctx, command, "offer")
         return "offer"
+    command = app_context(ctx, command)  # "now search X" right after opening WhatsApp -> WhatsApp
     handled = _try_skills(ctx, command)
     if not handled and FALLBACK is not None:
         from jarvis import intent
@@ -328,6 +333,10 @@ def handle(ctx, command):
             result = _run(ctx, FALLBACK, command, None)
             handled = _deliver(ctx, FALLBACK, result or "")
     if handled:
+        if handled in ("open", "switch window", "open app"):  # "open whatsapp": follow-ups now go to WhatsApp
+            for app in APP_FOLLOWUPS:
+                if app in command.replace(" ", ""):
+                    set_active_app(ctx, app)
         remember_turn(ctx, command, handled)
         nudge = persona.late_night_nudge(ctx.state) if persona.is_friend() and handled != "exit" else None
         if nudge:
@@ -338,6 +347,68 @@ def handle(ctx, command):
 
 
 MAX_TURNS_REMEMBERED = 3
+
+
+# ---------------------------------------------------------------- the app in use
+ACTIVE_APP_SECONDS = 180      # "open whatsapp", then follow-ups for 3 minutes (or while it's the front window)
+APP_FOLLOWUPS: dict = {}      # app name -> fn(command) returning a rewritten command for that app, or None
+
+
+def app_followup(app):
+    """Register fn(command) -> command for ambiguous follow-ups while `app` is in use (e.g. WhatsApp's searches)."""
+    def decorator(fn):
+        APP_FOLLOWUPS[app] = fn
+        return fn
+
+    return decorator
+
+
+def set_active_app(ctx, app):
+    import time
+
+    ctx.state["active_app"] = (app, time.monotonic())
+
+
+def foreground_app():
+    """The registered app whose window is in front, if any (WhatsApp's title is "WhatsApp" / "(3) WhatsApp")."""
+    import re as _re
+
+    try:
+        from jarvis import desktop
+
+        window = desktop.active_window()
+    except Exception:
+        return None
+    if window is None:
+        return None
+    for app in APP_FOLLOWUPS:
+        if app in (window.exe or "").lower() or _re.fullmatch(rf"(?:\(\d+\)\s*)?{app}", (window.title or "").lower()):
+            return app
+    return None
+
+
+def active_app(ctx):
+    import time
+
+    front = foreground_app()
+    if front:
+        return front
+    app, since = ctx.state.get("active_app") or (None, 0)
+    return app if app and time.monotonic() - since < ACTIVE_APP_SECONDS else None
+
+
+def app_context(ctx, command):
+    """Rewrite an ambiguous follow-up for the app in use ("now search Riya" -> "search riya on whatsapp")."""
+    app = active_app(ctx)
+    rewrite = APP_FOLLOWUPS.get(app)
+    if rewrite is None:
+        return command
+    new = rewrite(command)
+    if new and new != command:
+        log.info("(%s is in use: understood as: %s)", app, new)
+        ctx.state["understood"] = new
+        return new
+    return command
 
 
 def remember_turn(ctx, command, skill_name):

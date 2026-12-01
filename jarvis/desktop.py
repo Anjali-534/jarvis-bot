@@ -231,6 +231,49 @@ def set_clipboard(text):
     return True
 
 
+# formats that round-trip as plain data: text, rich text / HTML (registered formats), images (DIB), file lists
+_SAVED_FORMATS = (13, 1, 7, 16, 8, 17, 15)  # CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT, CF_LOCALE, CF_DIB, CF_DIBV5, CF_HDROP
+
+
+def save_clipboard():
+    """Everything on the clipboard that can be put back: [(format, data)]. [] if it was empty or unreadable."""
+    import win32clipboard
+
+    saved = []
+    try:
+        win32clipboard.OpenClipboard()
+    except Exception:
+        return saved
+    try:
+        fmt = win32clipboard.EnumClipboardFormats(0)
+        while fmt:
+            if fmt in _SAVED_FORMATS or fmt >= 0xC000:  # >= 0xC000: registered formats like "HTML Format"
+                try:
+                    saved.append((fmt, win32clipboard.GetClipboardData(fmt)))
+                except Exception:
+                    pass
+            fmt = win32clipboard.EnumClipboardFormats(fmt)
+    finally:
+        win32clipboard.CloseClipboard()
+    return saved
+
+
+def restore_clipboard(saved):
+    """Put back what save_clipboard() returned (an empty clipboard if it was empty)."""
+    import win32clipboard
+
+    win32clipboard.OpenClipboard()
+    try:
+        win32clipboard.EmptyClipboard()
+        for fmt, data in saved:
+            try:
+                win32clipboard.SetClipboardData(fmt, data)
+            except Exception:
+                pass
+    finally:
+        win32clipboard.CloseClipboard()
+
+
 # ---------------------------------------------------------------- starting things
 def start(target):
     """os.startfile: a file, a folder, a shortcut or a URI."""

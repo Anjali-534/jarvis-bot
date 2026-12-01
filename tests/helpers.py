@@ -52,3 +52,80 @@ def gemini_stream(text, size=12, finish="STOP"):
               for i in range(0, len(text), size)]
     events.append({"candidates": [{"content": {"parts": []}, "finishReason": finish}], "usageMetadata": {}})
     return StreamResponse(events)
+
+
+class FakeWhatsApp:
+    """A logged-in WhatsApp Desktop session with the real Session's API (nothing on the desktop is touched).
+
+    results: what a search shows (a list for any name, or {name: [titles]}); echo: whether a sent message shows up
+    in the chat; draft_shows: what the message box reads back (default: what was pasted); number: what number()
+    returns; busy: raise wa_desktop.Busy at this step ("paste" | "send"), as when the user takes the laptop."""
+
+    def __init__(self, results=(), echo=True, draft_shows=None, incoming=(), number=None, busy=None):
+        self.results = results if isinstance(results, dict) else list(results)
+        self.echo, self.draft_shows, self.phone, self.busy = echo, draft_shows, number, busy
+        self.log, self.typed, self.chat, self.sent, self._found = [], "", None, [], []
+        self.incoming = list(incoming)
+
+    def _check(self, step):
+        if self.busy == step:
+            from jarvis import wa_desktop
+
+            self.busy = None  # once: a retry goes through
+            raise wa_desktop.Busy("another window is in front")
+
+    def search(self, name):
+        self.log.append(("search", name))
+        self._found = list(self.results.get(name, []) if isinstance(self.results, dict) else self.results)
+        return self._found
+
+    def open(self, index):
+        self.chat = self._found[index]
+        self.log.append(("open", self.chat))
+        return self.chat
+
+    def open_self(self):
+        self.chat = "Me (You)"
+        self.log.append(("open", "Message yourself"))
+        return self.chat
+
+    def open_number(self, number, name=""):
+        self.chat = name.title() if name else number
+        self.log.append(("number", number))
+        return self.chat
+
+    def number(self):
+        return self.phone
+
+    def paste_message(self, text):
+        self._check("paste")
+        self.typed = text
+        self.log.append(("paste", text))
+
+    def draft(self):
+        return self.typed if self.draft_shows is None else self.draft_shows
+
+    def clear_draft(self):
+        self.typed = ""
+        self.log.append(("clear",))
+        return True
+
+    def send(self):
+        self._check("send")
+        self.log.append(("enter",))
+        if self.echo:
+            self.sent.append(self.typed)
+
+    def sent_ok(self, text, any_direction=False):
+        from jarvis import wa_desktop
+
+        mine = [t for d, t in self.messages() if any_direction or d == "out"]
+        if mine and wa_desktop.shows(text, mine[-1]):
+            return True, None
+        return False, "not the last message" if mine else "no message"
+
+    def messages(self):
+        return [("in", t) for t in self.incoming] + [("out", t) for t in self.sent]
+
+    def call(self, video=False):
+        self.log.append(("call", "video" if video else "voice"))

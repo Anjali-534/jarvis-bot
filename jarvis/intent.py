@@ -527,6 +527,8 @@ def resolve(ctx, command):
     if sk is None:
         log.warning("[intent] AI picked an unknown tool %r; ignoring it", name)
         return None
+    if sk.run_args is not None:
+        return _run_with_args(ctx, sk, args)
     phrase = canonical(sk, args)
     target, match = target_for(sk, phrase) if phrase else (None, None)
     if target is None:
@@ -551,6 +553,33 @@ def resolve(ctx, command):
     if result is None:
         return None
     return router._deliver(ctx, target, result)
+
+
+def _run_with_args(ctx, sk, args):
+    """Run a tool's skill with the AI's arguments directly: nothing to re-parse, so nothing to mismatch."""
+    import dataclasses
+
+    from jarvis import router
+    from jarvis.skills import ai
+
+    args = clean_args(args, sk.params)
+    shown = canonical(sk, args) or f"{sk.name} {args}"
+    log.info(f"(understood as: {shown})")
+    ctx.state["understood"] = shown
+    ai.announce_switch(ctx)
+    refusal = router.blocked(ctx, sk)
+    if refusal:
+        ctx.say(refusal)
+        return sk.name
+    if (sk.risky and not sk.confirms) or router.must_confirm(ctx, sk):
+        if not ctx.confirm(persona.line("confirm_action", action=shown)):
+            ctx.say(persona.line("not_done"))
+            return sk.name
+    direct = dataclasses.replace(sk, handler=lambda c, command, match: sk.run_args(c, args))
+    result = router._run(ctx, direct, shown, None)
+    if result is None:
+        return None
+    return router._deliver(ctx, sk, result)
 
 
 # Alternatives the AI may offer for "can't do": only harmless skills (open a site or app, search, play music).
@@ -589,8 +618,37 @@ def _offer(ctx, command, text, alternative):
     return "offer" if handled else None
 
 
+NO_INTERNET = re.compile(
+    r"internet (?:par|pe|per|pr)?\s*(?:search|check|dekh)\w* nahi?n? kar (?:sakta|sakti|sakte|paunga|paati)|"
+    r"(?:online|internet|web)\s+(?:access|connection)\s+nahi?n?|live (?:info|information|data|update)\w* nahi?n? de|"
+    r"can'?t (?:browse|search (?:the )?(?:web|internet|online)|access (?:the )?(?:internet|web)|go online|look (?:it|that|"
+    r"this) up)|cannot (?:browse|search (?:the )?(?:web|internet)|access (?:the )?internet)|"
+    r"(?:no|don'?t have|do not have|without) (?:internet|web|online|browsing)(?: access)?\b|"
+    r"not able to (?:browse|search the (?:web|internet))|unable to (?:browse|search the (?:web|internet))",
+    re.IGNORECASE)
+
+
+def says_no_internet(text):
+    return bool(NO_INTERNET.search(text or ""))
+
+
+def reroute_to_web(ctx, command):
+    """The AI claimed it can't search: Jarvis can, so look it up on the web (once). Returns the skill's name."""
+    if ctx.state.get("rerouted_web") == command:
+        return None
+    ctx.state["rerouted_web"] = command
+    log.info("[intent] the AI said it can't search the internet; searching the web instead")
+    from jarvis import router
+
+    return router._try_skills(ctx, f"search the web for {command}")
+
+
 def _answer(ctx, command, text):
     """The AI answered instead of picking a tool: speak it as the chat reply."""
+    if says_no_internet(text):
+        handled = reroute_to_web(ctx, command)
+        if handled:
+            return handled
     from jarvis import router
     from jarvis.skills import ai
 

@@ -1,9 +1,8 @@
 """Hindi mode: Devanagari speech is rewritten into English commands before routing."""
 import json
-import urllib.parse
 
 import pytest
-from helpers import make_ctx, openai_stream
+from helpers import FakeWhatsApp, make_ctx, openai_stream
 
 import config
 from jarvis import http, translit
@@ -110,15 +109,16 @@ def test_hindi_chat_goes_to_ai_with_original_text(monkeypatch, chat):
 def test_whatsapp_message_text_is_sent_exactly_as_spoken(monkeypatch):
     config.CONTACTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     config.CONTACTS_FILE.write_text(json.dumps({"mom": "919876543210", "dhruv": "919812345678"}), encoding="utf-8")
-    opened = []
+    from jarvis import wa_desktop
+
+    session = FakeWhatsApp()
     monkeypatch.setattr(whatsapp, "whatsapp_installed", lambda: True)
-    monkeypatch.setattr(whatsapp, "open_uri", opened.append)
-    monkeypatch.setattr(whatsapp, "press_enter", lambda: opened.append("ENTER"))
+    monkeypatch.setattr(wa_desktop, "open_session", lambda: session)
     ctx = make_ctx(["हाँ"])
     handle(ctx, "माँ को व्हाट्सएप पर मैसेज भेजो कि मैं लेट हूँ")
     assert ctx.voice.said[0] == "Mom ko bhejun: 'मैं लेट हूँ'?"
-    assert opened == [f"whatsapp://send?phone=919876543210&text={urllib.parse.quote('मैं लेट हूँ')}", "ENTER"]
-    assert ctx.voice.last == "Mom ko bhej diya."
+    assert session.log == [("number", "919876543210"), ("paste", "मैं लेट हूँ"), ("enter",)]
+    assert ctx.voice.last == "Bhej diya ✓"
 
 
 def test_whatsapp_contact_fuzzy_from_devanagari(monkeypatch):
@@ -126,9 +126,15 @@ def test_whatsapp_contact_fuzzy_from_devanagari(monkeypatch):
     config.CONTACTS_FILE.write_text(json.dumps({"dhruv": "919812345678"}), encoding="utf-8")
     assert translit.normalize_command("ध्रुव को मैसेज भेजो कि डेमो 5 बजे है") == \
         "send a whatsapp to dhruv saying डेमो 5 बजे है"
+    from jarvis import wa_desktop
+
+    session = FakeWhatsApp()
+    monkeypatch.setattr(whatsapp, "whatsapp_installed", lambda: True)
+    monkeypatch.setattr(wa_desktop, "open_session", lambda: session)
     ctx = make_ctx(["नहीं"])
     handle(ctx, "ध्रुव को मैसेज भेजो कि डेमो 5 बजे है")
-    assert ctx.voice.last == "Theek hai, nahi bheja."   # "नहीं" is a no
+    assert ctx.voice.last == "Theek hai, nahi bheja. Message box saaf kar diya."   # "नहीं" is a no
+    assert session.log[0] == ("number", "919812345678") and ("enter",) not in session.log
 
 
 def test_hindi_reminder_keeps_message_and_fires():

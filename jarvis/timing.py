@@ -48,6 +48,10 @@ class Turn:
                 parts.append(f"{label} at {self.marks[key]:.2f}s")
             elif key in self.durations:
                 parts.append(f"{label} {self.durations[key]:.2f}s")
+        known = {key for key, _ in STAGES}
+        for key, seconds in self.durations.items():  # a skill's own steps, e.g. "wa:type the name"
+            if key not in known:
+                parts.append(f"{key} {seconds:.2f}s")
         for kind, (count, estimated) in self.tokens.items():
             parts.append(f"{kind} input {'~' if estimated else ''}{count} tokens")
         parts.append(f"total {time.perf_counter() - self.start:.2f}s")

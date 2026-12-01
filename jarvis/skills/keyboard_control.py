@@ -176,7 +176,8 @@ _SHORTCUT = re.compile("^(?:please\\s+)?(?:" + "|".join(f"(?P<{k.replace(' ', '_
 @skill("shortcut", _SHORTCUT.pattern, category="keyboard",
        help=["select all", "copy", "paste", "undo", "save", "new tab", "close tab", "reopen tab", "go back",
              "refresh", "zoom in", 'sab select kar'],
-       tool="keyboard_shortcut", params={"action": list(SHORTCUTS)}, command="{action}", keywords=('select all', 'copy kar', 'paste kar', 'undo kar'))
+       tool="keyboard_shortcut", params={"action": list(SHORTCUTS)},
+       command=lambda args: {"find": "find on this page"}.get(args.get("action"), args.get("action", "")), keywords=('select all', 'copy kar', 'paste kar', 'undo kar'))
 def shortcut(ctx, command, match):
     name = next(k.replace("_", " ") for k, v in match.groupdict().items() if v)
     keys, did, undo, terminal_risky = SHORTCUTS[name]

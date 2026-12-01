@@ -10,6 +10,7 @@ If the 16 kHz stream can't be opened at all, it falls back to SpeechRecognition'
 """
 import logging
 import queue
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -28,6 +29,7 @@ def speakable(text, hindi_voice=False):
     hun"). A Hindi neural voice (hi-IN-...) reads Devanagari itself."""
     from jarvis import translit
 
+    text = re.sub(r"\s*[✓✔]", "", text)  # "Bhej diya ✓": the tick is for the screen, not the voice
     if hindi_voice:
         return text
     return translit.to_roman(text) if translit.has_devanagari(text) else text

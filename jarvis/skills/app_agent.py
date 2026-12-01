@@ -42,7 +42,7 @@ APPS = {
     "settings": "settings", "windows settings": "settings", "paint": "paint", "ms paint": "paint",
     "file explorer": "file explorer", "explorer": "file explorer", "word": "word", "microsoft word": "word",
     "excel": "excel", "microsoft excel": "excel", "powerpoint": "powerpoint", "outlook": "outlook",
-    "teams": "teams", "microsoft teams": "teams", "clock": "clock", "calendar app": "calendar", "photos": "photos",
+    "teams": "teams", "microsoft teams": "teams", "clock": "clock", "photos": "photos",
     "task manager": "task manager", "control panel": "control panel", "camera": "camera", "telegram": "telegram",
     "discord": "discord", "zoom": "zoom", "sticky notes": "sticky notes", "snipping tool": "snipping tool",
 }
@@ -359,8 +359,9 @@ def _yes(answer):
 @skill("app agent", *[p.pattern for p in PATTERNS], category="apps",
        help=["notepad mein likh shopping list", "calculator mein 45 into 12 kar", "In Chrome, open a new tab and search lofi",
              "settings mein bluetooth wala page khol"],
-       params={"app": "the app, e.g. notepad, calculator, chrome, settings", "task": "what to do inside it"},
-       command="in {app}, {task}",
+       # only apps the agent can drive (WhatsApp, Spotify, VS Code have their own tools): never a command it rejects
+       params={"app": sorted(set(APPS.values())), "task": "what to do inside it"},
+       command="in {app}, {task}", run_args=lambda ctx, args: agent_args(ctx, args),
        keywords=("mein likh", "mein type", "notepad mein", "calculator mein", "chrome mein", "settings mein",
                  "in notepad", "in calculator", "in chrome"))
 def app_agent(ctx, command, match):
@@ -371,6 +372,22 @@ def app_agent(ctx, command, match):
     app, task = parsed
     log.info("[agent] %s: %s (Ctrl+Alt+J or 'ruk' stops it)", app, task)
     return run(ctx, app, task)
+
+
+def agent_args(ctx, args):
+    """The app_agent tool with the AI's arguments. An app with its own skill (the AI once sent app="whatsapp",
+    task="search for contact named ...") goes to that skill instead of being dropped."""
+    app = known_app(str(args.get("app", ""))) or str(args.get("app", "")).strip().lower()
+    task = str(args.get("task", "")).strip()
+    if not task:
+        return None
+    if app in APPS or app in BANKING_APPS:
+        log.info("[agent] %s: %s (Ctrl+Alt+J or 'Hey Jarvis, ruk' stops it)", app, task)
+        return run(ctx, app, task)
+    from jarvis import router
+
+    handled = router._try_skills(ctx, f"{task} on {app}")
+    return "" if handled else None
 
 
 @skill("stop app agent", r"^(?:please\s+)?(?:ruk|ruko|ruk ja|ruk jao|stop|bas|stop it|abort|cancel|rehne de|rehne do)(?:\s+(?:na|yaar|jarvis))*[.!]?$",

@@ -102,11 +102,12 @@ def offline(monkeypatch, tmp_path):
     from jarvis.skills import app_agent
 
     monkeypatch.setattr(alarms, "run_schtasks", forbidden)
-    for name in ("windows", "find_window", "window_for_handle", "focus", "bring_to_front", "snapshot", "find", "click", "type_text",
+    for name in ("windows", "find_window", "window_for_handle", "focus", "bring_to_front", "snapshot", "find", "click", "click_real", "type_text",
                  "set_text", "press"):
         monkeypatch.setattr(uia, name, forbidden)
     monkeypatch.setattr(wa_desktop, "open_session", forbidden)
     monkeypatch.setattr(wa_desktop, "_start_app", forbidden)
+    monkeypatch.setattr(wa_desktop, "_show_hidden", lambda: False)  # never show the real tray-hidden window
     for name in ("speak", "send_phone", "Sound", "Volume", "Window"):
         monkeypatch.setattr(alarm_runner, name, forbidden)
     monkeypatch.setattr(app_agent, "ask_ai", forbidden)

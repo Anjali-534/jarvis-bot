@@ -3,7 +3,7 @@ import json
 import os
 
 import pytest
-from helpers import make_ctx
+from helpers import FakeWhatsApp, make_ctx
 
 import config
 from jarvis.router import handle
@@ -39,6 +39,11 @@ def sent(monkeypatch):
     monkeypatch.setattr(whatsapp, "press_enter", lambda: log.append(("enter",)))
     monkeypatch.setattr(whatsapp, "sleep", lambda s: log.append(("sleep", s)))
     monkeypatch.setattr(whatsapp, "whatsapp_installed", lambda: True)
+    from jarvis import wa_desktop
+
+    session = FakeWhatsApp()
+    session.log = log  # one log: ("number", ...), ("paste", ...), ("enter",)
+    monkeypatch.setattr(wa_desktop, "open_session", lambda: session)
     return log
 
 
@@ -77,25 +82,24 @@ def test_send_confirmed(contacts, sent, english):
     ctx = make_ctx(["yes"])
     assert handle(ctx, "send a whatsapp to mom saying i'll be late") == "whatsapp message"
     assert ctx.voice.said[0] == "Send 'I'll be late' to Mom?"
-    assert sent[0] == ("uri", "whatsapp://send?phone=919876543210&text=I%27ll%20be%20late")
-    assert sent[1] == ("sleep", config.WHATSAPP_SEND_DELAY) and sent[2] == ("enter",)
-    assert ctx.voice.last == "Sent to Mom."
+    assert sent == [("number", "919876543210"), ("paste", "I'll be late"), ("enter",)]  # by number: no search
+    assert ctx.voice.last == "Sent ✓"
 
 
 def test_send_confirmed_hinglish(contacts, sent):
     ctx = make_ctx(["haan"])
     assert handle(ctx, "mom ko msg bhej khana kha liya") == "whatsapp message"
     assert ctx.voice.said[0] == "Mom ko bhejun: 'Khana kha liya'?"
-    assert sent[0] == ("uri", "whatsapp://send?phone=919876543210&text=Khana%20kha%20liya")
-    assert ctx.voice.last == "Mom ko bhej diya."
+    assert sent[0] == ("number", "919876543210")
+    assert ctx.voice.last == "Bhej diya ✓"
 
 
 def test_confirm_no_sends_nothing(contacts, sent, english):
     ctx = make_ctx(["no"])
     handle(ctx, "message dhruv on whatsapp that the demo is at 5")
     assert ctx.voice.said[0] == "Send 'The demo is at 5' to Dhruv?"
-    assert ctx.voice.last == "Okay, I didn't send it."
-    assert sent == []
+    assert ctx.voice.last == "Okay, not sent. I cleared the message box."
+    assert ("enter",) not in sent and sent[-1] == ("clear",)
 
 
 def test_asks_for_missing_message(contacts, sent, english):

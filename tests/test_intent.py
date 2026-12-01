@@ -4,7 +4,7 @@ import logging
 from datetime import datetime, timedelta
 
 import pytest
-from helpers import FakeVoice, make_ctx, openai_stream
+from helpers import FakeVoice, FakeWhatsApp, make_ctx, openai_stream
 
 import config
 from jarvis import http, intent
@@ -88,24 +88,25 @@ def test_cant_hear_anything(ai_router, laptop):
 def contacts(monkeypatch):
     config.CONTACTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     config.CONTACTS_FILE.write_text(json.dumps({"dhruv": "919812345678", "riya": "919811112222"}), encoding="utf-8")
-    sent = []
+    from jarvis import wa_desktop
+
+    session = FakeWhatsApp()
     monkeypatch.setattr(whatsapp, "whatsapp_installed", lambda: True)
-    monkeypatch.setattr(whatsapp, "open_uri", sent.append)
-    monkeypatch.setattr(whatsapp, "press_enter", lambda: sent.append("enter"))
-    return sent
+    monkeypatch.setattr(wa_desktop, "open_session", lambda: session)
+    return session.log  # ("number", ...), ("paste", ...), ("enter",)
 
 
 def test_ping_dhruv_asks_before_sending(ai_router, contacts):
     ai_router.append(tool_call("whatsapp_message", contact="dhruv", message="I'm running late"))
     ctx = make_ctx(["no"])
     assert handle(ctx, "ping dhruv that i'm running late") == "whatsapp message"
-    assert ctx.voice.said == ["Dhruv ko bhejun: 'I'm running late'?", "Theek hai, nahi bheja."]
-    assert contacts == []  # nothing sent without a yes
+    assert ctx.voice.said == ["Dhruv ko bhejun: 'I'm running late'?", "Theek hai, nahi bheja. Message box saaf kar diya."]
+    assert ("enter",) not in contacts  # nothing sent without a yes
 
     ai_router.append(tool_call("whatsapp_message", contact="dhruv", message="I'm running late"))
     ctx = make_ctx(["yes"])
     handle(ctx, "ping dhruv that i'm running late please")
-    assert contacts[0].startswith("whatsapp://send?phone=919812345678&text=I%27m%20running%20late")
+    assert contacts[-3:] == [("number", "919812345678"), ("paste", "I'm running late"), ("enter",)]
 
 
 def test_kal_subah_reminder(ai_router, monkeypatch):
@@ -233,7 +234,7 @@ def test_send_the_same_to_riya(ai_router, contacts):
     context = ai_router.requests[0]["payload"]["messages"][0]["content"]
     assert "send a whatsapp to dhruv saying the demo is at 5" in context
     assert ctx.voice.said[-2] == "Riya ko bhejun: 'The demo is at 5'?"
-    assert len([u for u in contacts if u != "enter"]) == 2
+    assert contacts.count(("enter",)) == 2 and ("number", "919811112222") in contacts
 
 
 def test_only_the_last_three_turns_are_sent(ai_router):
