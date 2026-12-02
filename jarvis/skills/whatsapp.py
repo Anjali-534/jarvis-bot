@@ -358,18 +358,29 @@ def _offered(contact):
 
 
 def offer_save(ctx, session, contact, chat, reply):
-    """After a chat was found by searching: say the reply, then offer once to save the number WhatsApp shows for it,
-    so next time it opens straight through whatsapp://send. Returns what is left to say."""
+    """After a chat was found by searching: say the reply, then offer once to save its number, so next time it opens
+    straight through whatsapp://send. The number WhatsApp shows for the chat is offered as it is; a saved phone
+    contact shows only a name, so then the number is asked for. Returns what is left to say."""
+    if _offered(contact):
+        return reply
     try:
         number = normalize_number(session.number() or "")
     except Exception:
         number = None
-    if not number or _offered(contact):
-        return reply
     ctx.say(reply)
-    if not ctx.confirm(hl(f"{chat} ka number {spoken_number(number)} save kar doon? Agli baar seedha khulega.",
-                          f"Shall I save {chat}'s number, {spoken_number(number)}, so it opens straight away next time?")):
-        return hl("Theek hai, save nahi kiya.", "Okay, not saved.")
+    if number:
+        if not ctx.confirm(hl(f"{chat} ka number {spoken_number(number)} save kar doon? Agli baar seedha khulega.",
+                              f"Shall I save {chat}'s number, {spoken_number(number)}, so it opens straight away "
+                              "next time?")):
+            return hl("Theek hai, save nahi kiya.", "Okay, not saved.")
+    else:
+        if not ctx.confirm(hl(f"Agli baar search na karna pade, iske liye {chat} ka number save kar doon?",
+                              f"Shall I save {chat}'s number, so next time I don't have to search?")):
+            return hl("Theek hai, save nahi kiya.", "Okay, not saved.")
+        answer = ctx.ask(hl(f"{chat} ka number bolo.", f"What's {chat}'s number?"))
+        number = normalize_number(answer or "")
+        if not number:
+            return hl("Number samajh nahi aaya, save nahi kiya.", "I didn't catch a phone number, so I didn't save it.")
     save_contact(contact, number)
     return hl(f"{chat} ka number save kar diya.", f"Saved {chat}'s number.")
 

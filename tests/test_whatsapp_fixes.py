@@ -67,7 +67,7 @@ def test_now_search_after_opening_whatsapp_goes_to_whatsapp(wa, monkeypatch):
     assert handle(ctx, "open whatsapp") == "open"
     assert handle(ctx, "now search Anjali Didi") == "whatsapp open"
     assert wa["session"].log == [("search", "anjali didi"), ("open", "Anjali Didi 👻")]
-    assert "Anjali Didi ki chat khol di" in ctx.voice.last
+    assert any("Anjali Didi ki chat khol di" in s for s in ctx.voice.said)
 
 
 @pytest.mark.parametrize("follow_up", ["now search Anjali Didi", "Anjali Didi ko search karo", "Anjali Didi ka chat khol",
@@ -178,7 +178,7 @@ def test_pronouns_mean_the_last_contact(pronoun):
 
 
 def test_pronoun_uses_the_chat_just_opened(wa):
-    ctx = ctx_with(["haan"])
+    ctx = ctx_with(["nahi", "haan"])  # nahi: the one-time offer to save the number
     handle(ctx, "WhatsApp pe Anjali Didi search karo")
     handle(ctx, "unko hi bhej")
     assert wa["session"].sent == ["Hi"]
@@ -244,10 +244,10 @@ def test_message_yourself(wa):
 
 
 def test_no_at_the_confirm_sends_nothing(wa):
-    ctx = ctx_with(["nahi"])
+    ctx = ctx_with(["nahi", "nahi"])
     handle(ctx, "Anjali Didi ko message likho hi")
     assert ("enter",) not in wa["session"].log and wa["session"].log[-1] == ("clear",)
-    assert ctx.voice.last == "Theek hai, nahi bheja. Message box saaf kar diya."
+    assert "Theek hai, nahi bheja. Message box saaf kar diya." in ctx.voice.said
 
 
 def test_chat_names_are_spoken_without_emoji():

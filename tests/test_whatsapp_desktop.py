@@ -23,19 +23,19 @@ def desktop(monkeypatch):
 
 def test_one_clear_match_types_reads_back_and_sends_on_yes(desktop):
     session = desktop["session"]
-    ctx = make_ctx(["haan"])
+    ctx = make_ctx(["haan", "nahi"])  # nahi: the one-time offer to save the number
     assert handle(ctx, "riya ko whatsapp kar ki main late hoon") == "whatsapp message"
     assert session.log == [("search", "riya"), ("open", "Riya Sharma"), ("paste", "Main late hoon"), ("enter",)]
     assert ctx.voice.said[0] == "Riya Sharma ko bhejun: 'Main late hoon'?"
-    assert ctx.voice.last == "Bhej diya ✓"
+    assert "Bhej diya ✓" in ctx.voice.said
 
 
 def test_no_at_the_confirm_sends_nothing_and_clears_the_box(desktop):
     session = desktop["session"]
-    ctx = make_ctx(["nahi"])
+    ctx = make_ctx(["nahi", "nahi"])
     handle(ctx, "open whatsapp and message riya that i'm late")
     assert ("enter",) not in session.log and session.log[-1] == ("clear",)
-    assert ctx.voice.last == "Theek hai, nahi bheja. Message box saaf kar diya."
+    assert "Theek hai, nahi bheja. Message box saaf kar diya." in ctx.voice.said
 
 
 def test_several_matches_asks_which_of_the_top_three(desktop):
@@ -89,16 +89,16 @@ def test_not_logged_in(desktop, monkeypatch):
 
 def test_box_shows_something_else_so_nothing_is_sent(desktop):
     desktop["session"] = session = FakeSession(["Riya"], draft_shows="something else entirely")
-    ctx = make_ctx(["haan"])
+    ctx = make_ctx(["nahi"])
     handle(ctx, "riya ko msg bhej hi")
-    assert ("enter",) not in session.log and "nahi bheja" in ctx.voice.last
+    assert ("enter",) not in session.log and any("nahi bheja" in s for s in ctx.voice.said)
 
 
 def test_send_is_verified_in_the_chat(desktop):
     desktop["session"] = FakeSession(["Riya"], echo=False)
-    ctx = make_ctx(["haan"])
+    ctx = make_ctx(["haan", "nahi"])
     handle(ctx, "riya ko msg bhej hi")
-    assert "nahi dikh raha" in ctx.voice.last
+    assert any("nahi dikh raha" in s for s in ctx.voice.said)
 
 
 def test_known_number_opens_the_chat_by_number_not_search(desktop):
@@ -139,13 +139,29 @@ def test_the_save_offer_is_made_only_once(desktop):
     assert not any("save kar doon" in s for s in ctx.voice.said) and whatsapp.load_contacts() == {}
 
 
+def test_without_a_visible_number_the_offer_asks_for_it_once(desktop):
+    """A saved phone contact shows only its name in WhatsApp: the one-time save offer asks for the number."""
+    ctx = make_ctx(["haan", "haan", "98111 12222"])
+    handle(ctx, "riya ko msg bhej hi")
+    assert "Bhej diya ✓" in ctx.voice.said
+    assert ctx.voice.said[-3].startswith("Agli baar search na karna pade, iske liye Riya Sharma ka number save kar doon?")
+    assert ctx.voice.last == "Riya Sharma ka number save kar diya."
+    assert whatsapp.load_contacts() == {"riya": "919811112222"}
+
+
+def test_a_number_that_cant_be_understood_is_not_saved(desktop):
+    ctx = make_ctx(["haan", "haan", "pata nahi"])
+    handle(ctx, "riya ko msg bhej hi")
+    assert ctx.voice.last == "Number samajh nahi aaya, save nahi kiya." and whatsapp.load_contacts() == {}
+
+
 def test_laptop_in_use_stops_and_asks_to_try_again(desktop):
     """The focus lock (wa_desktop.Busy) stops before Enter; "Phir bolun?" -> yes runs it once more."""
     desktop["session"] = session = FakeSession(["Riya Sharma"], busy="send")
-    ctx = make_ctx(["haan", "haan", "haan"])
+    ctx = make_ctx(["haan", "haan", "haan", "nahi"])
     handle(ctx, "riya ko msg bhej hi")
     assert "Tu laptop use kar rahi thi, maine roka. Phir bolun?" in ctx.voice.said
-    assert session.log.count(("enter",)) == 1 and session.sent == ["Hi"] and ctx.voice.last == "Bhej diya ✓"
+    assert session.log.count(("enter",)) == 1 and session.sent == ["Hi"] and "Bhej diya ✓" in ctx.voice.said
 
 
 def test_laptop_in_use_and_no_retry_sends_nothing(desktop):
@@ -441,6 +457,15 @@ def test_messages_are_read_from_the_open_chat_only(real_find):
         rows=[El("DataItem", "", children=[El("Text", "kal milte hain"), El("Text", "9:01 pm")]),
               El("DataItem", "", children=[El("Text", "Main aa rahi hoon"), El("Button", "12:48 pm Delivered ")])]))
     assert session.messages() == [("in", "kal milte hain"), ("out", "Main aa rahi hoon")]
+
+
+def test_a_message_that_is_only_a_link_is_read(real_find):
+    """Live: a bubble holding just a link has no Text, only a Hyperlink."""
+    session = wa_desktop.Session(chat_window(
+        "Riya Didi 👻",
+        rows=[El("DataItem", "", children=[El("Group", "You:"), El("Hyperlink", "https://example.com/a"),
+                                           El("Button", "12:48 pm Delivered ")])]))
+    assert session.messages() == [("out", "https://example.com/a")]
 
 
 @pytest.mark.parametrize("target, header, composer, ok", [

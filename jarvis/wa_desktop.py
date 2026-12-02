@@ -42,7 +42,7 @@ LOAD_SECONDS = 15
 COLD_SECONDS = 90      # started or woken from the tray: its page can take a minute or more to load (seen live: 98 s)
 RESULT_SECONDS = 4.0   # how long search results may take to appear
 OPEN_SECONDS = 4.0     # how long a chat may take to open
-NUMBER_OPEN_SECONDS = 15.0  # whatsapp://send?phone= took 11 s live
+NUMBER_OPEN_SECONDS = 30.0  # whatsapp://send?phone= took 11 s live, and over 15 s just after a wake from the tray
 
 
 class WhatsAppError(Exception):
@@ -499,7 +499,7 @@ class Session:
 
         Only what lies between the chat's header and its message box (never the chat list). Each message is a row
         (DataItem). The first of a run carries a sender label ("You:" / "Riya:"); outgoing ones carry a status
-        ("Delivered", "Read"; live, inside a button "12:48 pm Delivered"). Text is its Text / ListItem names."""
+        ("Delivered", "Read"; live, inside a button "12:48 pm Delivered"). Text is its Text / ListItem / Hyperlink names."""
         found, current, direction = [], None, None
         elements = uia.find(self.doc)
         start = next((i for i, e in enumerate(elements)
@@ -525,7 +525,7 @@ class Session:
                 current["dir"] = direction
             elif STATUS.match(name) or (kind in ("Group", "Button") and TRAILING_STATUS.search(name)):
                 current["dir"] = "out"
-            elif kind in ("Text", "ListItem") and name and not TIME.match(name):
+            elif kind in ("Text", "ListItem", "Hyperlink") and name and not TIME.match(name):  # a link alone is a Hyperlink
                 current["text"].append(name)
         close()
         return found[-limit:]
