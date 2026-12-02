@@ -30,7 +30,7 @@ import logging
 import re
 
 import config
-from jarvis import http, persona, timing
+from jarvis import budget, http, persona, timing
 
 log = logging.getLogger(__name__)
 
@@ -41,15 +41,14 @@ TYPES = {"string": "string", "integer": "integer", "number": "number", "boolean"
 MAX_ARG = 200
 
 RULES = (
-    "Call exactly ONE tool.\n"
-    "1) Actions: that tool, arguments in plain English ('kal subah 9 baje' = 'tomorrow at 9 am'); follow-ups "
-    "('what about Noida?', 'make it 5 minutes instead') reuse the last command with the change; music: no platform "
-    "unless Spotify is named; reminder/note text in short English, but WhatsApp/email texts in the user's own words.\n"
-    "2) Never state live data yourself. Use web_search for current events, prices, scores, people, places, "
-    "'is X still...' and anything after your training data.\n"
-    "3) Knowledge, advice, opinions, maths, coding, chat: reply (spoken, no markdown).\n"
-    "4) An action no tool does (order food, book a cab): reply kind=cant_do, offering the closest thing as "
-    "alternative ('open swiggy', 'search the web for ...').\n"
+    "Call ONE tool.\n"
+    "1) Actions: args in plain English ('kal subah 9 baje' = 'tomorrow at 9 am'); follow-ups ('what about Noida?') "
+    "reuse the last command with the change; music: no platform unless Spotify is named; notes in short English, "
+    "WhatsApp/email text in the user's words.\n"
+    "2) Live data (news, prices, scores, people, places, 'is X still...', anything after your training data): "
+    "web_search, never from memory.\n"
+    "3) Knowledge, advice, opinions, maths, code, chat: reply (spoken, no markdown).\n"
+    "4) No tool does it (order food, book a cab): reply kind=cant_do with the closest alternative ('open swiggy').\n"
     "5) Too unclear: reply kind=clarify, ONE short question ('Kaunsa match? India wala?')."
 )
 
@@ -158,7 +157,8 @@ SYNONYMS = {
 }
 _STOP = {"the", "a", "an", "to", "for", "of", "in", "on", "at", "and", "or", "is", "it", "me", "my", "i", "you", "please",
          "can", "could", "do", "kar", "karo", "kardo", "de", "do", "na", "yaar", "thoda", "zara", "ka", "ki", "ke", "ko",
-         "hai", "se", "mein", "par", "pe", "jarvis", "what", "whats", "e", "g", "with", "about", "this", "that"}
+         "hai", "se", "mein", "par", "pe", "jarvis", "what", "whats", "e", "g", "with", "about", "this", "that",
+         "le", "chal"}  # helper words: "likh le", "le chal", "kya chal raha" carry no meaning of their own
 _index = {}
 
 
@@ -369,17 +369,30 @@ def _context(ctx):
 CHAT_SKILLS = {"ai", "chat follow-up", "chat direct", "offer", "feeling"}
 
 
+_static = {}
+
+
+def _static_text():
+    """The routing prompt's unchanging part (name, rules, abilities, style), built once per settings and sent first
+    so Groq's prompt cache can reuse it."""
+    key = (config.ASSISTANT_NAME, config.USER_NAME, persona.ai_style(brief=True))
+    if _static.get("key") != key:
+        _static.update(key=key, text=(
+            f"You are {config.ASSISTANT_NAME}, voice assistant on {config.USER_NAME}'s laptop in India. " + RULES
+            + "\n" + capability_text(short=True) + "\nStyle for reply: " + key[2]))
+    return _static["text"]
+
+
 def system_text(ctx):
-    """A short prompt on purpose: it's sent with the tool list on every routed command."""
+    """A short prompt on purpose: it's sent with the tool list on every routed command. Static part first, then the
+    time, relevant memories and the last turns."""
     from datetime import datetime
 
-    recent = _context(ctx)
-    me = (f"You are {config.ASSISTANT_NAME}, voice assistant on {config.USER_NAME}'s laptop in India. "
-          f"Now: {datetime.now():%a %d %b %Y %I:%M %p}. ")
     from jarvis.skills import memory
 
+    recent = _context(ctx)
     remembered = memory.context_for(ctx.state.get("heard") or "", count=3)  # only when they're relevant
-    return (me + RULES + "\n" + capability_text(short=True) + "\nStyle for reply: " + persona.ai_style(brief=True) + remembered
+    return (_static_text() + f"\nNow: {datetime.now():%a %d %b %Y %I:%M %p}." + remembered
             + (f"\n\nRecent conversation:\n{recent}" if recent else ""))
 
 
@@ -576,6 +589,7 @@ def ask_openai(ctx, command, names=None, hint="", model=None):
         body["reasoning_effort"] = effort
     response = http.post_json(f"{config.AI_BASE_URL}/chat/completions", body,
                               headers={"Authorization": f"Bearer {config.AI_API_KEY}"}, timeout=config.AI_ROUTER_TIMEOUT)
+    budget.note(response)
     if response.status_code >= 400:
         text = getattr(response, "text", "") or ""
         repaired = repair_failed_call(response.status_code, text, names, command)
@@ -641,6 +655,11 @@ def decide(ctx, command, names=None, hint=""):
     cache = ctx.state.setdefault("intent_cache", {})
     if key in cache:
         return cache[key]
+    if budget.low() and not names:  # Groq's minute is nearly used up: obvious commands don't need the AI
+        obvious = keyword_decision(command)
+        if obvious:
+            log.info("[intent] Groq has %s tokens left this minute: keyword routing", budget.remaining())
+            return obvious
     from jarvis.skills import ai
 
     gemini = ai.provider() == "gemini"
@@ -732,30 +751,39 @@ ACTION_TOOLS = (
     (r"e-?mail\w*|mail", ("email_draft",)),
     (r"alarm\w*", ("set_alarm",)),
     (r"remind\w*|yaad dila\w*", ("reminder",)),
+    (r"default|browser", ("default_browser",)),
+    (r"taskbar", ("taskbar",)),
+    (r"wallpaper|background", ("wallpaper",)),
+    (r"startup", ("startup_app",)),
+    (r"timeout", ("screen_timeout",)),
+    (r"setting\w*|toggle|enable|disable", ("settings_task",)),
+    (r"uninstall\w*", ("uninstall_app",)),
+    (r"install\w*", ("install_app",)),
 )
 CAPABILITY_SKIP = {"general", "briefing"}
 # One short line per category (the token budget: this goes with every routed command). A category without a summary
 # here falls back to its skill names, so a new category is never left out.
 CATEGORY_SUMMARY = {
-    "apps": "open/close/restart apps; app agent does anything inside an open app (type, click, edit, delete)",
-    "keyboard": "type text, press keys, shortcuts (copy, paste, undo, save, select all), scroll",
-    "editing": "delete word/line/all, backspace, replace text, bold, save as, edit text files",
-    "files": "open/find/create/rename/move/zip/delete files and folders (Recycle Bin, undo)",
-    "windows": "switch, resize, snap, full screen, close windows",
-    "settings": "wifi, bluetooth, dark mode, night light, focus, battery saver, power, volume, audio output",
-    "laptop": "volume, media, brightness, screenshot, battery, lock, sleep, shutdown, undo that",
+    "apps": "open/close apps, install/uninstall/update apps; app agent does anything inside an open app",
+    "keyboard": "type, keys, shortcuts, scroll",
+    "editing": "delete word/line/all, replace text, bold, save as, edit files",
+    "files": "open/find/create/rename/move/zip/delete files",
+    "windows": "switch/resize/snap/close windows",
+    "settings": "any Windows setting: default browser, taskbar, wallpaper, dark mode, night light, notifications, "
+                "startup apps, mouse, timeouts, language, bluetooth, wifi, updates, storage",
+    "laptop": "volume, media, brightness, screenshot, battery, lock, sleep, shutdown, undo",
     "notes": "notes, reminders, timers, alarms",
-    "contacts": "save/find/update/delete contacts",
-    "memory": "remember and recall facts",
-    "whatsapp": "message, call, read WhatsApp",
-    "email": "read, search, draft emails",
-    "calendar": "events: today, next, add, cancel",
-    "spotify": "Spotify play/pause/playlists",
+    "contacts": "contacts",
+    "memory": "remember facts",
+    "whatsapp": "WhatsApp message/call/read",
+    "email": "email read/draft",
+    "calendar": "calendar events",
+    "spotify": "Spotify",
     "web": "web search, news, YouTube",
-    "routines": "run and schedule routines",
-    "vs code": "open projects, git pull, run projects",
-    "time and weather": "time, date, weather",
-    "air quality": "AQI and pollution",
+    "routines": "routines",
+    "vs code": "VS Code projects, git pull",
+    "time and weather": "time, weather",
+    "air quality": "AQI",
 }
 
 

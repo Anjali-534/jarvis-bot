@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import config
-from jarvis import grammar, http, persona
+from jarvis import budget, grammar, http, persona
 from jarvis.router import fallback, on_startup, skill
 
 log = logging.getLogger(__name__)
@@ -42,19 +42,31 @@ def compact_history(history, budget=HISTORY_TOKENS):
     return kept, summary
 
 
+_static = {}
+
+
+def _static_prompt():
+    """Everything in the chat prompt that doesn't change from call to call, built once per settings. It goes FIRST,
+    so Groq's prompt cache can reuse it; the date and time go last."""
+    key = (config.ASSISTANT_NAME, persona.nickname(), persona.is_friend(), getattr(config, "PERSONALITY", ""),
+           getattr(config, "USER_GENDER", ""), getattr(config, "LANGUAGE", ""), getattr(config, "TTS_VOICE", ""),
+           getattr(config, "VOICE_NAME", ""), getattr(config, "TTS_ENGINE", ""))
+    if _static.get("key") != key:
+        length = ("" if persona.is_friend() else
+                  "Answer in 1 or 2 short sentences of plain speech, unless the user asks you to explain in detail. ")
+        _static.update(key=key, text=(
+            f"You are {config.ASSISTANT_NAME}, {persona.nickname()}'s voice assistant; {persona.nickname()} lives in "
+            "India. Your replies are spoken aloud: plain speech, never markdown, bullet points, code blocks, emojis "
+            "or URLs. " + length + persona.ai_style() +
+            "Follow-ups like 'aur?', 'kyun?', 'uska kya?' refer to the conversation so far. "
+            "Never say you can't search, browse or use the internet: Jarvis looks things up online. For live facts "
+            "(prices, news, scores, people, current events) don't guess; say you'll check online. "
+            + _capabilities()))
+    return _static["text"]
+
+
 def system_prompt():
-    length = ("" if persona.is_friend() else
-              "Answer in 1 or 2 short sentences of plain speech, unless the user asks you to explain in detail. ")
-    return (
-        f"You are {config.ASSISTANT_NAME}, {persona.nickname()}'s voice assistant; {persona.nickname()} lives in "
-        f"India. The current date and time is {datetime.now():%A %d %B %Y, %I:%M %p}. "
-        "Your replies are spoken aloud: plain speech, never markdown, bullet points, code blocks, emojis or URLs. "
-        + length + persona.ai_style() +
-        "Follow-ups like 'aur?', 'kyun?', 'uska kya?' refer to the conversation so far. "
-        "Never say you can't search, browse or use the internet: Jarvis looks things up online. For live facts "
-        "(prices, news, scores, people, current events) don't guess; say you'll check online. "
-        + _capabilities()
-    )
+    return _static_prompt() + f" Now: {datetime.now():%A %d %B %Y, %I:%M %p}."
 
 
 def _capabilities():
@@ -269,6 +281,7 @@ def ask_openai(system, history, command, max_tokens=SHORT_TOKENS):
     response = http.post_json(f"{config.AI_BASE_URL}/chat/completions",
                               _openai_body(system, history, command, max_tokens),
                               headers=_openai_headers(), timeout=config.AI_TIMEOUT)
+    budget.note(response)
     if response.status_code >= 400:
         return response.status_code, getattr(response, "text", "") or ""
     return 200, response.json()["choices"][0]["message"]["content"] or ""
@@ -278,6 +291,7 @@ def stream_openai(system, history, command, max_tokens=SHORT_TOKENS):
     response = http.post_stream(f"{config.AI_BASE_URL}/chat/completions",
                                 _openai_body(system, history, command, max_tokens, stream=True),
                                 headers=_openai_headers(), timeout=config.AI_TIMEOUT)
+    budget.note(response)
     if response.status_code >= 400:
         return response.status_code, getattr(response, "text", "") or ""
 
@@ -471,8 +485,8 @@ def failover(main, backup, what="chat"):
     if not has_backup():
         return main()
     sticky = backup_until()
-    first_backup = sticky
-    if alternating() and not sticky:
+    first_backup = sticky or budget.low()  # Groq's minute is nearly used up: Gemini first
+    if alternating() and not first_backup:
         first_backup = _turn["next"] % 2 == 1
         _turn["next"] += 1
     order = [("backup", backup), ("main", main)] if first_backup else [("main", main), ("backup", backup)]

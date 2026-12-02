@@ -57,6 +57,9 @@ def _no_real_laptop_control(monkeypatch, tmp_path, forbidden):
     monkeypatch.setattr(config, "MEMORY_REMINDER_HOUR", 9)
     monkeypatch.setattr(config, "TYPE_CONFIRM_CHARS", 200)
     monkeypatch.setattr(config, "AI_ALTERNATE", False)  # main AI first, unless a test turns taking turns on
+    from jarvis import budget
+
+    budget.reset()  # no Groq token budget carried over between tests
     monkeypatch.setattr(app_index, "scan_shortcuts", lambda: [])
     monkeypatch.setattr(app_index, "scan_store_apps", lambda: [])
     monkeypatch.setattr(app_index, "sleep", lambda s: None)

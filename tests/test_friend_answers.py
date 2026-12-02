@@ -37,7 +37,7 @@ def test_a_current_facts_go_to_the_web(ai_router, friend, monkeypatch):
     assert handle(make_ctx(), "is the magenta line still closed") == "web search"
     assert looked_up == ["is the delhi metro magenta line still closed"]
     rules = routing_prompt(ai_router)
-    assert "'is X still...'" in rules and "anything after your training data" in rules
+    assert "'is X still...'" in rules and "anything after your training data" in rules and "web_search" in rules
 
 
 # ---------------------------------------------------------------- b) knowledge, advice, opinions -> chat answer
@@ -48,7 +48,7 @@ def test_b_questions_get_a_friendly_answer(ai_router, friend):
     assert handle(ctx, "mba ke baare mein bata, karun ya nahi") == "ai"
     assert ctx.voice.said == ["Haan yaar, MBA tab karna jab goal clear ho.", "Pehle 2 saal kaam kar le, phir decide kar."]
     rules = routing_prompt(ai_router)
-    assert "3) Knowledge, advice, opinions, maths, coding, chat: reply" in rules
+    assert "3) Knowledge, advice, opinions, maths, code, chat: reply" in rules
     assert "close friend from New Delhi" in rules and "real opinions with reasons" in rules
     assert "CA/lawyer se confirm kar lena" in rules and "never make up facts" in rules
     assert "Pakka nahi pata yaar" in rules  # says so plainly when it doesn't know

@@ -479,7 +479,7 @@ def test_routing_sends_other_live_questions_to_the_web(routing):
     assert routing["searches"] == ["tesla model y cost in india"]
     body = routing["routes"][0]["payload"]
     assert "web_search" in {t["function"]["name"] for t in body["tools"]}
-    assert "Use web_search for current events" in body["messages"][0]["content"]
+    assert "web_search, never from memory" in body["messages"][0]["content"]
 
 
 @pytest.mark.parametrize("phrase", [

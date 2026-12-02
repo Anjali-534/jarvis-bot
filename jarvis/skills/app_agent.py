@@ -370,6 +370,12 @@ def app_agent(ctx, command, match):
     if not parsed:
         return None
     app, task = parsed
+    if APPS.get(app) == "settings":  # the settings agent opens the right page first
+        from jarvis.skills import settings_agent
+
+        done = settings_agent.settings_task(ctx, task, task)
+        if done is not None:
+            return done
     log.info("[agent] %s: %s (Ctrl+Alt+J or 'ruk' stops it)", app, task)
     return run(ctx, app, task)
 

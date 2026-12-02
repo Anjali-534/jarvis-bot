@@ -736,7 +736,19 @@ SETTINGS_PAGES = {
 
 
 def open_settings_page(page):
+    """Open the page and bring Settings to the front (live: it opened behind the window in use, because Jarvis
+    runs in the background and Windows keeps new windows of background programs behind)."""
     desktop.start(f"ms-settings:{page}")
+
+    def front():
+        from jarvis import uia
+        from jarvis.skills import settings_agent
+
+        window = settings_agent.settings_window(timeout=5)
+        if window is not None:
+            uia.bring_to_front(window)
+
+    threading.Thread(target=front, name="settings-front", daemon=True).start()
 
 
 @skill("open settings page", r"^(?:please\s+)?(?:open|show|go to|take me to)\s+(?:the\s+|my\s+)?(.+?)\s+settings?(?:\s+page)?$",
@@ -749,8 +761,13 @@ def open_settings_page(page):
 def open_settings(ctx, command, match):
     from jarvis.skills import app_index
 
+    from jarvis import settings_pages
+
     asked = re.sub(r"\s+(?:and|&)\s+", " and ", match.group(1).strip().lower())
-    page = SETTINGS_PAGES.get(asked)
+    found = settings_pages.find(asked)  # ~150 pages, English and Hinglish keywords
+    page = found.uri if found else SETTINGS_PAGES.get(asked)
+    if found:
+        asked = found.title.lower()
     if page is None:
         scored = sorted(((app_index.score(asked, name), name) for name in SETTINGS_PAGES), reverse=True)
         if scored and scored[0][0] >= 0.8:

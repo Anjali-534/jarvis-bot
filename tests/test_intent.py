@@ -254,7 +254,9 @@ RISKY = {"power", "whatsapp_message", "email_draft", "calendar_add", "calendar_c
          # laptop control: files change, typing, restarting an app
          "rename_file", "move_file", "delete_file", "type_text", "restart_app",
          "forget_memory",  # asks before forgetting
-         "delete_contact", "whatsapp_call"}  # Google Contacts syncs to the phone; a call rings someone
+         "delete_contact", "whatsapp_call",  # Google Contacts syncs to the phone; a call rings someone
+         # system-level settings and apps: each asks first
+         "default_browser", "startup_app", "screen_timeout", "install_app", "uninstall_app"}
 
 
 def test_risky_tools_are_marked():
