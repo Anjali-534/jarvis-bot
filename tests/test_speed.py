@@ -2,6 +2,7 @@
 
 Audio, webrtcvad, openWakeWord and Whisper are all faked: no microphone, model or network is used.
 """
+import collections
 import logging
 import queue
 import sys
@@ -264,6 +265,8 @@ def make_voice(frames=(), wake=None, wake_failed=False, stt_engine=None):
     v._wake_ready.set()
     v.stt = stt_engine or FakeSTT()
     v.recognizer = v._legacy_source = None
+    v.mic_state, v._second_chance_text, v._spoke = "ok", None, True
+    v._recent, v._near = collections.deque(maxlen=voice.NEAR_MISS_PREROLL_FRAMES), {"peak": 0.0, "at": 0.0}
     return v
 
 

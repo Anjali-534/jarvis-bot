@@ -70,12 +70,65 @@ def input_device_index(pa=None):
     return None
 
 
+STALL_SECONDS = 5.0          # no audio for this long: the stream is stuck (device asleep, unplugged): reopen it
+DEVICE_CHECK_SECONDS = 3.0   # how often the list of microphones is checked for a plug / unplug
+RETRY_SECONDS = 3.0          # a mic that can't be opened is tried again this often
+BUFFER_SECONDS = 10          # audio kept while the listening loop is busy (a network call, a slow moment)
+SILENCE = b"\x00" * FRAME_BYTES
+
+
+def input_device_count():
+    """How many audio inputs Windows has right now (changes when a mic is plugged in or out). None off Windows."""
+    try:
+        import ctypes
+
+        return int(ctypes.windll.winmm.waveInGetNumDevs())
+    except Exception:
+        return None
+
+
 class MicStream:
-    """A PyAudio input stream opened once. read() returns one 20 ms frame at 16 kHz."""
+    """The microphone, opened once and kept alive. read() returns one 20 ms frame at 16 kHz, always.
 
-    def __init__(self):
-        import pyaudio
+    A reader thread does the blocking reads and queues the frames (up to BUFFER_SECONDS), so a busy moment in the
+    listening loop never loses audio. If no frame arrives for STALL_SECONDS, the stream errors (unplugged, resumed
+    from sleep), or the list of microphones changes, the stream is replaced ("mic restarted"): a reader stuck in a
+    dead device is abandoned and the old stream is closed in the background. While no mic can be opened, read()
+    returns silence, tries again every RETRY_SECONDS, and on_state("problem") / on_state("ok") report it.
 
+    Live (2026-12-02), the earlier design (polling get_read_available) stalled after the loop fell behind once."""
+
+    def __init__(self, on_state=None, pyaudio_module=None, clock=time.monotonic, sleep=time.sleep):
+        self.on_state = on_state or (lambda state: None)
+        self._pyaudio = pyaudio_module
+        self._clock, self._sleep = clock, sleep
+        self._cond = threading.Condition()
+        self._queue = collections.deque(maxlen=BUFFER_SECONDS * 1000 // FRAME_MS)
+        self._error = None
+        self._generation = 0
+        self._closed = False
+        self._pa = self._stream = None
+        self.native_rate = RATE
+        self.frames = 0               # frames captured, for the heartbeat's frames/sec
+        self.restarts = 0
+        self.last_restart = None      # (wall-clock time, reason)
+        self.broken = False
+        self._devices = input_device_count()
+        self._checked = clock()
+        self._retry_at = 0.0
+        self._open()                  # raises if there's no microphone at all (Voice falls back)
+        self._start_reader()
+
+    # ------------------------------------------------------------ opening, the reader, closing
+    def _module(self):
+        if self._pyaudio is None:
+            import pyaudio
+
+            self._pyaudio = pyaudio
+        return self._pyaudio
+
+    def _open(self):
+        pyaudio = self._module()
         self._pa = pyaudio.PyAudio()
         self.native_rate = RATE
         device = input_device_index(self._pa)
@@ -90,31 +143,124 @@ class MicStream:
                                          frames_per_buffer=int(FRAME * self.native_rate / RATE),
                                          input_device_index=device)
             log.info("[audio] microphone opened at %s Hz (resampling to 16 kHz)", self.native_rate)
-        self._lock = threading.Lock()
+
+    def _start_reader(self):
+        with self._cond:
+            self._generation += 1
+            self._error = None
+            generation, stream, rate = self._generation, self._stream, self.native_rate
+        threading.Thread(target=self._reader, args=(generation, stream, rate), name="mic-reader", daemon=True).start()
+
+    def _reader(self, generation, stream, rate):
+        need = FRAME if rate == RATE else int(FRAME * rate / RATE)
+        while generation == self._generation and not self._closed:
+            try:
+                raw = stream.read(need, exception_on_overflow=False)
+            except Exception as exc:
+                with self._cond:
+                    if generation == self._generation:
+                        self._error = exc
+                        self._cond.notify_all()
+                return
+            frame = raw if rate == RATE else resample(raw, rate, RATE)
+            with self._cond:
+                if generation != self._generation:
+                    return
+                self._queue.append(frame)
+                self.frames += 1
+                self._cond.notify_all()
+
+    @staticmethod
+    def _close_quietly(stream, pa):
+        for step in (lambda: stream.stop_stream(), lambda: stream.close(), lambda: pa.terminate()):
+            try:
+                step()
+            except Exception:
+                pass
+
+    def restart(self, reason):
+        """Replace the stream (a new PyAudio, so a newly plugged mic is seen). True if the new one works."""
+        from datetime import datetime
+
+        with self._cond:
+            self._generation += 1          # the old reader stops (or is abandoned if it's stuck in a dead device)
+            old_stream, old_pa = self._stream, self._pa
+            self._queue.clear()
+            self._error = None
+        if old_stream is not None:       # closing can take seconds (seen live): not on the listening loop's time
+            threading.Thread(target=self._close_quietly, args=(old_stream, old_pa), name="mic-close",
+                             daemon=True).start()
+        try:
+            self._open()
+        except Exception as exc:
+            self._stream = self._pa = None
+            if not self.broken:
+                log.warning("[audio] mic problem (%s): %s; trying again every %d s", reason, exc, RETRY_SECONDS)
+                self.broken = True
+                self._notify("problem")
+            self._retry_at = self._clock() + RETRY_SECONDS
+            return False
+        self._start_reader()
+        self.restarts += 1
+        self.last_restart = (datetime.now(), reason)
+        self._devices = input_device_count()
+        log.warning("[audio] mic restarted (%s)", reason)
+        if self.broken:
+            self.broken = False
+            self._notify("ok")
+        return True
+
+    def _notify(self, state):
+        try:
+            self.on_state(state)
+        except Exception:
+            log.exception("mic state callback failed")
+
+    # ------------------------------------------------------------ reading
+    def _check_devices(self):
+        now = self._clock()
+        if now - self._checked < DEVICE_CHECK_SECONDS:
+            return
+        self._checked = now
+        count = input_device_count()
+        if count is not None and self._devices is not None and count != self._devices:
+            self.restart(f"microphones changed: {self._devices} -> {count}")
+        elif count is not None:
+            self._devices = count
 
     def read(self):
-        with self._lock:
-            if self.native_rate == RATE:
-                return self._stream.read(FRAME, exception_on_overflow=False)
-            raw = self._stream.read(int(FRAME * self.native_rate / RATE), exception_on_overflow=False)
-        return resample(raw, self.native_rate, RATE)
+        if self.broken:
+            if self._clock() >= self._retry_at:
+                self.restart("trying the mic again")
+            if self.broken:
+                self._sleep(FRAME_MS / 1000)
+                return SILENCE
+        self._check_devices()
+        with self._cond:
+            deadline = time.monotonic() + STALL_SECONDS
+            while not self._queue and self._error is None:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self._cond.wait(min(left, 0.25))
+            if self._queue:
+                return self._queue.popleft()
+            error = self._error
+        self.restart(f"stream error: {error}" if error is not None else f"no audio for {STALL_SECONDS:.0f} s")
+        return SILENCE
 
     def flush(self):
         """Throw away audio buffered while Jarvis was busy (e.g. its own voice)."""
-        with self._lock:
-            try:
-                available = self._stream.get_read_available()
-                if available:
-                    self._stream.read(available, exception_on_overflow=False)
-            except OSError:
-                pass
+        with self._cond:
+            self._queue.clear()
 
     def close(self):
-        try:
-            self._stream.stop_stream()
-            self._stream.close()
-        finally:
-            self._pa.terminate()
+        with self._cond:
+            self._closed = True
+            self._generation += 1
+            self._cond.notify_all()
+        if self._stream is not None:
+            self._close_quietly(self._stream, self._pa)
 
 
 def resample(raw, source_rate, target_rate):
@@ -249,6 +395,7 @@ class WakeWord:
         self.sensitivity = config.WAKE_SENSITIVITY if sensitivity is None else sensitivity
         self.model = self._load()
         self._buffer = []
+        self.last_score = 0.0   # the latest 80 ms chunk's score (near-miss logging, "test wake word")
 
     def _load(self):
         _skip_sklearn_import()
@@ -274,6 +421,7 @@ class WakeWord:
         self._buffer = []
         scores = self.model.predict(chunk)
         score = max(scores.values()) if scores else 0.0
+        self.last_score = float(score)
         if score >= self.sensitivity:
             log.debug("[wake] heard (score %.2f)", score)
             self.reset()

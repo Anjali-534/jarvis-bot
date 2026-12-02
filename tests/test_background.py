@@ -265,11 +265,11 @@ def test_hotkey_wake_skips_wake_word_once(monkeypatch):
     assert assistant.status == "Sleeping"
     assert assistant.step("what is 2 plus 2") is None          # asleep, no wake word: ignored
     assistant.wake()
-    assert assistant.status == "Listening"
+    assert assistant.status == "Listening..."
     assert assistant.step("what is 2 plus 2") == "calculator"  # hotkey: no wake word needed
     time.sleep(0.01)
     assert assistant.step("what is 3 plus 3") is None          # only the next phrase
-    assert statuses == ["Sleeping", "Listening"]
+    assert statuses == ["Sleeping", "Listening..."]
 
 
 def test_mute_status_and_loop_skips_listening(monkeypatch):
@@ -283,7 +283,7 @@ def test_mute_status_and_loop_skips_listening(monkeypatch):
     voice.listen = lambda *a, **k: listened.append(1) or real_listen()
     threading.Timer(0.4, assistant.set_muted, args=(False,)).start()
     assistant.run()
-    assert listened and statuses[0] == "Muted" and "Listening" in statuses
+    assert listened and statuses[0] == "Muted" and "Listening..." in statuses
     assert not assistant.running
 
 
@@ -335,11 +335,11 @@ def test_icon_colours():
     from jarvis import tray
 
     x, y = tray.status_dot_position(64)
-    assert tray.make_icon("Listening").getpixel((x, y)) == tray.STATUS_COLOURS["Listening"]
+    assert tray.make_icon("Listening...").getpixel((x, y)) == tray.STATUS_COLOURS["Listening..."]
     assert tray.make_icon("Sleeping").getpixel((x, y)) == tray.STATUS_COLOURS["Sleeping"]
     assert tray.make_icon("Muted").getpixel((x, y)) == tray.STATUS_COLOURS["Muted"]
-    assert tray.make_icon("Listening").getpixel((10, 32)) == tray.ORANGE   # orange circle body
-    assert tray.make_icon("Listening").getpixel((0, 0))[3] == 0            # transparent corner
+    assert tray.make_icon("Listening...").getpixel((10, 32)) == tray.ORANGE   # orange circle body
+    assert tray.make_icon("Listening...").getpixel((0, 0))[3] == 0            # transparent corner
 
 
 def test_tray_menu_and_status(fake_pystray, monkeypatch):
@@ -360,7 +360,7 @@ def test_tray_menu_and_status(fake_pystray, monkeypatch):
     assert app.icon.title == f"{config.ASSISTANT_NAME}: Muted"
     assert [i.label() for i in app.menu.items if isinstance(i, FakeMenuItem)][2] == "Unmute mic"
     app.on_wake()
-    assert app.icon.title == f"{config.ASSISTANT_NAME}: Listening" and not app.assistant.mic_muted
+    assert app.icon.title == f"{config.ASSISTANT_NAME}: Listening..." and not app.assistant.mic_muted
     app.on_sleep()
     assert app.icon.title == f"{config.ASSISTANT_NAME}: Sleeping"
 
@@ -403,7 +403,7 @@ def test_tray_second_launch_wakes(fake_pystray, monkeypatch):
     app.assistant = Assistant(FakeVoice())
     app.assistant.sleep()
     app.on_second_launch()
-    assert app.assistant.status == "Listening"
+    assert app.assistant.status == "Listening..."
 
 
 def test_restart_releases_lock_before_relaunch(fake_pystray, monkeypatch):

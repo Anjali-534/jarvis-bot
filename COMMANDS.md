@@ -15,7 +15,11 @@
 **Wake word:** say **"Hey Jarvis"**, wait for the **beep**, then say the command. The wake word is detected offline on your laptop. (If the offline detector can't load, it falls back to "Jarvis", "Hey Jarvis" or "OK Jarvis" at the start or end of the sentence.)
 **Interrupt:** press **Ctrl+Alt+J** while Jarvis is talking to stop it and give a new command. During a long action (the app agent, a routine, long typing), **"Hey Jarvis, ruk"** stops it: only the offline wake word listens all the time; the short "ruk" after it is checked with speech recognition (Google, or your offline engine if you chose one).
 **Microphone:** "recalibrate mic" if it struggles to hear you, or keeps hearing noise. "Record samples" saves 5 test phrases for `python -m jarvis.benchmark`.
-After Jarvis replies you have **20 seconds** to carry on without the wake word.
+After Jarvis replies you have **45 seconds** to carry on without the wake word. When that ends, a soft low tone plays: Jarvis is now waiting for "Hey Jarvis" (the tray tooltip says *Waiting for 'Hey Jarvis'*; *Listening...* means just talk; *Mic problem* means the microphone can't be opened, and Jarvis keeps trying).
+
+**Conversation mode:** "conversation mode on" / "baat karte raho": no wake word at all until you say "bas" / "stop listening", or after 2 minutes of quiet. Turn it on for every start in Settings.
+
+**Wake word trouble?** "Test wake word": say "Hey Jarvis" a few times in 10 seconds and Jarvis tells you its score (the log shows it live). A "Hey Jarvis" that comes close but not quite is checked once more from the transcript, so it still works.
 
 **Pause and resume:** "go to sleep" or "stop listening", then just "Jarvis" to wake it up.
 
@@ -79,6 +83,8 @@ Live Indian CPCB AQI for any area or pincode. Jarvis remembers your area for the
 - "Is Chrome open?" / "list open apps" / "what apps are open"
 - "Restart Spotify" / "close all apps" (asks first; terminals are left alone)
 - "Refresh apps" (rebuilds the installed-apps list; it also refreshes itself daily)
+- "Install VLC" / "Spotify install kar": finds it with winget, tells you the exact app, installs on yes (in the background; Jarvis keeps listening and tells you when it's done)
+- "Uninstall Zoom" / "update all my apps" / "saare apps update kar" (each asks first) / "is VLC installed?"
 
 ### Doing things inside an app (the app agent; needs the AI key)
 - "Notepad mein likh 'shopping list'" / "In Notepad, write Hello" (always in a new tab; your open files are never changed)
@@ -125,6 +131,14 @@ Jarvis reads the app's controls through Windows UI Automation and does **one ste
 - "Read my clipboard" (text only, 2 sentences; passwords, OTPs and keys are never read out)
 - "Copy that" (copies Jarvis's last answer)
 
+## Editing
+- "Delete last word" / "delete last 3 words" / "ye word mita do"
+- "Delete this line" / "last line hata do" / "delete everything" / "sab delete kar do" (asks first when it's a lot)
+- "Backspace 5 times" / "new line" / "make this bold" / "italic" / "underline"
+- "Replace hello with hi" / "isme hello ko hi kar de": checks the text afterwards; in Word and similar apps the app agent does it
+- "Save as shopping list" / "shopping list naam se save karo" (asks before replacing a file)
+- "Undo that" undoes any of these.
+
 ## Files
 Jarvis knows the **names** of your files in Desktop, Documents, Downloads, Pictures, Videos, Music, OneDrive and your project folders (never their contents), refreshed every 6 hours.
 - "Open my resume" / "meri resume khol" / "open the bogie pitch deck": when several files match, Jarvis reads out the top 3 and asks which one
@@ -133,7 +147,9 @@ Jarvis knows the **names** of your files in Desktop, Documents, Downloads, Pictu
 - "Show files I downloaded today" / "yesterday" / "this week"
 - "Open my Downloads folder" / "open documents"
 - "Create folder Receipts on desktop" / "rename notes.txt to ideas.txt" / "move resume to Documents" / "zip the jarvis folder" (each asks first)
-- "Delete old notes.txt": Recycle Bin only, asks first, never a permanent delete
+- "Delete old notes.txt" / "delete the file budget": Recycle Bin only, asks first, never a permanent delete
+- "Delete this file" / "ye file delete kar": the file selected in File Explorer
+- "Edit notes.txt and change 5 to 6" / "notes.txt mein 5 ko 6 kar de": text files directly (a backup is kept; "undo that" restores it); Word, Excel and PowerPoint files through the app agent
 - "Undo that": puts it back (moves, renames, deletes, new folders, zips)
 - "Refresh files" (rescans now)
 - Windows, Program Files, ProgramData, AppData and other system folders are never touched.
@@ -143,14 +159,18 @@ Jarvis knows the **names** of your files in Desktop, Documents, Downloads, Pictu
 - "Connect to Home WiFi" (saved networks only)
 - "Turn on Bluetooth" / "Bluetooth off" / "is Bluetooth on?" / "is airplane mode on?"
 - "Dark mode on" / "switch to light mode" / "dark mode laga do"
-- "Night light" (opens its settings; Windows doesn't let apps flip it)
+- "Night light on" / "night light band kar" / "notifications off": switched for you, then checked
+- "Chrome ko default browser bana do" / "make Firefox my default browser": asks, then presses Windows' own "Set default" button for you
+- "Taskbar left mein kar" / "wallpaper badal do sunset" / "screen timeout 10 minute kar" / "startup se Spotify hata do" / "mouse speed badha" ("undo that" puts each back)
+- "Language Hindi add kar" / "Bluetooth device boAt connect kar" / "Windows update check kar" / "storage kitna bacha hai"
+- Anything else in Settings ("settings mein mouse pointer bada kar do"): Jarvis opens the right page and does it. If Windows insists on a click from you, it opens the exact page and tells you which button to press.
 - "Do not disturb on" / "DND off" / "focus mode off"
 - "Battery saver on" / "battery saver off" / "best performance mode" / "balanced power mode"
 - "Volume 30" / "Spotify volume 30" / "Chrome volume 50" / "mute Chrome" / "unmute Chrome"
 - "Mute my mic" / "unmute mic" (asks first: Jarvis can't hear you while it's muted)
 - "Switch to headphones" / "switch to speakers" / "switch audio to AirPods"
 - "Empty the recycle bin" / "clear temp files" (both ask first; temp is your own temp folder only)
-- "Open display settings" / "sound" / "wifi" / "bluetooth" / "battery" / "apps" / "updates" / "privacy" / "storage" / "notifications" / "taskbar"... settings
+- "Open display settings" / "VPN settings kholo" / "startup apps settings khol"... any of about 150 Settings pages
 
 ## Routines
 One phrase runs several commands. Say **"Hey Jarvis, ruk"** (or press Ctrl+Alt+J) to stop one halfway, even during a wait step. They're in `data/routines.json` (copied from `routines.example.json` the first time), so you can edit them by hand too.

@@ -8,6 +8,7 @@ Listening uses one microphone stream kept open for the whole session (jarvis.aud
 If openWakeWord can't load, Jarvis falls back to the old text wake word ("jarvis ..." in the transcript).
 If the 16 kHz stream can't be opened at all, it falls back to SpeechRecognition's microphone, opened once.
 """
+import collections
 import logging
 import queue
 import re
@@ -22,6 +23,10 @@ log = logging.getLogger(__name__)
 
 CALIBRATE_SECONDS = 0.5
 WAKE_POLL_SECONDS = 1.0  # listen(wake=True) returns "" this often so the main loop can check its flags
+NEAR_MISS_PREROLL_FRAMES = 75   # 1.5 s of 20 ms frames: "hey jarvis" itself, for the second chance
+NEAR_MISS_SETTLE = 0.3          # a near-miss is over once the score has stayed low this long
+WAKE_START = re.compile(r"^\W*(?:(?:hey|hi|hay|he|ok|okay|a|ae|ai|oye)\s+)?(?:jarvis|jarvi|jarwis|जार्विस)\b",
+                        re.IGNORECASE)
 
 
 def speakable(text, hindi_voice=False):
@@ -70,6 +75,11 @@ class Voice:
         self.stt = None
         self.recognizer = None        # legacy SpeechRecognition fallback
         self._legacy_source = None
+        self.mic_state = "ok"         # "problem" while the microphone can't be opened (tray: "Mic problem")
+        self._recent = collections.deque(maxlen=NEAR_MISS_PREROLL_FRAMES)  # the last 1.5 s, for a near-miss
+        self._near = {"peak": 0.0, "at": 0.0}
+        self._second_chance_text = None
+        self._spoke = True            # Jarvis said something since the last listen: drop that audio first
 
         tts_ready = threading.Event()
         if not mute:
@@ -224,6 +234,7 @@ class Voice:
 
     def speak(self, text, wait=True):
         log.info(f"{config.ASSISTANT_NAME}: {text}")
+        self._spoke = True
         if not self._tts_ok or self._hushed:
             return
         self._stop_speech.clear()
@@ -269,7 +280,7 @@ class Voice:
         from jarvis import audio, stt
 
         try:
-            self.mic = audio.MicStream()
+            self.mic = audio.MicStream(on_state=self._on_mic_state)
         except Exception as exc:
             log.warning(f"[voice] Couldn't open the 16 kHz microphone stream ({exc}); trying the basic one.")
             self._init_legacy_microphone()
@@ -284,6 +295,9 @@ class Voice:
             self.detector = audio.SpeechDetector()
             self.calibrate()
         self.stt = stt.make(language=self._language)
+
+    def _on_mic_state(self, state):
+        self.mic_state = state
 
     def _load_wake(self):
         from jarvis import audio
@@ -355,9 +369,16 @@ class Voice:
 
         from jarvis import audio
 
-        self.mic.flush()  # don't transcribe our own reply
+        if not wake or self._spoke:
+            # don't transcribe our own reply. Between wake polls nothing was said, so nothing is thrown away: live, a
+            # flush every second dropped whatever audio was waiting (49 -> 38 frames/s), "Hey Jarvis" included
+            self.mic.flush()
+        self._spoke = False
         if wake and self._wait_for_wake():
             self.last_wake = True
+            if self._second_chance_text:  # a near-miss that turned out to be "Hey Jarvis ...": already transcribed
+                text, self._second_chance_text = self._second_chance_text, None
+                return text
         elif wake and not self._cancel_wait.is_set() and not self._wake_failed:
             return ""  # no wake word yet: let the main loop check its flags
         self._cancel_wait.clear()
@@ -383,15 +404,79 @@ class Voice:
             if self._cancel_wait.is_set():
                 return False
             frame = self.mic.read()
+            self._recent.append(frame)
             self.detector.is_speech(frame)  # tracks quiet levels for idle recalibration
             if self.wake.feed(frame):
+                self._near["peak"] = 0.0
                 timing.begin()
                 timing.mark("wake")
                 beep()
                 self.mic.flush()  # drop the beep itself
                 return True
+            if self._near_miss_over():
+                text = self._second_chance()
+                if text:
+                    self._second_chance_text = text
+                    timing.begin()
+                    timing.mark("wake")
+                    beep()
+                    return True
         self.detector.maybe_recalibrate()
         return False
+
+    def _near_miss_over(self):
+        """True once a score close to the threshold (WAKE_NEAR_MISS) has come and gone; it's logged."""
+        score = getattr(self.wake, "last_score", 0.0)
+        if config.WAKE_NEAR_MISS <= 0:
+            return False  # second chances switched off (WAKE_NEAR_MISS=0): nothing is ever transcribed
+        if score >= config.WAKE_NEAR_MISS:
+            self._near["peak"] = max(self._near["peak"], score)
+            self._near["at"] = time.monotonic()
+            return False
+        if self._near["peak"] and time.monotonic() - self._near["at"] > NEAR_MISS_SETTLE:
+            log.info("[wake] near miss: score %.2f (needs %.2f)", self._near["peak"], self.wake.sensitivity)
+            self._near["peak"] = 0.0
+            return True
+        return False
+
+    def _second_chance(self):
+        """A near-miss might still have been "Hey Jarvis": transcribe the last 1.5 s plus what follows, and accept it
+        only if it starts with the wake word. Returns the transcript, or None. Only near-misses are transcribed."""
+        if self.stt is None:
+            return None
+        from jarvis import audio
+
+        preroll = b"".join(self._recent)
+        rest = audio.record_phrase(self.mic.read, self.detector, timeout=1.0, phrase_limit=6)
+        try:
+            text = (self.stt.transcribe(preroll + rest, self.language) or "").strip()
+        except Exception as exc:
+            log.info("[wake] couldn't check the near miss: %s", exc)
+            return None
+        if WAKE_START.match(text):
+            log.info("[wake] the near miss was the wake word: %r", text)
+            return text.lower()
+        log.info("[wake] the near miss wasn't the wake word")
+        return None
+
+    def wake_scores(self, seconds=10.0, on_score=None):
+        """"Test wake word": feed the mic to the model for `seconds`, calling on_score(second, peak) every half
+        second. Returns the highest score seen (None if the offline wake word isn't available)."""
+        if not self._wake_ready.wait(timeout=10) or self.wake is None or self.mic is None:
+            return None
+        self.mic.flush()
+        best, window_peak, started = 0.0, 0.0, time.monotonic()
+        next_report = started + 0.5
+        while time.monotonic() - started < seconds:
+            self.wake.feed(self.mic.read())
+            score = getattr(self.wake, "last_score", 0.0)
+            window_peak, best = max(window_peak, score), max(best, score)
+            if time.monotonic() >= next_report:
+                if on_score:
+                    on_score(time.monotonic() - started, window_peak)
+                window_peak, next_report = 0.0, next_report + 0.5
+        self.wake.reset()
+        return best
 
     def _listen_legacy(self, timeout, phrase_time_limit):
         if self._legacy_source is None:

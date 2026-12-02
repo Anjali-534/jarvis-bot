@@ -138,7 +138,12 @@ LANGUAGE = _str("LANGUAGE", "english").lower()  # english, or hinglish (casual H
 
 WAKE_WORD_ENABLED = _bool("WAKE_WORD_ENABLED", True)
 WAKE_WORDS = [w.strip().lower() for w in _str("WAKE_WORDS", "jarvis,hey jarvis,ok jarvis").split(",") if w.strip()]
-FOLLOW_UP_SECONDS = _int("FOLLOW_UP_SECONDS", 20)
+FOLLOW_UP_SECONDS = _int("FOLLOW_UP_SECONDS", 45)  # after a reply, talk again without "Hey Jarvis" for this long
+# Conversation mode ("baat karte raho"): keep listening without the wake word until "bas" / "stop listening" or
+# this many seconds of silence. CONVERSATION_MODE: start every session in it.
+CONVERSATION_MODE = _bool("CONVERSATION_MODE", False)
+CONVERSATION_SILENCE_SECONDS = _int("CONVERSATION_SILENCE_SECONDS", 120)
+STUCK_SECONDS = _int("STUCK_SECONDS", 300)  # a command still running after this long: start a fresh listening loop
 
 SPEECH_LANGUAGE = _str("SPEECH_LANGUAGE", "en-IN")
 MIC_DEVICE = _str("MIC_DEVICE")  # part of the microphone's name (the setup wizard picks it); empty = Windows default
@@ -251,6 +256,9 @@ SPOTIFY_TOKEN_FILE = _path("SPOTIFY_TOKEN_FILE", "data/spotify_token.json")
 
 # Speed: offline wake word, voice activity detection, speech-to-text engine, caching
 WAKE_SENSITIVITY = _float("WAKE_SENSITIVITY", 0.5)      # openWakeWord "hey jarvis" score needed (0-1)
+# A "hey jarvis" that scores at least this (but under WAKE_SENSITIVITY) gets a second chance: the phrase is
+# transcribed, and accepted if it starts with the wake word. Only near-misses are ever transcribed; 0 turns this off.
+WAKE_NEAR_MISS = _float("WAKE_NEAR_MISS", 0.2)
 STT_ENGINE = _str("STT_ENGINE", "google").lower()        # google | whisper (faster-whisper, local)
 LISTEN_TIMEOUT = _float("LISTEN_TIMEOUT", 5.0)           # seconds to wait for you to start talking
 PHRASE_LIMIT = _float("PHRASE_LIMIT", 7.0)               # longest single command, seconds

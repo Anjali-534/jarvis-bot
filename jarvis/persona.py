@@ -70,6 +70,14 @@ PHRASES = {
         PROFESSIONAL: ["I'm back. Yes?", "I'm awake. How can I help?", "Back again. What do you need?"],
         FRIEND: ["Aa gay{a} wapas! Bolo?", "Haan, jaag gay{a}. Bata", "Main hazir hoon! Kya karna hai?"],
     },
+    "conversation_on": {
+        PROFESSIONAL: ["Conversation mode is on. Just talk; say 'stop listening' when you're done."],
+        FRIEND: ["Chal, baat karte hain! 'Hey Jarvis' ki zaroorat nahi. Bas bolna jab ho jaye."],
+    },
+    "conversation_off": {
+        PROFESSIONAL: ["Okay. Say 'Hey Jarvis' when you need me."],
+        FRIEND: ["Theek hai. Jab chahiye, 'Hey Jarvis' bol dena."],
+    },
     "didnt_catch": {
         PROFESSIONAL: ["Sorry, I didn't catch that.", "Sorry, could you say that again?", "I didn't quite hear that."],
         FRIEND: ["Kya bola? Phir se bol na", "Sorry yaar, sunai nahi diya", "Ek baar aur bolna?",

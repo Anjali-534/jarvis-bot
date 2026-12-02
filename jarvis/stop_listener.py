@@ -120,6 +120,7 @@ class StopListener(threading.Thread):
             voice.mic.flush()
         except Exception:
             pass
+        errors = 0
         while not self._quit.is_set():
             if self._pause.is_set():
                 self._idle.set()
@@ -128,14 +129,17 @@ class StopListener(threading.Thread):
             self._idle.clear()
             try:
                 frame = voice.mic.read()
+                errors = 0
                 if not voice.wake.feed(frame):
                     continue
                 pcm = audio.record_phrase(voice.mic.read, voice.detector, timeout=WAIT_SECONDS,
                                           phrase_limit=PHRASE_SECONDS, should_stop=self._busy)
                 text = self.transcribe(pcm) if pcm else ""
-            except Exception as exc:  # the mic went away: stop listening, never break the action
-                log.warning("[stop] listener stopped: %s", exc)
-                break
+            except Exception as exc:  # a glitch (the mic stream reopens itself): log it and keep listening
+                errors += 1
+                log.warning("[stop] listener error (%d in a row): %s", errors, exc)
+                time.sleep(min(1.0, 0.05 * errors))
+                continue
             self.heard.append(text)
             log.info("[stop] heard after the wake word: %r", text)
             if is_stop(text):

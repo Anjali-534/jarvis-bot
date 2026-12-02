@@ -30,10 +30,14 @@ def run(text_mode=False, wake_enabled=True, mute=False, voice=None, use_hotkey=F
         from jarvis.voice import Voice
 
         voice = Voice(text_mode=text_mode, mute=mute)
-    assistant = Assistant(voice, wake_enabled=wake_enabled)
-    listener = hotkey.start(assistant.wake) if use_hotkey and not getattr(voice, "text_mode", False) else None
+    from jarvis.assistant import Supervisor
+
+    # the loop runs under a supervisor: restarted if it ever dies or gets stuck in one command
+    supervisor = Supervisor(lambda: Assistant(voice, wake_enabled=wake_enabled))
+    listener = (hotkey.start(lambda: supervisor.assistant.wake() if supervisor.assistant else None)
+                if use_hotkey and not getattr(voice, "text_mode", False) else None)
     try:
-        return assistant.run()
+        return supervisor.run_forever()
     finally:
         if listener:
             listener.stop()
@@ -53,6 +57,9 @@ def main(argv=None):
     parser.add_argument("--dev", action="store_true", help="developer mode: data in the repo's data/ folder")
     args = parser.parse_args(argv)
     setup_logging(console=True)
+    from jarvis import crash
+
+    crash.install()  # errors anywhere are written to a crash log, background threads included
     if args.setup or args.settings:
         from jarvis.gui.setup_window import run_settings, run_wizard
 

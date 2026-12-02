@@ -137,6 +137,7 @@ def validate_assistant(values):
     else:
         errors["TTS_VOICE"] = "Pick a voice."
     clean["WAKE_WORD_ENABLED"] = bool(values.get("WAKE_WORD_ENABLED", True))
+    clean["CONVERSATION_MODE"] = bool(values.get("CONVERSATION_MODE", False))
     if not clean["WAKE_WORD_ENABLED"] and name.lower() != "jarvis":
         pass  # no wake word: the hotkey still works
     if name.lower() != "jarvis" and clean.get("WAKE_WORD_ENABLED"):

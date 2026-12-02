@@ -73,6 +73,45 @@ def beep():
             pass
 
 
+_TONES = []  # PlaySound(SND_MEMORY | SND_ASYNC) needs the sound to stay alive while it plays
+
+
+def tone_wav(notes, volume=0.18, rate=22050):
+    """A WAV (bytes) of sine notes [(hz, ms)], softly faded in and out."""
+    import io
+    import math
+    import struct
+    import wave
+
+    samples = []
+    for hz, ms in notes:
+        count = int(rate * ms / 1000)
+        for i in range(count):
+            fade = min(1.0, i / (rate * 0.012), (count - i) / (rate * 0.03))
+            samples.append(int(32767 * volume * fade * math.sin(2 * math.pi * hz * i / rate)))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return out.getvalue()
+
+
+def standby_tone():
+    """Back to waiting for "Hey Jarvis": a soft, low two-note chime (falling), quieter than the wake beep."""
+    if sys.platform != "win32":
+        return
+    try:
+        import winsound
+
+        sound = tone_wav([(392, 110), (294, 170)])
+        _TONES[:] = [sound]
+        winsound.PlaySound(sound, winsound.SND_MEMORY | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+    except Exception:
+        log.debug("couldn't play the standby tone", exc_info=True)
+
+
 def _warm_up():
     """Import the network stack in the background so the first online command isn't slower."""
     try:
@@ -83,9 +122,16 @@ def _warm_up():
         pass
 
 
+# "bas" / "stop listening" end conversation mode (said while it's on)
+END_CONVERSATION = re.compile(r"^(?:bas|bas karo|bas kar|bas ho gaya|stop listening|stop|chup|chup ho ja|chup raho|"
+                              r"conversation mode (?:off|band\w*)|baat band\w*|that'?s all|that is all)[.!]?$")
+HEARTBEAT_SECONDS = 60
+
+
 # ---------------------------------------------------------------- the loop
 class Assistant:
-    LISTENING, SLEEPING, MUTED = "Listening", "Sleeping", "Muted"
+    LISTENING, WAITING, SLEEPING, MUTED, MIC_PROBLEM = (
+        "Listening...", "Waiting for 'Hey Jarvis'", "Sleeping", "Muted", "Mic problem")
 
     def __init__(self, voice, wake_enabled=True, on_status=None, on_exit=None):
         self.voice = voice
@@ -97,21 +143,34 @@ class Assistant:
         self.on_exit = on_exit
         self._forced = threading.Event()   # hotkey/tray "wake up": accept the next phrase without the wake word
         self._last_reply = time.monotonic()
+        self._last_heard = time.monotonic()
         self._misses = 0
         self._last_status = None
+        self.conversation = bool(config.CONVERSATION_MODE) and self.wake_enabled
+        self.tick = time.monotonic()       # the loop's own heartbeat: the supervisor restarts a loop that stops
+        self.crashed = False
+        self._errors = 0
+        self._beat = {"at": time.monotonic(), "frames": self._frames()}
 
     # ------------------------------------------------------------ status and controls (thread-safe flags)
     @property
     def status(self):
         if self.mic_muted:
             return self.MUTED
-        return self.SLEEPING if self.ctx.sleeping else self.LISTENING
+        if getattr(self.voice, "mic_state", "ok") == "problem":
+            return self.MIC_PROBLEM
+        if self.ctx.sleeping:
+            return self.SLEEPING
+        return self.WAITING if self.needs_wake_word() else self.LISTENING
 
     def _notify_status(self):
+        self._expire_conversation()
         status = self.status
         if status != self._last_status:
-            self._last_status = status
-            log.info("[status] %s", status)
+            before, self._last_status = self._last_status, status
+            log.info("[status] ---- %s ----", status)
+            if status == self.WAITING and before == self.LISTENING:
+                standby_tone()
             try:
                 self.on_status(status)
             except Exception:
@@ -139,6 +198,7 @@ class Assistant:
     def sleep(self):
         self.ctx.sleeping = True
         self._forced.clear()
+        self.conversation = False
         self._notify_status()
 
     def set_muted(self, muted):
@@ -155,15 +215,44 @@ class Assistant:
     def running(self):
         return self.ctx.running
 
+    # ------------------------------------------------------------ conversation mode
+    def start_conversation(self):
+        """Keep listening without the wake word until "bas" or CONVERSATION_SILENCE_SECONDS of quiet."""
+        self.conversation = True
+        self.ctx.sleeping = False
+        self._last_heard = self._last_reply = time.monotonic()
+        log.info("[conversation] on: no wake word needed until 'bas' or %d s of quiet",
+                 config.CONVERSATION_SILENCE_SECONDS)
+        self._notify_status()
+
+    def end_conversation(self, why="you said bas"):
+        if self.conversation:
+            log.info("[conversation] off (%s)", why)
+        self.conversation = False
+        self._last_reply = time.monotonic() - config.FOLLOW_UP_SECONDS - 1  # straight back to the wake word
+        self._notify_status()
+
+    def _expire_conversation(self):
+        if self.conversation and time.monotonic() - self._last_heard > config.CONVERSATION_SILENCE_SECONDS:
+            self.conversation = False
+            self._last_reply = time.monotonic() - config.FOLLOW_UP_SECONDS - 1
+            log.info("[conversation] off (%d s of quiet)", config.CONVERSATION_SILENCE_SECONDS)
+
     # ------------------------------------------------------------ one utterance
     def needs_wake_word(self):
-        """Should the next listen wait for the offline wake word? (False in the follow-up window.)"""
+        """Should the next listen wait for the offline wake word? (False in the follow-up window and in
+        conversation mode.)"""
         if not self.wake_enabled or not getattr(self.voice, "offline_wake", False) or self._forced.is_set():
             return False
-        return self.ctx.sleeping or time.monotonic() - self._last_reply > config.FOLLOW_UP_SECONDS
+        if self.ctx.sleeping:
+            return True
+        if self.conversation and time.monotonic() - self._last_heard <= config.CONVERSATION_SILENCE_SECONDS:
+            return False
+        return time.monotonic() - self._last_reply > config.FOLLOW_UP_SECONDS
 
     def listen_once(self):
         """Listen (waiting for the offline wake word if needed) and handle what was heard."""
+        self._notify_status()
         if self.needs_wake_word():
             heard = self.voice.listen(wake=True)
             return self.step(heard, detected=bool(getattr(self.voice, "last_wake", False)))
@@ -182,11 +271,16 @@ class Assistant:
                     self._misses = 0
             return None
         self._misses = 0
+        self._last_heard = time.monotonic()
         woke, command = strip_wake_word(heard)
         forced = self._forced.is_set() or detected
         if forced:
             self._forced.clear()
             woke = True
+        if self.conversation and END_CONVERSATION.match(command or ""):
+            self.end_conversation()
+            self.ctx.say(persona.line("conversation_off"))
+            return "conversation"
         if self.ctx.sleeping:
             if not woke:
                 return None
@@ -196,7 +290,8 @@ class Assistant:
                 self.ctx.say(persona.line("back"))
                 self._last_reply = time.monotonic()
                 return None
-        elif self.wake_enabled and not woke and time.monotonic() - self._last_reply > config.FOLLOW_UP_SECONDS:
+        elif (self.wake_enabled and not woke and not self.conversation
+              and time.monotonic() - self._last_reply > config.FOLLOW_UP_SECONDS):
             return None
         handled = None
         if not command:
@@ -227,24 +322,168 @@ class Assistant:
         self._last_reply = time.monotonic()
         self._notify_status()
 
+    # ------------------------------------------------------------ health
+    def _frames(self):
+        mic = getattr(self.voice, "mic", None)
+        return getattr(mic, "frames", 0) if mic is not None else 0
+
+    def heartbeat(self, force=False):
+        """Every HEARTBEAT_SECONDS while idle: what it's waiting for, how much audio is arriving, mic restarts."""
+        now = time.monotonic()
+        elapsed = now - self._beat["at"]
+        if not force and elapsed < HEARTBEAT_SECONDS:
+            return None
+        frames = self._frames()
+        rate = (frames - self._beat["frames"]) / elapsed if elapsed > 0 else 0.0
+        self._beat = {"at": now, "frames": frames}
+        mic = getattr(self.voice, "mic", None)
+        restarts = getattr(mic, "restarts", 0) if mic is not None else 0
+        last = getattr(mic, "last_restart", None) if mic is not None else None
+        line = (f"[heartbeat] {self.status} | mic {rate:.0f} frames/s | mic restarts {restarts}"
+                + (f" (last {last[0]:%H:%M:%S}: {last[1]})" if last else "")
+                + (" | conversation mode" if self.conversation else ""))
+        log.info(line)
+        return line
+
     def run(self):
-        """The loop. Returns when someone says goodbye, stop() is called, or Ctrl+C."""
+        """The loop. Returns when someone says goodbye, stop() is called, or Ctrl+C. An error while listening or in
+        a command is logged and the loop carries on: it never stops by itself."""
         self.greet()
-        run_startup(self.ctx)  # e.g. calendar reminders, if Google is connected
+        try:
+            run_startup(self.ctx)  # e.g. calendar reminders, if Google is connected
+        except Exception:
+            log.exception("[loop] a startup task failed; carrying on")
         threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
         try:
             while self.ctx.running:
+                self.tick = time.monotonic()
+                self.heartbeat()
                 if self.mic_muted:
                     time.sleep(0.25)
                     continue
-                self.listen_once()
+                try:
+                    self.listen_once()
+                    self._errors = 0
+                except Exception:
+                    self._errors += 1
+                    log.exception("[loop] error while listening (%d in a row); carrying on", self._errors)
+                    time.sleep(min(5.0, 0.5 * self._errors))
         except KeyboardInterrupt:
             self.ctx.say(persona.line("goodbye_short"))
+        except BaseException:
+            self.crashed = True
+            log.exception("[loop] the listening loop died")
+            raise
         finally:
             self.ctx.running = False
-            if self.on_exit:
+            if self.on_exit and not self.crashed:
                 try:
                     self.on_exit()
                 except Exception:
                     log.exception("exit callback failed")
         return self.ctx
+
+
+# ---------------------------------------------------------------- keeping the loop alive
+class Supervisor:
+    """Runs the listening loop on its own thread and keeps it alive.
+
+    If the loop dies, or a command keeps it busy for more than STUCK_SECONDS (it logs where it's stuck), a fresh
+    loop is started on the same microphone: at most MAX_RESTARTS times in WINDOW_SECONDS, then a notification. A
+    normal end (goodbye, Quit) is not restarted; on_exit runs then."""
+
+    MAX_RESTARTS, WINDOW_SECONDS, CHECK_SECONDS = 5, 600, 2.0
+
+    def __init__(self, make_assistant, on_exit=None, on_give_up=None, on_new=None, stuck_seconds=None,
+                 clock=time.monotonic):
+        self.make_assistant = make_assistant
+        self.on_exit, self.on_give_up, self.on_new = on_exit, on_give_up, on_new
+        self.stuck_seconds = config.STUCK_SECONDS if stuck_seconds is None else stuck_seconds
+        self.clock = clock
+        self.assistant = None
+        self.thread = None
+        self.restarts = []
+        self.gave_up = False
+        self.stopping = False
+
+    def _start(self):
+        assistant = self.make_assistant()
+        assistant.on_exit = None  # the supervisor decides when Jarvis really ends
+        self.assistant = assistant
+        if self.on_new:
+            self.on_new(assistant)
+
+        def run():
+            try:
+                assistant.run()
+            except BaseException:
+                assistant.crashed = True
+
+        self.thread = threading.Thread(target=run, name="voice-loop", daemon=True)
+        self.thread.start()
+
+    def restart(self, reason):
+        now = self.clock()
+        self.restarts = [t for t in self.restarts if now - t < self.WINDOW_SECONDS]
+        if len(self.restarts) >= self.MAX_RESTARTS:
+            if not self.gave_up:
+                self.gave_up = True
+                log.error("[supervisor] %s; already restarted %d times in %d minutes, giving up", reason,
+                          len(self.restarts), self.WINDOW_SECONDS // 60)
+                if self.on_give_up:
+                    try:
+                        self.on_give_up(reason)
+                    except Exception:
+                        log.exception("give-up callback failed")
+            return False
+        self.restarts.append(now)
+        log.warning("[supervisor] %s; starting a fresh listening loop (%d/%d in %d min)", reason, len(self.restarts),
+                    self.MAX_RESTARTS, self.WINDOW_SECONDS // 60)
+        old = self.assistant
+        if old is not None:
+            old.ctx.running = False  # if a stuck command ever returns, that loop ends quietly
+        self._start()
+        return True
+
+    def check(self):
+        """One look at the loop. Returns "ok", "ended" (a normal end), "restarted" or "gave up"."""
+        assistant, thread = self.assistant, self.thread
+        if thread is not None and not thread.is_alive():
+            if self.stopping or (not assistant.crashed and not assistant.running):
+                return "ended"
+            return "restarted" if self.restart("the listening loop died") else "gave up"
+        if self.stuck_seconds and self.clock() - assistant.tick > self.stuck_seconds:
+            frame = sys._current_frames().get(thread.ident) if thread is not None else None
+            if frame is not None:
+                import traceback
+
+                log.warning("[supervisor] a command has been running for %.0f s; it's at:\n%s",
+                            self.clock() - assistant.tick, "".join(traceback.format_stack(frame)[-8:]))
+            return "restarted" if self.restart(f"busy in one command for over {self.stuck_seconds} s") else "gave up"
+        return "ok"
+
+    def run_forever(self):
+        """Start the loop and watch it until Jarvis really ends. Returns the last loop's Context."""
+        self._start()
+        try:
+            while True:
+                if self.thread is not None:
+                    self.thread.join(timeout=self.CHECK_SECONDS)
+                if self.check() in ("ended", "gave up"):
+                    break
+        except KeyboardInterrupt:
+            self.stop()
+            if self.thread is not None:
+                self.thread.join(timeout=3)
+        finally:
+            if self.on_exit and not self.gave_up:
+                try:
+                    self.on_exit()
+                except Exception:
+                    log.exception("exit callback failed")
+        return self.assistant.ctx if self.assistant else None
+
+    def stop(self):
+        self.stopping = True
+        if self.assistant is not None:
+            self.assistant.stop()

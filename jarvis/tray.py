@@ -2,7 +2,8 @@
 
     pythonw run_jarvis.pyw      (no console; this is what the startup shortcut runs)
 
-Icon: an orange circle with "J" and a status dot: green = listening, grey = sleeping, red = mic muted.
+Icon: an orange circle with "J" and a status dot: green = listening, blue = waiting for "Hey Jarvis",
+grey = sleeping, red = mic muted, orange = mic problem. The tooltip says the same in words.
 """
 import logging
 import os
@@ -17,14 +18,16 @@ log = logging.getLogger(__name__)
 
 ORANGE = (243, 146, 24, 255)
 STATUS_COLOURS = {
-    "Listening": (46, 204, 113, 255),   # green
-    "Sleeping": (149, 165, 166, 255),   # grey
-    "Muted": (231, 76, 60, 255),        # red
-    "Starting": (241, 196, 15, 255),    # yellow
+    "Listening...": (46, 204, 113, 255),               # green
+    "Waiting for 'Hey Jarvis'": (52, 152, 219, 255),   # blue
+    "Sleeping": (149, 165, 166, 255),                  # grey
+    "Muted": (231, 76, 60, 255),                       # red
+    "Mic problem": (230, 126, 34, 255),                # orange
+    "Starting": (241, 196, 15, 255),                   # yellow
 }
 
 
-def make_icon(status="Listening", size=64):
+def make_icon(status="Listening...", size=64):
     """Orange circle with a white "J" and a coloured status dot in the corner."""
     from PIL import Image, ImageDraw, ImageFont
 
@@ -62,6 +65,7 @@ class TrayApp:
         self.instance = instance
         self.voice_factory = voice_factory or self._default_voice
         self.assistant = None
+        self.supervisor = None
         self.voice = None
         self._hotkey = None
         self._restart = False
@@ -117,14 +121,27 @@ class TrayApp:
                 self.set_status("Muted")
                 notify.toast(config.ASSISTANT_NAME, "No microphone found. Connect one and choose Restart.")
                 return
-            self.assistant = Assistant(self.voice, wake_enabled=config.WAKE_WORD_ENABLED,
-                                       on_status=self.set_status, on_exit=self.icon.stop)
-            self._hotkey = hotkey.start(self.assistant.wake)
-            self.assistant.run()
+            from jarvis.assistant import Supervisor
+
+            def make():
+                return Assistant(self.voice, wake_enabled=config.WAKE_WORD_ENABLED, on_status=self.set_status)
+
+            def new(assistant):
+                self.assistant = assistant
+
+            self.supervisor = Supervisor(make, on_exit=self.icon.stop, on_give_up=self.on_gave_up, on_new=new)
+            self._hotkey = hotkey.start(lambda: self.assistant.wake() if self.assistant else None)
+            self.supervisor.run_forever()
         except Exception:
             log.exception("[tray] voice loop crashed")
             notify.toast(config.ASSISTANT_NAME, "Something went wrong. See Open logs in the tray menu.")
             self.set_status("Muted")
+
+    def on_gave_up(self, reason):
+        """The listening loop kept failing (5 restarts in 10 minutes): say so, don't pretend to listen."""
+        self.set_status("Mic problem")
+        notify.toast(config.ASSISTANT_NAME, f"I stopped listening ({reason}) and couldn't recover. "
+                                            "Choose Restart in the tray menu.")
 
     def on_second_launch(self):
         """Someone started Jarvis again: wake the running one instead."""
@@ -206,7 +223,9 @@ class TrayApp:
         self.on_quit()
 
     def on_quit(self, *_):
-        if self.assistant:
+        if self.supervisor:
+            self.supervisor.stop()
+        elif self.assistant:
             self.assistant.stop()
         self.icon.stop()
 

@@ -182,6 +182,11 @@ class AssistantSection(Section):
             self.wake.select()
         self.wake.pack(anchor="w", padx=16, pady=8)
         self.label("Without the wake word, press Ctrl+Alt+J to talk.")
+        self.conversation = self.ctk.CTkSwitch(
+            self.frame, text="Conversation mode: keep listening without 'Hey Jarvis' (until 'bas' or 2 minutes of quiet)")
+        if str(v.get("CONVERSATION_MODE", False)).lower() in ("true", "1", "yes"):
+            self.conversation.select()
+        self.conversation.pack(anchor="w", padx=16, pady=8)
 
     def play(self):
         self.played.configure(text="Playing...")
@@ -194,7 +199,8 @@ class AssistantSection(Section):
     def collect(self):
         clean, errors = logic.validate_assistant({"ASSISTANT_NAME": self.name.get(), "TTS_VOICE": self.voice(),
                                                   "PERSONALITY": self.personality(),
-                                                  "WAKE_WORD_ENABLED": bool(self.wake.get())})
+                                                  "WAKE_WORD_ENABLED": bool(self.wake.get()),
+                                                  "CONVERSATION_MODE": bool(self.conversation.get())})
         self.show_errors(errors)
         return clean, errors
 
