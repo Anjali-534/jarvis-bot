@@ -253,6 +253,11 @@ class Assistant:
     def listen_once(self):
         """Listen (waiting for the offline wake word if needed) and handle what was heard."""
         self._notify_status()
+        from jarvis import wake_training
+
+        if wake_training.paused():  # "Hey Jarvis" clips are being recorded in Settings: don't wake on them
+            time.sleep(0.5)
+            return None
         if self.needs_wake_word():
             heard = self.voice.listen(wake=True)
             return self.step(heard, detected=bool(getattr(self.voice, "last_wake", False)))
@@ -341,7 +346,9 @@ class Assistant:
         last = getattr(mic, "last_restart", None) if mic is not None else None
         line = (f"[heartbeat] {self.status} | mic {rate:.0f} frames/s | mic restarts {restarts}"
                 + (f" (last {last[0]:%H:%M:%S}: {last[1]})" if last else "")
-                + (" | conversation mode" if self.conversation else ""))
+                + (" | conversation mode" if self.conversation else "")
+                + (f" | wake checks sent today {checks['count']}" if (checks := getattr(self.voice, "clip_checks", None))
+                   and checks.get("count") else ""))
         log.info(line)
         return line
 

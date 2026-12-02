@@ -266,6 +266,7 @@ def make_voice(frames=(), wake=None, wake_failed=False, stt_engine=None):
     v.stt = stt_engine or FakeSTT()
     v.recognizer = v._legacy_source = None
     v.mic_state, v._second_chance_text, v._spoke = "ok", None, True
+    v.clip_checks = {"day": "", "count": 0}
     v._recent, v._near = collections.deque(maxlen=voice.NEAR_MISS_PREROLL_FRAMES), {"peak": 0.0, "at": 0.0}
     return v
 

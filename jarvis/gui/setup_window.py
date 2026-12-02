@@ -309,6 +309,98 @@ class MicSection(Section):
         return {"MIC_DEVICE": self.chosen(), "STT_ENGINE": engine}, {}
 
 
+# ---------------------------------------------------------------- 3b. Hey Jarvis (personal wake word)
+WAKE_LEVELS = {"low": "Low: fewer accidental wake-ups", "medium": "Medium",
+               "high": "High: hears you more easily (more accidental wake-ups)"}
+
+
+class WakeSection(Section):
+    title = "Hey Jarvis"
+    hint = ("Teach Jarvis your voice so it hears 'Hey Jarvis' (and plain 'Jarvis') reliably. Optional, about 4 "
+            "minutes: you say it 24 times, then talk normally for a minute. The recordings stay on this PC.")
+
+    def build(self):
+        self.level = self.choice("Sensitivity", WAKE_LEVELS, self.app.values.get("WAKE_LEVEL", "medium"))
+        self.state = self.status()
+        self.prompt = self.ctk.CTkLabel(self.frame, text="", font=self.ctk.CTkFont(size=18, weight="bold"),
+                                        wraplength=560, justify="left")
+        self.prompt.pack(anchor="w", padx=16, pady=(8, 2))
+        self.progress = self.ctk.CTkProgressBar(self.frame, width=420)
+        self.progress.set(0)
+        self.progress.pack(anchor="w", padx=16, pady=6)
+        self.stop_flag = threading.Event()
+        self.running = False
+        self.train_button = self.buttons(("Train my voice", self.train), ("Stop", self.stop_flag.set))
+        self.show_state()
+
+    def show_state(self):
+        from jarvis import wake_training
+
+        loaded = _safe(wake_training.load, None)
+        if loaded is None:
+            self.state.configure(text="Not trained yet: Jarvis uses the standard 'Hey Jarvis' model.")
+            return
+        info = loaded[1]
+        report = info.get("report") or {}
+        text = f"Trained for your voice on {str(info.get('trained', ''))[:10]}."
+        if report:
+            text += " " + wake_training.describe(report, hinglish=False)
+        self.state.configure(text=text + " Press Train my voice again to retrain.")
+
+    def train(self):
+        if self.running:
+            return
+        self.running = True
+        self.stop_flag.clear()
+        self.progress.set(0)
+        say = lambda text: self.app.later(lambda: self.prompt.configure(text=text))  # noqa: E731
+
+        def job():
+            from jarvis import audio, wake_training
+
+            say("Getting the microphone ready...")
+            mic = audio.MicStream()
+            try:
+                detector = audio.SpeechDetector()
+                detector.calibrate([mic.read() for _ in range(25)])
+
+                def beep():
+                    try:
+                        import winsound
+
+                        winsound.Beep(880, 120)
+                    except Exception:
+                        pass
+
+                folder = wake_training.record_session(
+                    wake_training.Recorder(mic, detector), say,
+                    lambda done, total, label: self.app.later(lambda: self.progress.set(done / total)),
+                    beep=beep, hinglish=False, stopped=self.stop_flag.is_set)
+            finally:
+                mic.close()
+            if folder is None:
+                return None
+            say("Recorded. Training on your voice...")
+            return wake_training.train_session(folder)
+
+        def done(result):
+            from jarvis import wake_training
+
+            self.running = False
+            if isinstance(result, Exception):
+                self.prompt.configure(text=f"Training didn't work: {result}")
+            elif result is None:
+                self.prompt.configure(text="Stopped. Nothing was changed.")
+            else:
+                self.prompt.configure(text="Done! " + wake_training.describe(result, hinglish=False))
+            self.show_state()
+
+        self.background(job, done)
+
+    def collect(self):
+        return {"WAKE_LEVEL": self.level()}, {}
+
+
 # ---------------------------------------------------------------- 4. AI
 class AISection(Section):
     title = "AI brain (optional)"
@@ -437,8 +529,8 @@ class StartupSection(Section):
         return {"START_WITH_WINDOWS": bool(self.switch.get())}, {}
 
 
-SECTIONS = [ProfileSection, AssistantSection, MicSection, AISection, ConnectionsSection, StartupSection]
-TAB_NAMES = ["You", "Assistant", "Microphone", "AI brain", "Connections", "Startup & data"]
+SECTIONS = [ProfileSection, AssistantSection, MicSection, WakeSection, AISection, ConnectionsSection, StartupSection]
+TAB_NAMES = ["You", "Assistant", "Microphone", "Hey Jarvis", "AI brain", "Connections", "Startup & data"]
 
 
 def _safe(fn, default):

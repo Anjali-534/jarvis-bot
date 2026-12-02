@@ -259,6 +259,9 @@ WAKE_SENSITIVITY = _float("WAKE_SENSITIVITY", 0.5)      # openWakeWord "hey jarv
 # A "hey jarvis" that scores at least this (but under WAKE_SENSITIVITY) gets a second chance: the phrase is
 # transcribed, and accepted if it starts with the wake word. Only near-misses are ever transcribed; 0 turns this off.
 WAKE_NEAR_MISS = _float("WAKE_NEAR_MISS", 0.2)
+# Settings > Hey Jarvis sensitivity: "low" (fewer false wake-ups), "medium", "high" (hears you more easily).
+# It moves the threshold of the personal model ("train my voice"), or of the plain one without it.
+WAKE_LEVEL = _str("WAKE_LEVEL", "medium").lower()
 STT_ENGINE = _str("STT_ENGINE", "google").lower()        # google | whisper (faster-whisper, local)
 LISTEN_TIMEOUT = _float("LISTEN_TIMEOUT", 5.0)           # seconds to wait for you to start talking
 PHRASE_LIMIT = _float("PHRASE_LIMIT", 7.0)               # longest single command, seconds

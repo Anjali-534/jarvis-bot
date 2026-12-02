@@ -185,7 +185,7 @@ def test_the_window_module_imports_and_lists_every_step():
     from jarvis.gui import setup_window
 
     assert [s.title for s in setup_window.SECTIONS] == ["About you", "Your assistant", "Microphone",
-                                                        "AI brain (optional)", "Optional connections",
+                                                        "Hey Jarvis", "AI brain (optional)", "Optional connections",
                                                         "Start with Windows"]
     assert len(setup_window.TAB_NAMES) == len(setup_window.SECTIONS) and setup_window.SAVED == 10
 

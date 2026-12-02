@@ -19,7 +19,9 @@ After Jarvis replies you have **45 seconds** to carry on without the wake word. 
 
 **Conversation mode:** "conversation mode on" / "baat karte raho": no wake word at all until you say "bas" / "stop listening", or after 2 minutes of quiet. Turn it on for every start in Settings.
 
-**Wake word trouble?** "Test wake word": say "Hey Jarvis" a few times in 10 seconds and Jarvis tells you its score (the log shows it live). A "Hey Jarvis" that comes close but not quite is checked once more from the transcript, so it still works.
+**Teach it your voice:** "train my voice" / "meri awaaz seekh lo" (or Settings > Hey Jarvis > Train my voice): about 4 minutes. After each beep you say "Hey Jarvis" (20 times, in different ways) and plain "Jarvis" (4 times), then talk normally for a minute, say a few sound-alikes and stay quiet for half a minute. Jarvis learns your voice, sets its own threshold and tells you how much better it got. The recordings stay on this PC. Afterwards plain "Jarvis" works too. "Retrain my voice" does it again; Settings > Hey Jarvis > Sensitivity (Low / Medium / High) fine-tunes it.
+
+**Wake word trouble?** "Test wake word": say "Hey Jarvis" a few times in 10 seconds and Jarvis tells you its score (the log shows it live). "Test wake word 10 times": say it 10 times and Jarvis counts how many it heard. A "Hey Jarvis" that comes close but not quite is checked once more from the transcript, so it still works (the log and heartbeat show how many such checks were sent today).
 
 **Pause and resume:** "go to sleep" or "stop listening", then just "Jarvis" to wake it up.
 

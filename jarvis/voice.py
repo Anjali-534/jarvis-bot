@@ -79,6 +79,7 @@ class Voice:
         self._recent = collections.deque(maxlen=NEAR_MISS_PREROLL_FRAMES)  # the last 1.5 s, for a near-miss
         self._near = {"peak": 0.0, "at": 0.0}
         self._second_chance_text = None
+        self.clip_checks = {"day": "", "count": 0}  # wake-word checks sent to speech recognition today
         self._spoke = True            # Jarvis said something since the last listen: drop that audio first
 
         tts_ready = threading.Event()
@@ -406,7 +407,18 @@ class Voice:
             frame = self.mic.read()
             self._recent.append(frame)
             self.detector.is_speech(frame)  # tracks quiet levels for idle recalibration
-            if self.wake.feed(frame):
+            fired = self.wake.feed(frame)
+            if fired == "confirm":  # the personal model heard it, the base model barely did: plain "Jarvis"?
+                self._near["peak"] = 0.0
+                text = self._second_chance("your voice model heard it; checking the words")
+                if text:
+                    self._second_chance_text = text
+                    timing.begin()
+                    timing.mark("wake")
+                    beep()
+                    return True
+                continue
+            if fired:
                 self._near["peak"] = 0.0
                 timing.begin()
                 timing.mark("wake")
@@ -414,7 +426,7 @@ class Voice:
                 self.mic.flush()  # drop the beep itself
                 return True
             if self._near_miss_over():
-                text = self._second_chance()
+                text = self._second_chance("near miss")
                 if text:
                     self._second_chance_text = text
                     timing.begin()
@@ -422,6 +434,9 @@ class Voice:
                     beep()
                     return True
         self.detector.maybe_recalibrate()
+        reload = getattr(self.wake, "maybe_reload", None)
+        if reload:
+            reload()  # a model trained in the Settings window takes effect without a restart
         return False
 
     def _near_miss_over(self):
@@ -439,12 +454,23 @@ class Voice:
             return True
         return False
 
-    def _second_chance(self):
-        """A near-miss might still have been "Hey Jarvis": transcribe the last 1.5 s plus what follows, and accept it
-        only if it starts with the wake word. Returns the transcript, or None. Only near-misses are transcribed."""
+    def _count_clip_check(self, why):
+        """How often a clip goes to speech recognition for a wake-word check (logged; shown in the heartbeat)."""
+        today = time.strftime("%Y-%m-%d")
+        if self.clip_checks.get("day") != today:
+            self.clip_checks = {"day": today, "count": 0}
+        self.clip_checks["count"] += 1
+        log.info("[wake] %s: sending a short clip for transcription (#%d today)", why, self.clip_checks["count"])
+
+    def _second_chance(self, why="near miss"):
+        """A near-miss (or a plain "Jarvis" only the personal model caught) might still be the wake word: transcribe
+        the last 1.5 s plus what follows, and accept it only if it starts with "Jarvis" or "Hey Jarvis". Returns the
+        transcript, or None. Only these moments are ever transcribed."""
         if self.stt is None:
             return None
         from jarvis import audio
+
+        self._count_clip_check(why)
 
         preroll = b"".join(self._recent)
         rest = audio.record_phrase(self.mic.read, self.detector, timeout=1.0, phrase_limit=6)
@@ -458,6 +484,37 @@ class Voice:
             return text.lower()
         log.info("[wake] the near miss wasn't the wake word")
         return None
+
+    def count_wake_hits(self, expected=10, seconds=60.0, on_hit=None):
+        """"Test wake word 10 times": count separate detections while the user says it `expected` times. A plain
+        "Jarvis" the personal model caught counts once the transcript confirms it. Stops 4 s after the last
+        expected hit. Returns {"hits", "confirmed", "near"} (None without the offline wake word)."""
+        if not self._wake_ready.wait(timeout=10) or self.wake is None or self.mic is None:
+            return None
+        self.mic.flush()
+        result, started, done_at = {"hits": 0, "confirmed": 0, "near": 0}, time.monotonic(), None
+        while time.monotonic() - started < seconds and (done_at is None or time.monotonic() < done_at):
+            frame = self.mic.read()
+            self._recent.append(frame)
+            fired = self.wake.feed(frame)
+            if fired == "confirm":
+                if self._second_chance("counting: checking the words"):
+                    result["hits"] += 1
+                    result["confirmed"] += 1
+            elif fired:
+                result["hits"] += 1
+            elif self._near_miss_over():
+                result["near"] += 1
+                continue
+            else:
+                continue
+            log.info("[wake count] %d of %d (score %.2f)", result["hits"], expected, self.wake.last_score)
+            if on_hit:
+                on_hit(result["hits"])
+            if result["hits"] >= expected and done_at is None:
+                done_at = time.monotonic() + 4
+        self.wake.reset()
+        return result
 
     def wake_scores(self, seconds=10.0, on_score=None):
         """"Test wake word": feed the mic to the model for `seconds`, calling on_score(second, peak) every half

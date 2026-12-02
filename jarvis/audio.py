@@ -390,12 +390,54 @@ class WakeWord:
 
     MODEL = "hey_jarvis"
     CHUNK_FRAMES = 4  # openWakeWord scores 80 ms chunks (4 x 20 ms)
+    PENDING_CHUNKS = 5  # after the personal verifier fires, wait up to 400 ms for the base model to agree
 
-    def __init__(self, sensitivity=None):
-        self.sensitivity = config.WAKE_SENSITIVITY if sensitivity is None else sensitivity
+    def __init__(self, sensitivity=None, load_verifier=True):
+        self.base_sensitivity = config.WAKE_SENSITIVITY if sensitivity is None else sensitivity
+        self.sensitivity = self.base_sensitivity
         self.model = self._load()
         self._buffer = []
         self.last_score = 0.0   # the latest 80 ms chunk's score (near-miss logging, "test wake word")
+        self.base_score = 0.0   # the hey_jarvis model's own score for it
+        self._recent_base = collections.deque(maxlen=12)  # its scores over the last second
+        self._pending = None    # chunks since the verifier fired, while waiting for the base model
+        self.verifier = None    # the personal verifier ("train my voice"), when there is one
+        self._verifier_stamp = None
+        if load_verifier:
+            self.reload_verifier()
+
+    # ------------------------------------------------------------ the personal verifier
+    def _stamp(self):
+        from jarvis import wake_training
+
+        try:
+            return (wake_training.info_path().stat().st_mtime, wake_training.verifier_path().stat().st_mtime)
+        except OSError:
+            return None
+
+    def reload_verifier(self):
+        """Load data/wake/verifier.* if it's there (else the plain hey_jarvis model), and set the threshold from
+        it and Settings > Hey Jarvis sensitivity (WAKE_LEVEL)."""
+        from jarvis import wake_training
+
+        level = getattr(config, "WAKE_LEVEL", "medium")
+        loaded = wake_training.load()
+        self._verifier_stamp = self._stamp()
+        if loaded is None:
+            self.verifier = None
+            self.sensitivity = wake_training.level_threshold(self.base_sensitivity, level)
+            return False
+        self.verifier, info = loaded
+        self.sensitivity = wake_training.level_threshold(float(info.get("threshold", 0.5)), level)
+        self.confirm_base = float(info.get("confirm_base", wake_training.CONFIRM_BASE))
+        log.info("[wake] your personal wake word model is on (threshold %.2f, %s sensitivity)", self.sensitivity,
+                 level)
+        return True
+
+    def maybe_reload(self):
+        """Pick up a model trained in the Settings window (another process) without a restart."""
+        if self._stamp() != self._verifier_stamp:
+            self.reload_verifier()
 
     def _load(self):
         _skip_sklearn_import()
@@ -411,7 +453,8 @@ class WakeWord:
             return Model(wakeword_models=[self.MODEL], inference_framework="onnx")
 
     def feed(self, frame):
-        """Add a 20 ms frame. Returns True when the wake word is heard."""
+        """Add a 20 ms frame. Returns True when the wake word is heard, "confirm" when the personal verifier heard
+        it but the base model barely did (plain "Jarvis": the caller checks the transcript), else False."""
         import numpy as np
 
         self._buffer.append(frame)
@@ -420,16 +463,38 @@ class WakeWord:
         chunk = np.frombuffer(b"".join(self._buffer), dtype=np.int16)
         self._buffer = []
         scores = self.model.predict(chunk)
-        score = max(scores.values()) if scores else 0.0
+        base = float(max(scores.values())) if scores else 0.0
+        self.base_score = score = base
+        self._recent_base.append(base)
+        if self.verifier is not None:
+            try:
+                score = self.verifier.score(np.asarray(self.model.preprocessor.get_features(16))[0])
+            except Exception:
+                log.debug("verifier failed; using the base score", exc_info=True)
         self.last_score = float(score)
+        confirm_base = getattr(self, "confirm_base", 0.1)
+        if self._pending is not None:  # the verifier fired; the base model peaks ~0.25 s later (seen in traces)
+            self._pending += 1
+            if max(self._recent_base) >= confirm_base:
+                self.reset()
+                return True
+            if self._pending >= self.PENDING_CHUNKS:
+                self.reset()
+                return "confirm"  # the base model never rose: plain "Jarvis"? the caller checks the words
+            return False
         if score >= self.sensitivity:
-            log.debug("[wake] heard (score %.2f)", score)
-            self.reset()
-            return True
+            log.debug("[wake] heard (score %.2f, base %.2f)", score, base)
+            if self.verifier is None or max(self._recent_base) >= confirm_base:
+                self.reset()
+                return True
+            self._pending = 0
         return False
 
     def reset(self):
         self._buffer = []
+        if hasattr(self, "_recent_base"):
+            self._recent_base.clear()
+        self._pending = None
         try:
             self.model.reset()
         except Exception:
