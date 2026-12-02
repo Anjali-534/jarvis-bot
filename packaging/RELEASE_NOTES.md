@@ -1,6 +1,12 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English or Hinglish: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.1.1: Jarvis does it instead of explaining it
+### What's new in 1.1.2: Jarvis never stops listening
+- **It keeps listening, however long you're quiet.** If the microphone stalls (sleep, a glitch, a driver hiccup), errors, or you plug in a different mic, Jarvis reopens it by itself within seconds. Nothing in a command can stop the listening loop any more: errors are logged and it carries on, and if the loop ever got stuck it starts a fresh one (and tells you if that keeps happening).
+- **You can tell what it's doing.** When the 45-second follow-up window ends, a soft low tone plays: Jarvis is waiting for "Hey Jarvis". The tray icon and tooltip say *Listening...*, *Waiting for 'Hey Jarvis'* or *Mic problem*.
+- **"Hey Jarvis" is heard more often.** No audio is thrown away while Jarvis waits, and a "Hey Jarvis" that comes close but not quite is checked once more from what you said. Say "test wake word" to see how well it hears you.
+- **Conversation mode.** "Conversation mode on" or "baat karte raho": talk without the wake word until you say "bas", or after 2 minutes of quiet. It can also be switched on in Settings.
+
+### Also new since 1.1.0: Jarvis does it instead of explaining it
 - **Any Windows setting, done for you.** "Chrome ko default browser bana do", "taskbar left mein kar", "night light on kar", "notifications band kar", "startup se Spotify hata do", "mouse speed badha", "screen timeout 10 minute kar", "wallpaper badal do sunset", "language Hindi add kar", "Bluetooth device boAt connect kar", "Windows update check kar", "storage kitna bacha hai". Jarvis opens the right page, changes the setting and checks that it worked. It asks first before bigger changes (default browser, startup apps, timeouts, adding a language), and "undo that" puts things back. If Windows insists on doing something itself, Jarvis opens that exact page and tells you which button to press.
 - **Every Settings page by name.** "Display settings kholo", "VPN settings", "startup apps settings khol"... about 150 pages, in English or Hinglish.
 - **Install and remove apps.** "Install VLC", "Spotify install kar", "uninstall Zoom", "update all my apps", "is VLC installed?". Jarvis shows you the exact app before installing it and keeps listening while it installs.
@@ -20,7 +26,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.1.1.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup-1.1.2.exe** below and run it. It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 
