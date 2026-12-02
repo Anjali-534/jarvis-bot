@@ -1,21 +1,14 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English or Hinglish: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.1.2: Jarvis never stops listening
-- **It keeps listening, however long you're quiet.** If the microphone stalls (sleep, a glitch, a driver hiccup), errors, or you plug in a different mic, Jarvis reopens it by itself within seconds. Nothing in a command can stop the listening loop any more: errors are logged and it carries on, and if the loop ever got stuck it starts a fresh one (and tells you if that keeps happening).
-- **You can tell what it's doing.** When the 45-second follow-up window ends, a soft low tone plays: Jarvis is waiting for "Hey Jarvis". The tray icon and tooltip say *Listening...*, *Waiting for 'Hey Jarvis'* or *Mic problem*.
-- **"Hey Jarvis" is heard more often.** No audio is thrown away while Jarvis waits, and a "Hey Jarvis" that comes close but not quite is checked once more from what you said. Say "test wake word" to see how well it hears you.
-- **Conversation mode.** "Conversation mode on" or "baat karte raho": talk without the wake word until you say "bas", or after 2 minutes of quiet. It can also be switched on in Settings.
+### What's new in 1.2.0: Jarvis gets to know you
+- **A profile, like ChatGPT's and Claude's.** Settings > Profile: your photo, name, what Jarvis should call you, your work, "About you", and "How should Jarvis respond?" (for example "Hinglish, short answers, no emojis"). Language can now be English, Hinglish or Auto (matches how you talk). Your photo shows in Settings, and `/profile` sends it to your Telegram bot.
+- **It learns from you, on your PC only.** Things you mention (people, places, what you like, your work) are remembered on their own. Correct it once ("nahi, mera matlab tha Spotify") and the same words do the right thing next time. It learns your words ("mummy", "office folder"), your usual choices and times, and how you like replies. Passwords, numbers, health, money, religion, politics and sad moments are never learned on their own.
+- **You stay in control.** "What have you learned about me", "forget that", "pause learning", "reset everything you learned", and Settings > Learned to edit, delete or pin anything. Writing in your style is off unless you turn it on.
+- **"Hey Jarvis" that knows your voice.** Say "train my voice" (or Settings > Hey Jarvis): about 4 minutes of saying it different ways, and Jarvis builds a model of *your* voice. Plain "Jarvis" works too. Sensitivity: Low, Medium or High.
 
-### Also new since 1.1.0: Jarvis does it instead of explaining it
-- **Any Windows setting, done for you.** "Chrome ko default browser bana do", "taskbar left mein kar", "night light on kar", "notifications band kar", "startup se Spotify hata do", "mouse speed badha", "screen timeout 10 minute kar", "wallpaper badal do sunset", "language Hindi add kar", "Bluetooth device boAt connect kar", "Windows update check kar", "storage kitna bacha hai". Jarvis opens the right page, changes the setting and checks that it worked. It asks first before bigger changes (default browser, startup apps, timeouts, adding a language), and "undo that" puts things back. If Windows insists on doing something itself, Jarvis opens that exact page and tells you which button to press.
-- **Every Settings page by name.** "Display settings kholo", "VPN settings", "startup apps settings khol"... about 150 pages, in English or Hinglish.
-- **Install and remove apps.** "Install VLC", "Spotify install kar", "uninstall Zoom", "update all my apps", "is VLC installed?". Jarvis shows you the exact app before installing it and keeps listening while it installs.
-- **Editing by voice.** In any app: "delete last word", "ye line hata do", "sab delete kar do", "backspace 5 times", "replace hello with hi", "make this bold", "save as shopping list". For files: "delete this file" (the one selected in File Explorer, to the Recycle Bin), "notes.txt mein 5 ko 6 kar de" (a backup is kept). "Undo that" reverses any of it.
-- **No more "main nahi kar sakta".** If the AI says it can't do something Jarvis can, Jarvis does it anyway (after asking, when it matters). Commands the AI garbled now still get done, and Jarvis uses Groq and Gemini in turns so it runs out of free AI less often.
-- **Typing is exact.** "Type ..." now pastes the text in one go (your clipboard is put back), so no more missing or repeated letters in Notepad.
-- Hinglish replies use "tu" forms consistently ("Tu delete kar le", not "Tu delete kar lo").
-
-1.1.0 made WhatsApp messages safer: saved numbers open the chat directly, and nothing is sent without your "haan".
+### Also new since 1.1.0
+- **Jarvis never stops listening** (1.1.2): the microphone recovers by itself, and the tray shows *Listening...*, *Waiting for 'Hey Jarvis'* or *Mic problem*, with a soft tone when it goes back to waiting. "Baat karte raho" keeps it listening without the wake word.
+- **It does things instead of explaining them** (1.1.1): any Windows setting (default browser, taskbar, wallpaper, night light, startup apps...), installing apps ("install VLC"), and editing by voice ("delete last word", "replace hello with hi").
 
 Already have Jarvis? The next time Jarvis starts (it checks at most once a day), it shows **Update available** in the tray menu and a notification. Click it to download and run this installer; your settings and data are kept.
 
@@ -26,7 +19,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.1.2.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup-1.2.0.exe** below and run it. It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 
