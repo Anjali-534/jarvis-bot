@@ -407,6 +407,28 @@ def restore_from_bin(original):
 
 
 # ---------------------------------------------------------------- finding a target
+def fresh_matches(query):
+    """Files whose name contains the query, directly inside the main folders (Desktop, Documents, Downloads...):
+    one directory listing each, no deep scan. Found ones are added to the index."""
+    wanted = re.sub(r"[^a-z0-9]+", "", query.lower())
+    found = []
+    if not wanted:
+        return found
+    for base in known_folders().values():
+        try:
+            children = list(base.iterdir())
+        except OSError:
+            continue
+        for path in children:
+            if wanted in re.sub(r"[^a-z0-9]+", "", path.stem.lower()):
+                try:
+                    found.append(Entry(str(path), path.stat().st_mtime, path.is_dir()))
+                except OSError:
+                    continue
+                add_to_index(path)
+    return found
+
+
 def looks_like_path(text):
     return bool(re.match(r"^[a-z]:[\\/]", text.strip(), re.IGNORECASE))
 
@@ -423,6 +445,8 @@ def resolve(ctx, query, verb="open", wants_dir=None):
     if known is not None and verb == "open":
         return Entry(str(known), known.stat().st_mtime, True)
     ranked = rank(query + (" folder" if wants_dir else ""))
+    if not ranked:
+        ranked = rank(query, fresh_matches(query))  # made after the last index scan (seen live: a new Desktop file)
     entry = choose(ctx, query, ranked, verb)
     if entry is None:
         raise SpokenError(f"I couldn't find anything called {query}." if not ranked else "Okay, I left it.")
@@ -732,7 +756,7 @@ def zip_file(ctx, command, match):
        params={"name": "file or folder to send to the Recycle Bin"}, command="delete {name} file", risky=True,
        confirms=True, keywords=('file delete', 'file hata', 'file mita'))
 def delete_file(ctx, command, match):
-    target = match.group(1).strip()
+    target = re.sub(r"^(?:file|folder)\s+(?:named\s+|called\s+)?", "", match.group(1).strip())  # "delete the file X"
     named_file = bool(re.search(r"\.\w{1,5}$|\s+dot\s+\w{1,5}$", target))  # "notes.txt" is a file
     if not named_file and re.search(r"\b(?:reminders?|notes|event|meeting|routine|contact|emails?|drafts?|calendar|"
                                     r"timer|history|conversation|this|that|it|recycle bin|temp files)\b", target):

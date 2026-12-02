@@ -53,6 +53,9 @@ def desk(monkeypatch):
     monkeypatch.setattr(desktop, "is_alive", lambda h: False)
     monkeypatch.setattr(desktop, "monitor_count", lambda: 2)
     monkeypatch.setattr(desktop, "type_text", lambda text: d.typed.append(text))
+    from jarvis.skills import keyboard_control
+
+    monkeypatch.setattr(keyboard_control, "insert_text", lambda text: d.typed.append(text))  # typing = pasting
     monkeypatch.setattr(desktop, "get_clipboard", lambda: d.clipboard)
     monkeypatch.setattr(desktop, "set_clipboard", lambda text: setattr(d, "clipboard", text) or True)
     monkeypatch.setattr(desktop, "focused_is_password", lambda: d.password)

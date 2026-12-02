@@ -53,6 +53,15 @@ def clean_dictation(text):
     return re.sub(r" +", " ", text).strip(" ").replace(" \n", "\n")
 
 
+def insert_text(text):
+    """Put text in the focused box by pasting it (your clipboard is put back after). Seen live: once UI Automation has
+    looked at Win11 Notepad, fast per-character input there drops and repeats letters ("hello iiiiiiis"); one paste
+    is atomic, works for Hindi, and one Ctrl+Z undoes it. Password boxes still get real keystrokes (type_text)."""
+    from jarvis import wa_desktop
+
+    wa_desktop.paste(text)
+
+
 @skill("type text", r"^(?:please\s+)?(?:type|write out|dictate)(\s+(?:in|into|on)\s+(?:the\s+)?(?:terminal|command prompt|"
                     r"powershell|cmd|console))?\s*:?\s+(.+)$",
        rf"{hi.LEAD}(.+?)\s+type{hi.KAR}$",
@@ -83,7 +92,7 @@ def type_text(ctx, command, match):
             f"That's {len(text)} characters. Type it all?"):
         actions.note("Didn't type a long text (you said no)")
         return "Okay, I didn't type it."
-    desktop.type_text(text)
+    insert_text(text)
     preview = text if len(text) <= 40 else text[:40] + "..."
     actions.record(f"Typed '{preview}'" + (" in the terminal" if terminal else ""),
                    undo=lambda: system.hotkey("ctrl", "z"), undo_text="press Ctrl+Z")

@@ -72,7 +72,8 @@ def test_hinglish_volume(ai_router, laptop, caplog):
     assert laptop == [("volumeup", 5)]
     assert "(understood as: volume up)" in caplog.text
     body = ai_router.requests[0]["payload"]
-    assert body["tool_choice"] == "required" and body["model"] == "qwen/qwen3.8-27b"  # a skill, or "reply"
+    assert body["tool_choice"] == "required"  # a skill, or "reply"
+    assert body["model"] == config.GROQ_ROUTER_MODEL  # on Groq: the model benchmarked best at tool calls
     assert ai_router.requests[0]["timeout"] == 4.0
     sent = {t["function"]["name"] for t in body["tools"]}
     assert {"volume", "web_search", "reply"} <= sent and len(sent) <= 6  # the shortlist, not every tool

@@ -63,6 +63,7 @@ PHRASINGS = {
     "routine": ["start work mode", "movie mode", "work mode chalu kar"],
     "type_text": ["type hello, how are you", "type kar hello kaise ho", "type in terminal git status"],
     "keyboard_shortcut": ["select all", "copy", "sab select kar"],
+    "edit_text": ["delete last word", "ye line hata do", "replace hello with hi", "bold kar do"],
     "switch_window": ["switch to chrome", "chrome pe switch kar", "go to notepad window"],
     "window": ["minimize chrome", "maximize this window", "chrome chhota kar"],
     "open_file": ["open my resume", "meri resume khol", "open the acme pitch deck file"],

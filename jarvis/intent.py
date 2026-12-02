@@ -97,7 +97,12 @@ def tools():
         if name in seen:
             continue
         seen.add(name)
-        result.append((name, description(sk), schema(sk.params), sk))
+        params = schema(sk.params)
+        key = text_param(sk)
+        if key and not sk.risky and key in params["required"]:  # lenient: a missing one is the user's own words
+            params["required"].remove(key)
+            params["properties"][key]["description"] += " (default: the user's words)"
+        result.append((name, description(sk), params, sk))
     return result
 
 
@@ -374,12 +379,21 @@ def system_text(ctx):
     from jarvis.skills import memory
 
     remembered = memory.context_for(ctx.state.get("heard") or "", count=3)  # only when they're relevant
-    return (me + RULES + "\nStyle for reply: " + persona.ai_style(brief=True) + remembered
+    return (me + RULES + "\n" + capability_text(short=True) + "\nStyle for reply: " + persona.ai_style(brief=True) + remembered
             + (f"\n\nRecent conversation:\n{recent}" if recent else ""))
 
 
+def on_groq():
+    return "api.groq.com" in (config.AI_BASE_URL or "")
+
+
 def router_model():
-    return config.AI_ROUTER_MODEL or config.AI_MODEL
+    """AI_ROUTER_MODEL; empty: on Groq the model most reliable at tool calls (benchmarked), elsewhere AI_MODEL."""
+    return config.AI_ROUTER_MODEL or (config.GROQ_ROUTER_MODEL if on_groq() else config.AI_MODEL)
+
+
+def router_fallback_model():
+    return config.AI_ROUTER_FALLBACK_MODEL or (config.GROQ_ROUTER_FALLBACK if on_groq() else "")
 
 
 def count_tokens(kind, reported, payload):
@@ -391,20 +405,183 @@ def count_tokens(kind, reported, payload):
     return tokens
 
 
-def ask_openai(ctx, command, names=None, hint=""):
-    """Returns (status, decision or None) or (status, error body). names/hint: the "can't do" retry."""
+# ---------------------------------------------------------------- malformed tool calls (Groq HTTP 400 tool_use_failed)
+_FUNCTION = re.compile(r"<function=([^>\n]+)>", re.IGNORECASE)
+_PARAMETER = re.compile(r"<parameter=([\w-]+)>\s*(.*?)\s*</parameter>", re.IGNORECASE | re.DOTALL)
+
+
+def _json_object(text):
+    """The first {...} in text that parses as a JSON object, or None."""
+    start = text.find("{")
+    while start != -1:
+        depth = 0
+        for end in range(start, len(text)):
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            if depth == 0:
+                try:
+                    value = json.loads(text[start:end + 1])
+                    return value if isinstance(value, dict) else None
+                except ValueError:
+                    break
+        start = text.find("{", start + 1)
+    return None
+
+
+def parse_failed_generation(text):
+    """(tool name, args) from what the model wrote when its tool call was rejected, or None. Seen from qwen on Groq:
+    '<tool_call>\\n<function=web_search>\\n<parameters>\\n{"query": "..."}\\n</parameter>\\n</function>', the
+    <parameter=key>value</parameter> form, and plain JSON {"name": ..., "arguments": {...}}."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    function = _FUNCTION.search(text)
+    if function:
+        name = function.group(1).strip()
+        body = text[function.end():]
+        args = {k: v for k, v in _PARAMETER.findall(body)}
+        if not args:
+            args = _json_object(body) or {}
+        return name, args
+    data = _json_object(text)
+    if data and data.get("name"):
+        args = data.get("arguments", data.get("parameters", {}))
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                args = {}
+        return str(data["name"]), args if isinstance(args, dict) else {}
+    return None
+
+
+def text_param(sk):
+    """The skill's one free-text parameter ("query", "text"...), if it has exactly one parameter and it's free text."""
+    params = sk.params or {}
+    if len(params) != 1:
+        return None
+    raw, spec = next(iter(params.items()))
+    return raw.rstrip("?") if isinstance(spec, str) else None
+
+
+def fill_defaults(sk, args, command):
+    """Lenient schemas: a missing single-text argument is the user's own words ("query" = what they said). Never for
+    risky skills: typing or deleting "the whole command" would be wrong."""
+    args = dict(args or {})
+    key = text_param(sk)
+    if key and not sk.risky and not str(args.get(key) or "").strip() and command:
+        args[key] = command
+    return args
+
+
+def coerce_args(args, params_schema):
+    """Wrong types from the model, fixed to the schema: "5" -> 5, 5 -> "5", an enum value matched loosely."""
+    fixed = {}
+    properties = params_schema.get("properties", {})
+    for key, value in (args or {}).items():
+        prop = properties.get(key)
+        if prop is None or value is None:
+            continue
+        kind = prop.get("type")
+        if kind == "integer":
+            try:
+                value = int(float(str(value).strip()))
+            except ValueError:
+                continue
+        elif kind == "number":
+            try:
+                value = float(str(value).strip())
+            except ValueError:
+                continue
+        elif kind == "boolean":
+            value = str(value).strip().lower() in ("true", "yes", "1", "on")
+        else:
+            value = value if isinstance(value, str) else (" ".join(map(str, value)) if isinstance(value, list)
+                                                         else str(value))
+            if prop.get("enum"):
+                close = difflib.get_close_matches(value.strip().lower(), prop["enum"], n=1, cutoff=0.6)
+                if not close:
+                    continue
+                value = close[0]
+        fixed[key] = value
+    return fixed
+
+
+def repair_call(name, args, names, command):
+    """A rejected tool call made valid: the closest offered tool name, coerced arguments, defaults filled in.
+    Returns a decision, or None if it can't be made valid."""
+    offered = [n for n in (names or []) if n] + [REPLY_TOOL]
+    name = re.sub(r"[^a-z0-9_]+", "_", (name or "").lower()).strip("_")
+    if name not in offered:
+        close = difflib.get_close_matches(name, offered, n=1, cutoff=0.75)
+        # invented names seen live: keyboard_action, app_task, webollar -> the one offered tool with that first word
+        prefixed = [n for n in offered if len(n.split("_")[0]) >= 3 and name.startswith(n.split("_")[0])]
+        if close:
+            name = close[0]
+        elif len(prefixed) == 1:
+            name = prefixed[0]
+        else:
+            return None
+    if name == REPLY_TOOL:
+        args = coerce_args(args, REPLY_SCHEMA)
+        return _decision(name, args) if str(args.get("text") or "").strip() else None
+    found = next(((s, sk) for n, _, s, sk in tools() if n == name), None)
+    if found is None:
+        return None
+    params_schema, sk = found
+    args = fill_defaults(sk, coerce_args(args, params_schema), command)
+    if any(not str(args.get(key, "")).strip() for key in params_schema.get("required", [])):
+        return None
+    return _decision(name, args)
+
+
+def repair_failed_call(status, body, names, command):
+    """HTTP 400 tool_use_failed: read "failed_generation" and repair it. A decision, or None."""
+    if status != 400 or "tool_use_failed" not in (body or ""):
+        return None
+    try:
+        error = json.loads(body).get("error") or {}
+    except ValueError:
+        return None
+    parsed = parse_failed_generation(error.get("failed_generation") or "")
+    if parsed is None:
+        name = re.search(r"tool '([^']+)'|tool (\w+) did not match", error.get("message") or "")
+        parsed = (next(g for g in name.groups() if g), {}) if name else None
+    decision = repair_call(parsed[0], parsed[1], names, command) if parsed else None
+    log.info("[intent] malformed tool call %s: %s", "repaired" if decision else "couldn't be repaired",
+             (parsed or ("?",))[0])
+    return decision
+
+
+def reasoning_effort(model):
+    """The reasoning_effort to send for this model: gpt-oss only takes low / medium / high ("none" is a qwen setting
+    and gets HTTP 400 there), and "low" keeps it fast."""
+    effort = config.AI_REASONING_EFFORT
+    if (model or "").startswith("openai/gpt-oss"):
+        return effort if effort in ("low", "medium", "high") else "low"
+    return effort
+
+
+def ask_openai(ctx, command, names=None, hint="", model=None):
+    """Returns (status, decision or None) or (status, error body). names/hint: the "can't do" retry.
+    model: another router model (the retry after a malformed tool call)."""
     names = names or shortlist(ctx, command)
+    model = model or router_model()
     body = {
-        "model": router_model(),
+        "model": model,
         "messages": [{"role": "system", "content": system_text(ctx) + hint}, {"role": "user", "content": command}],
         "tools": openai_tools(names), "tool_choice": "required", "temperature": 0, "max_tokens": 200,
     }
-    if config.AI_REASONING_EFFORT:
-        body["reasoning_effort"] = config.AI_REASONING_EFFORT
+    effort = reasoning_effort(model)
+    if effort:
+        body["reasoning_effort"] = effort
     response = http.post_json(f"{config.AI_BASE_URL}/chat/completions", body,
                               headers={"Authorization": f"Bearer {config.AI_API_KEY}"}, timeout=config.AI_ROUTER_TIMEOUT)
     if response.status_code >= 400:
-        return response.status_code, getattr(response, "text", "") or ""
+        text = getattr(response, "text", "") or ""
+        repaired = repair_failed_call(response.status_code, text, names, command)
+        if repaired is not None:
+            return 200, repaired
+        return response.status_code, text
     data = response.json()
     count_tokens("routing", (data.get("usage") or {}).get("prompt_tokens"), body)
     log.info("[intent] tools offered: %s", ", ".join(names))
@@ -466,22 +643,48 @@ def decide(ctx, command, names=None, hint=""):
         return cache[key]
     from jarvis.skills import ai
 
-    ask = ask_gemini if ai.provider() == "gemini" else ask_openai
-    try:
-        status, decision = ai.failover(lambda: ask(ctx, command, names=names, hint=hint),
-                                       lambda: ask_backup(ctx, command, names=names, hint=hint), "routing")
-    except ai.BothFailed:
-        ctx.state["ai_down"] = command  # the chat fallback says so at once instead of trying both again
-        return None
-    except Exception as exc:  # timeout (4 s), offline, odd response: plain chat will handle it
-        log.info("[intent] AI router unavailable: %s", exc)
-        return None
+    gemini = ai.provider() == "gemini"
+    ask = ask_gemini if gemini else ask_openai
+    fallback = router_fallback_model()
+    # A malformed tool call that couldn't be repaired: the same model once more, then a model better at tools
+    models = [None, None] + ([fallback] if fallback and fallback != router_model() and not gemini else [])
+    status, decision = None, None
+    for attempt, model in enumerate(models):
+        extra = {"model": model} if model else {}
+        try:
+            status, decision = ai.failover(lambda: ask(ctx, command, names=names, hint=hint, **extra),
+                                           lambda: ask_backup(ctx, command, names=names, hint=hint), "routing")
+        except ai.BothFailed:
+            ctx.state["ai_down"] = command  # the chat fallback says so at once instead of trying both again
+            return keyword_decision(command)
+        except Exception as exc:  # timeout (4 s), offline, odd response
+            log.info("[intent] AI router unavailable: %s", exc)
+            return keyword_decision(command)
+        if status < 400 or "tool_use_failed" not in str(decision) or attempt == len(models) - 1:
+            break
+        log.info("[intent] malformed tool call; retrying %s", f"with {models[attempt + 1]}" if models[attempt + 1]
+                 else "once")
     if status >= 400:
         log.info("[intent] AI router HTTP %s: %s", status, (decision or "")[:200])
-        return None
+        return keyword_decision(command)
     if decision and decision[0] == "tool" and key is not None:
         cache[key] = decision  # only actions are cached; chat answers should stay fresh
     return decision
+
+
+def keyword_decision(command):
+    """Routing failed (malformed calls, timeout, both AIs down): before plain chat, a skill whose keywords match and
+    that needs nothing but the user's words. A decision, or None."""
+    for name in keyword_tools(command):
+        found = next(((s, sk) for n, _, s, sk in tools() if n == name), None)
+        if found is None:
+            continue
+        params_schema, sk = found
+        args = fill_defaults(sk, {}, command)
+        if all(str(args.get(k, "")).strip() for k in params_schema.get("required", [])):
+            log.info("[intent] routing failed; the keywords point to %s", name)
+            return ("tool", name, args)
+    return None
 
 
 # ---------------------------------------------------------------- running the decision
@@ -490,25 +693,152 @@ CANT = re.compile(r"\b(?:can'?t|cannot|can not|unable to|not able to|no tool|don
                   r"tool nahi?n? hai|abhi nahi kar)\b", re.IGNORECASE)
 
 
+# "I can't do that" in a reply, in English and Hinglish ("khud delete nahi kar sakta", "Tu delete kar le")
+INABILITY = re.compile(
+    r"\b(?:can'?t do|cannot do|i'?m not able|i am not able|not able to|unable to|i can'?t (?:delete|type|edit|open|"
+    r"close|click|press|send|move|rename|remove|change|write)|nahi?n? kar (?:sakta|sakti|sakte|paunga|paungi|paata|"
+    r"pata)|khud (?:hi )?(?:\w+ )?(?:kar|karna|karo|kar lo|kar le|kar do|kar de)\b|(?:tumhe|tujhe|aapko) khud|"
+    r"main (?:toh )?(?:sirf|bas) (?:bata|bol|baat)|button (?:main )?nahi?n? daba)", re.IGNORECASE)
+
+
+def says_cant_text(text):
+    return bool(CANT.search(text or "") or INABILITY.search(text or ""))
+
+
 def says_cant(decision):
     """Did the AI decline ("can't do" offer, or a reply that says it can't)?"""
     if not decision:
         return False
     if decision[0] == "offer":
         return True
-    return decision[0] in ("text", "clarify") and bool(CANT.search(decision[1] or ""))
+    return decision[0] in ("text", "clarify") and says_cant_text(decision[1])
+
+
+# ---------------------------------------------------------------- what Jarvis can do
+# action words (English, Hinglish, and their -ed/-ing forms) -> the tools that do them
+ACTION_TOOLS = (
+    (r"delet\w*|remov\w*|mita\w*|hata\w*|trash|erase|bin", ("delete_file", "edit_text", "app_agent")),
+    (r"typ\w*|likh\w*|writ\w*|dictat\w*", ("type_text", "edit_text", "app_agent")),
+    (r"edit\w*|chang\w*|replac\w*|badal\w*|badlo|bold|italic|underline|undo|redo|backspace", ("edit_text",
+                                                                                             "keyboard_shortcut",
+                                                                                             "app_agent")),
+    (r"save\w*|copy\w*|paste\w*|select\w*", ("keyboard_shortcut", "edit_text")),
+    (r"renam\w*|naam badal\w*", ("rename_file",)),
+    (r"mov\w*|shift\w*", ("move_file",)),
+    (r"open\w*|khol\w*", ("open", "open_file")),
+    (r"clos\w*|band", ("close",)),
+    (r"click\w*|press\w*|daba\w*", ("app_agent",)),
+    (r"whatsapp|messag\w*|msg", ("whatsapp_message",)),
+    (r"e-?mail\w*|mail", ("email_draft",)),
+    (r"alarm\w*", ("set_alarm",)),
+    (r"remind\w*|yaad dila\w*", ("reminder",)),
+)
+CAPABILITY_SKIP = {"general", "briefing"}
+# One short line per category (the token budget: this goes with every routed command). A category without a summary
+# here falls back to its skill names, so a new category is never left out.
+CATEGORY_SUMMARY = {
+    "apps": "open/close/restart apps; app agent does anything inside an open app (type, click, edit, delete)",
+    "keyboard": "type text, press keys, shortcuts (copy, paste, undo, save, select all), scroll",
+    "editing": "delete word/line/all, backspace, replace text, bold, save as, edit text files",
+    "files": "open/find/create/rename/move/zip/delete files and folders (Recycle Bin, undo)",
+    "windows": "switch, resize, snap, full screen, close windows",
+    "settings": "wifi, bluetooth, dark mode, night light, focus, battery saver, power, volume, audio output",
+    "laptop": "volume, media, brightness, screenshot, battery, lock, sleep, shutdown, undo that",
+    "notes": "notes, reminders, timers, alarms",
+    "contacts": "save/find/update/delete contacts",
+    "memory": "remember and recall facts",
+    "whatsapp": "message, call, read WhatsApp",
+    "email": "read, search, draft emails",
+    "calendar": "events: today, next, add, cancel",
+    "spotify": "Spotify play/pause/playlists",
+    "web": "web search, news, YouTube",
+    "routines": "run and schedule routines",
+    "vs code": "open projects, git pull, run projects",
+    "time and weather": "time, date, weather",
+    "air quality": "AQI and pollution",
+}
+
+
+def capabilities():
+    """Jarvis's real abilities, from the skill registry: one short line per category."""
+    from jarvis import router
+
+    lines, seen = [], set()
+    for sk in router.SKILLS:
+        category = sk.category or "other"
+        if category in CAPABILITY_SKIP or category in seen:
+            continue
+        seen.add(category)
+        summary = CATEGORY_SUMMARY.get(category)
+        if summary is None:
+            summary = ", ".join(s.name for s in router.SKILLS if (s.category or "other") == category)[:80]
+        lines.append(summary)
+    return "; ".join(lines)
+
+
+CAPABILITY_RULE = ("You CAN do these on this laptop: {list}. Never say you can't do something on this list; say "
+                   "you'll do it.")
+
+
+def capability_text(short=False):
+    """The capability rule. short=True (the routing prompt, sent with every routed command): category names only."""
+    if not short:
+        return CAPABILITY_RULE.format(list=capabilities())
+    from jarvis import router
+
+    names = []
+    for sk in router.SKILLS:
+        category = sk.category or "other"
+        if category not in CAPABILITY_SKIP and category not in names:
+            names.append(category)
+    return ("You CAN do on this laptop: " + ", ".join(names) + "; the app agent does anything inside an open app. "
+            "Never say you can't do these.")
+
+
+def capable_tools(ctx, command):
+    """The tools that can do what the command asks (its keywords, or its action words); also the previous turn's
+    words, so "sabka main karungi to tum kya karoge" after "photos ko delete karna hai" still means delete."""
+    names = [n for n in keyword_tools(command) if n != "web_search"]
+    turns = (ctx.state.get("turns") or []) if ctx is not None else []
+    text = command + (" " + turns[-1].get("you", "") if turns else "")
+    words = re.findall(r"[a-z]+", text.lower())
+    available = {n for n, *_ in tools()}
+    for pattern, tool_names in ACTION_TOOLS:
+        if any(re.fullmatch(pattern, w) for w in words):
+            names += [n for n in tool_names if n in available and n not in names]
+    return names[:4]
+
+
+def reroute_capable(ctx, command, said=""):
+    """The AI said Jarvis can't do something it can: route once more with only the capable tools. Returns the
+    handling skill's name, or None (then the reply stands)."""
+    if ctx.state.get("capability_rerouted") == command:
+        return None
+    names = capable_tools(ctx, command)
+    if not names:
+        return None
+    ctx.state["capability_rerouted"] = command
+    log.info("[intent] capability guard: the reply said it can't (%r), but %s can; re-routing",
+             (said or "")[:80], ", ".join(names))
+    hint = (f"\n\nJarvis CAN do this with {' / '.join(names)}: call one of those tools (Jarvis asks before anything "
+            "risky, and missing details are asked by the tool itself). Don't reply that you can't.")
+    decision = decide(ctx, command, names=names, hint=hint)
+    if not decision or decision[0] != "tool":
+        return None
+    return run_decision(ctx, command, decision)
 
 
 def retry_with_keywords(ctx, command, decision):
     """The AI declined, but a skill's keywords match: ask once more, offering only that skill's tool."""
     if not says_cant(decision):
         return decision
-    names = keyword_tools(command, min_words=2)
+    names = keyword_tools(command, min_words=2) or capable_tools(ctx, command)
     if not names:
         return decision
     log.info("[intent] the AI said it can't, but %s matches: retrying with only that", ", ".join(names))
     hint = (f"\n\nThe user's words match the {' / '.join(names)} tool. Jarvis CAN do this: call that tool "
             "(missing details are asked by the tool itself).")
+    ctx.state["capability_rerouted"] = command
     retried = decide(ctx, command, names=names, hint=hint)
     return retried if retried and retried[0] == "tool" else decision
 
@@ -518,6 +848,11 @@ def resolve(ctx, command):
     decision = retry_with_keywords(ctx, command, decide(ctx, command))
     if decision is None:
         return None
+    return run_decision(ctx, command, decision)
+
+
+def run_decision(ctx, command, decision):
+    """Carry out a routing decision (answer, offer, or a tool). Returns the handling skill's name, or None."""
     if decision[0] in ("text", "clarify"):
         return _answer(ctx, command, decision[1])
     if decision[0] == "offer":
@@ -527,6 +862,7 @@ def resolve(ctx, command):
     if sk is None:
         log.warning("[intent] AI picked an unknown tool %r; ignoring it", name)
         return None
+    args = fill_defaults(sk, args, ctx.state.get("heard") or command)
     if sk.run_args is not None:
         return _run_with_args(ctx, sk, args)
     phrase = canonical(sk, args)

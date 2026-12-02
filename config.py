@@ -268,12 +268,20 @@ SAMPLES_DIR = _path("SAMPLES_DIR", "data/samples")       # "record samples" save
 
 # Natural-language actions: when no command pattern matches, the AI may pick a skill (tool calling)
 AI_ROUTING = _bool("AI_ROUTING", True)
-AI_ROUTER_MODEL = _str("AI_ROUTER_MODEL")             # empty = AI_MODEL
+AI_ROUTER_MODEL = _str("AI_ROUTER_MODEL")             # empty = on Groq GROQ_ROUTER_MODEL, elsewhere AI_MODEL
+# After a malformed tool call that can't be repaired and fails again, one more try on this model (empty: on Groq
+# GROQ_ROUTER_FALLBACK, elsewhere none). Chat keeps AI_MODEL (the best Hinglish one).
+AI_ROUTER_FALLBACK_MODEL = _str("AI_ROUTER_FALLBACK_MODEL")
+GROQ_ROUTER_MODEL = "openai/gpt-oss-20b"        # benchmarked 2026-12-02 (scratch benchmark, 40 routing commands)
+GROQ_ROUTER_FALLBACK = "openai/gpt-oss-120b"
 AI_ROUTER_TIMEOUT = _float("AI_ROUTER_TIMEOUT", 4.0)  # seconds; on timeout it's treated as normal chat
 
 # Backup AI: if the main AI (Groq) is rate-limited, down, times out or rejects its key/model, the same request
 # is retried once on Gemini. After Groq's DAILY limit, Gemini goes first until midnight IST. Empty key = no backup.
 GEMINI_API_KEY = _str("GEMINI_API_KEY")
+# Take turns: one AI call on the main AI (Groq), the next on Gemini, and so on, so neither runs out of its
+# per-minute tokens. Each call still falls over to the other if it fails.
+AI_ALTERNATE = _bool("AI_ALTERNATE", True)
 GEMINI_MODEL = _str("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_ROUTER_TIMEOUT = _float("GEMINI_ROUTER_TIMEOUT", 8.0)  # Gemini is slower at picking an action than Groq
 

@@ -57,6 +57,7 @@ CATEGORIES = {
                                    "undo", "history", "what's playing", "now playing"}),
     "windows": ("windows", {"windows", "window", "switch", "switching", "minimize", "maximize", "snap", "desktops",
                             "virtual desktops", "full screen", "screen", "screens", "monitor"}),
+    "editing": ("editing", {"editing", "edit", "edit text", "delete text", "replace", "bold", "save as"}),
     "keyboard": ("typing and keyboard", {"typing and keyboard", "typing", "type", "keyboard", "keys", "shortcuts",
                                          "clipboard", "copy", "paste", "tabs", "scroll"}),
     "files": ("files", {"files", "file", "folders", "folder", "documents", "downloads", "resume", "find files",

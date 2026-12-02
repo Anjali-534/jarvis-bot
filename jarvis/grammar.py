@@ -165,6 +165,7 @@ def fix(text, user_female=None, me_female=None):
     neutral_user = user_female is None and persona.user_is_neutral()  # neutral: leave words about the user alone
     user_female = persona.user_is_female() if user_female is None else user_female
     me_female = persona.voice_is_female() if me_female is None else me_female
+    text = fix_imperatives(text)
     tokens = _WORD.findall(text)
     words = [t.lower() for t in tokens if t[0].isalpha()]
     if not _is_hinglish(words):
@@ -239,6 +240,58 @@ def fix(text, user_female=None, me_female=None):
             if new and new != word:
                 changed[index] = _match_case(tokens[index], new)
     return "".join(changed)
+
+
+# ---------------------------------------------------------------- tu / tum imperatives
+TU_WORDS = {"tu", "too", "tujhe", "tujhko", "tera", "teri", "tere", "tune"}
+TUM_WORDS = {"tum", "tumhe", "tumhein", "tumko", "tumhara", "tumhari", "tumhare", "tumne", "aap", "aapko", "aapka",
+             "aapki", "aapke", "aapne", "ap"}
+# tum imperative -> tu imperative ("karo" -> "kar"); "-ao" verbs drop the o ("dabao" -> "daba")
+TU_IMPERATIVE = {"karo": "kar", "dekho": "dekh", "likho": "likh", "suno": "sun", "bolo": "bol", "chalo": "chal",
+                 "ruko": "ruk", "rakho": "rakh", "socho": "soch", "padho": "padh", "kholo": "khol", "bhejo": "bhej",
+                 "baitho": "baith", "chhodo": "chhod", "chodo": "chhod", "pakdo": "pakad", "dhoondho": "dhoondh",
+                 "dhundho": "dhundh", "jao": "ja", "aao": "aa", "khao": "kha", "piyo": "pi", "pio": "pi",
+                 "nikalo": "nikal", "milo": "mil", "maaro": "maar", "maro": "maar", "jodo": "jod", "todo": "tod",
+                 "badlo": "badal", "pucho": "puchh", "poocho": "poochh", "samjho": "samajh", "bacho": "bach"}
+LIGHT_VERBS = {"lo": "le", "do": "de"}  # "kar lo" -> "kar le", "bata do" -> "bata de"
+_CLAUSE_END = {"aur", "toh", "to", "phir", "fir", "na", "yaar", "please", "bas"}
+_SENTENCE = re.compile(r"[^.!?\n]+[.!?\n]*")
+
+
+def _tu_sentence(sentence):
+    tokens = _WORD.findall(sentence)
+    lowered = [t.lower() for t in tokens]
+    words = [i for i, t in enumerate(tokens) if t[0].isalpha()]
+    for pos, index in enumerate(words):
+        word = lowered[index]
+        nxt = lowered[words[pos + 1]] if pos + 1 < len(words) else None
+        gap = "".join(tokens[index + 1:words[pos + 1]]) if pos + 1 < len(words) else ""
+        at_end = nxt is None or nxt in _CLAUSE_END or bool(_BOUNDARY.search(gap))
+        new = None
+        if word in LIGHT_VERBS and pos > 0 and at_end and lowered[words[pos - 1]] not in TUM_WORDS:
+            new = LIGHT_VERBS[word]            # "delete kar lo" -> "delete kar le"
+        elif word in TU_IMPERATIVE:
+            new = TU_IMPERATIVE[word]
+        elif len(word) >= 5 and word.endswith("ao") and at_end:
+            new = word[:-1]                    # "dabao" -> "daba", "hatao" -> "hata"
+        if new:
+            tokens[index] = _match_case(tokens[index], new)
+    return "".join(tokens)
+
+
+def fix_imperatives(text):
+    """The reply calls the user "tu" but tells them to do things in the tum form ("Tu delete kar lo"): use the tu
+    form ("Tu delete kar le"). Sentences that say tum/aap themselves are left alone."""
+    if not text:
+        return text
+    words = {w.lower() for w in re.findall(r"[A-Za-z]+", text)}
+    if not words & TU_WORDS:
+        return text
+    out = []
+    for sentence in _SENTENCE.findall(text) or [text]:
+        own = {w.lower() for w in re.findall(r"[A-Za-z]+", sentence)}
+        out.append(sentence if own & TUM_WORDS else _tu_sentence(sentence))
+    return "".join(out)
 
 
 def _about_user(word, prev, lowered, pos):

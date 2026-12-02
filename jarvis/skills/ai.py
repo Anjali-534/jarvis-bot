@@ -52,8 +52,18 @@ def system_prompt():
         + length + persona.ai_style() +
         "Follow-ups like 'aur?', 'kyun?', 'uska kya?' refer to the conversation so far. "
         "Never say you can't search, browse or use the internet: Jarvis looks things up online. For live facts "
-        "(prices, news, scores, people, current events) don't guess; say you'll check online."
+        "(prices, news, scores, people, current events) don't guess; say you'll check online. "
+        + _capabilities()
     )
+
+
+def _capabilities():
+    from jarvis import intent
+
+    try:
+        return intent.capability_text()
+    except Exception:  # never let the list break a chat reply
+        return ""
 
 
 KEY_WORDS = ("api key", "auth key", "api_key_invalid", "access_token_type_unsupported", "unauthenticated")
@@ -435,6 +445,8 @@ def backup_label():
 
 def _answered_by(which):
     global _on_backup, _backup_pending
+    if alternating() and not backup_until():
+        return  # taking turns on purpose: nothing to announce
     if which == "backup" and not _on_backup:
         _on_backup, _backup_pending = True, True
         log.warning("[ai] switching to the backup AI, %s", backup_label())
@@ -443,15 +455,27 @@ def _answered_by(which):
         log.warning("[ai] back on the main AI, %s", main_label())
 
 
+_turn = {"next": 0}
+
+
+def alternating():
+    return config.AI_ALTERNATE and has_backup()
+
+
 def failover(main, backup, what="chat"):
     """Call main(); if it fails in a way the backup might not (rate limit, 5xx, timeout, key or model error),
     call backup() once. Each returns (status, result). After a daily-limit 429, backup() goes first until
-    midnight IST (main() is still tried if the backup fails). Raises BothFailed if neither answers.
+    midnight IST (main() is still tried if the backup fails). With AI_ALTERNATE, calls take turns: Groq, then
+    Gemini, then Groq... (each still falls over to the other). Raises BothFailed if neither answers.
     """
     if not has_backup():
         return main()
     sticky = backup_until()
-    order = [("backup", backup), ("main", main)] if sticky else [("main", main), ("backup", backup)]
+    first_backup = sticky
+    if alternating() and not sticky:
+        first_backup = _turn["next"] % 2 == 1
+        _turn["next"] += 1
+    order = [("backup", backup), ("main", main)] if first_backup else [("main", main), ("backup", backup)]
     for which, call in order:
         label = backup_label() if which == "backup" else main_label()
         try:
@@ -668,6 +692,10 @@ def ai(ctx, command, match=None):
                 if intent.reroute_to_web(ctx, command) or spoken:
                     return ""  # the web search answered (or part of a reply was already spoken)
                 return None
+            if not spoken and intent.says_cant_text(text):  # "main delete nahi kar sakta": Jarvis can, so do it
+                handled = intent.reroute_capable(ctx, command, said=text)
+                if handled:
+                    return ""
             if getattr(ctx.voice, "_hushed", False):
                 break  # barge-in: stop reading the rest
             ctx.say(text, wait=False)  # speak this sentence while the next one is still being generated
