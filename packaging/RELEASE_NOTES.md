@@ -1,14 +1,17 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English or Hinglish: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.1.0: safer, more reliable WhatsApp messages
-- **Saved numbers open the chat directly.** If Jarvis knows the number (your Jarvis contacts or Google Contacts), it opens the chat by number, with no searching. When it does have to search, it offers once to save the number for next time.
-- **Nothing is sent without your yes.** The message is pasted into the box (your clipboard is put back afterwards) and read back. Then Jarvis asks "Riya ko bhejun: 'Main late hoon'?" and only sends on yes. After sending, it checks the message really arrived in that chat and says "Bhej diya ✓", or tells you what went wrong. On no, it clears the message box.
-- **It stops if you start using the laptop.** Before every click, paste and Enter, WhatsApp must be in front with the right chat open. If not, Jarvis stops and asks "Phir bolun?" instead of typing into the wrong place.
-- **Better Hinglish:** "Riya Didi ko message likho hi", "unko bhi bhej", "khud ko message bhej …". If the search finds several chats, it asks which one. If you pause, "Kya bolna hai?" waits longer before giving up.
-- **Locked chats stay locked.** Jarvis never types a secret code. If WhatsApp was closed to the tray, Jarvis brings it back.
-- Follow-ups go to the app you're using: after "open WhatsApp", saying "now search Riya" searches WhatsApp, not the web.
+### What's new in 1.1.1: Jarvis does it instead of explaining it
+- **Any Windows setting, done for you.** "Chrome ko default browser bana do", "taskbar left mein kar", "night light on kar", "notifications band kar", "startup se Spotify hata do", "mouse speed badha", "screen timeout 10 minute kar", "wallpaper badal do sunset", "language Hindi add kar", "Bluetooth device boAt connect kar", "Windows update check kar", "storage kitna bacha hai". Jarvis opens the right page, changes the setting and checks that it worked. It asks first before bigger changes (default browser, startup apps, timeouts, adding a language), and "undo that" puts things back. If Windows insists on doing something itself, Jarvis opens that exact page and tells you which button to press.
+- **Every Settings page by name.** "Display settings kholo", "VPN settings", "startup apps settings khol"... about 150 pages, in English or Hinglish.
+- **Install and remove apps.** "Install VLC", "Spotify install kar", "uninstall Zoom", "update all my apps", "is VLC installed?". Jarvis shows you the exact app before installing it and keeps listening while it installs.
+- **Editing by voice.** In any app: "delete last word", "ye line hata do", "sab delete kar do", "backspace 5 times", "replace hello with hi", "make this bold", "save as shopping list". For files: "delete this file" (the one selected in File Explorer, to the Recycle Bin), "notes.txt mein 5 ko 6 kar de" (a backup is kept). "Undo that" reverses any of it.
+- **No more "main nahi kar sakta".** If the AI says it can't do something Jarvis can, Jarvis does it anyway (after asking, when it matters). Commands the AI garbled now still get done, and Jarvis uses Groq and Gemini in turns so it runs out of free AI less often.
+- **Typing is exact.** "Type ..." now pastes the text in one go (your clipboard is put back), so no more missing or repeated letters in Notepad.
+- Hinglish replies use "tu" forms consistently ("Tu delete kar le", not "Tu delete kar lo").
 
-Already on 1.0.0? The next time Jarvis starts (it checks at most once a day), it shows **Update available** in the tray menu and a notification. Click it to download and run this installer; your settings and data are kept.
+1.1.0 made WhatsApp messages safer: saved numbers open the chat directly, and nothing is sent without your "haan".
+
+Already have Jarvis? The next time Jarvis starts (it checks at most once a day), it shows **Update available** in the tray menu and a notification. Click it to download and run this installer; your settings and data are kept.
 
 ### Highlights
 - **Contacts that sync:** "save contact Riya 98765 43210". With Google connected, the contact also goes to Google Contacts and appears on your phone.
@@ -17,7 +20,7 @@ Already on 1.0.0? The next time Jarvis starts (it checks at most once a day), it
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.1.0.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup-1.1.1.exe** below and run it. It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 
