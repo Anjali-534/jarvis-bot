@@ -160,9 +160,10 @@ def make(text, today=None):
     return entry
 
 
-def add(text, today=None):
+def add(text, today=None, **extra):
+    """Save a memory. extra: e.g. source="learned" for what Jarvis picked up on its own (jarvis.learning)."""
     data = load()
-    entry = {"id": f"m{data['next_id']}", **make(text, today)}
+    entry = {"id": f"m{data['next_id']}", **make(text, today), **extra}
     data["next_id"] += 1
     data["memories"].append(entry)
     save(data)
@@ -466,6 +467,12 @@ def forget_memory(ctx, command, match):
         return None  # "forget our conversation": the AI's chat memory
     if re.match(r"^(?:delete|remove|erase)\b", command) and not re.search(r"\bmemory\b", command):
         return None  # "delete notes.txt": files
+    if not topic or re.fullmatch(r"(?:that|it|this|ye|yeh|woh|wo|that one)", topic):
+        from jarvis import learning
+
+        learned = learning.forget_last()  # "forget that" right after Jarvis learned something on its own
+        if learned:
+            return f"Theek hai, bhool gaya: {learned}" if persona.hinglish() else f"Okay, forgotten: {learned}"
     data = memories()
     if not data:
         return persona.line("memory_empty")
@@ -601,13 +608,15 @@ def _topics(text):
     return {name for name, vocab in TOPICS.items() if found & vocab}
 
 
-def context_for(question, count=CONTEXT_COUNT):
-    """The memories worth telling the AI for this question (empty if none are relevant)."""
+def context_for(question, count=CONTEXT_COUNT, learned=True):
+    """The memories worth telling the AI for this question (empty if none are relevant). learned=False: only what
+    you asked to remember (the routing prompt; learned facts go to the chat prompt, within its own budget)."""
     try:
-        ranked = [m for s, m in rank(question) if s >= CONTEXT_MATCH]
+        items = memories() if learned else [m for m in memories() if m.get("source") != "learned"]
+        ranked = [m for s, m in rank(question, items) if s >= CONTEXT_MATCH]
         asked_topics = _topics(question)
         if asked_topics and len(ranked) < count:  # same topic, different words (food, music, films...)
-            for m in memories():
+            for m in items:
                 if m not in ranked and not m.get("sensitive") and _topics(m["text"]) & asked_topics:
                     ranked.append(m)
         ranked = ranked[:count]

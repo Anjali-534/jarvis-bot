@@ -443,7 +443,12 @@ def user_is_neutral():
 
 
 def hinglish():
-    return (config.LANGUAGE or "english").lower().startswith("hi")
+    language = (config.LANGUAGE or "english").lower()
+    if language == "auto":  # follow the user's latest message (profile.note_language)
+        from jarvis import profile
+
+        return bool(profile.detected_hinglish())
+    return language.startswith("hi")
 
 
 def casual():

@@ -209,6 +209,16 @@ Jarvis remembers things for good, like a friend. Memories are kept in `data/memo
 - Never saved: passwords, OTPs, PINs, card and bank numbers, Aadhaar, PAN ("Ye mat bata mujhe yaar, kahin safe jagah rakh").
 - Health and sad personal memories are never brought up unless you bring the topic up first.
 
+## Learning from you
+- "What have you learned about me" / "tune mere baare mein kya seekha": a short summary out loud, the full list in the terminal (and Settings > Learned)
+- "Forget that" / "ye mat yaad rakh": forgets what was just learned
+- "Pause learning" / "learning band kar", "resume learning" / "learning chalu kar"
+- "Reset everything you learned" (asks first; what you asked it to "yaad rakhna" stays), "export what you learned"
+- Corrections: right after Jarvis does something, "nahi, mera matlab tha open notepad" / "I meant ..." / "galat" (then it asks). Next time the same words do the right thing.
+- Your words: "jab main office folder bolun to D:\Work samajhna" / "when I say mummy I mean Mummy Ji"
+- Writing style (turn it on in Settings > Learned first): "update my writing style", "Riya ko mere style mein reply likh"
+- Telegram: `/profile` shows your profile and photo
+
 ## Notes, reminders and alarms
 - "Take a note buy milk" / "note down the meeting is at 5" / "ek note bana doodh lana hai"
 - "Read my notes" / "clear my notes" (asks first)

@@ -60,6 +60,20 @@ def _no_real_laptop_control(monkeypatch, tmp_path, forbidden):
     from jarvis import budget
 
     budget.reset()  # no Groq token budget carried over between tests
+    from jarvis import learning, profile
+
+    learning.flush_events()
+    learning._state.clear()
+    learning._state.update(since_extract=0, last_action=None, last_learned=None)
+    learning._cache.update(key=None, data=None, checked=0)
+    learning._recent.clear()
+    learning._style_buffer.clear()
+    profile._detected["hinglish"] = None
+    monkeypatch.setattr(config, "LEARN_CONVERSATIONS", False)  # no background AI calls unless a test asks
+    monkeypatch.setattr(config, "SUGGEST_ROUTINES", False)     # no surprise questions
+    monkeypatch.setattr(config, "LEARN_WRITING_STYLE", False)
+    for key in ("WORK", "WORK_DETAIL", "ABOUT_ME", "CUSTOM_INSTRUCTIONS"):
+        monkeypatch.setattr(config, key, "")
     monkeypatch.setattr(app_index, "scan_shortcuts", lambda: [])
     monkeypatch.setattr(app_index, "scan_store_apps", lambda: [])
     monkeypatch.setattr(app_index, "sleep", lambda s: None)

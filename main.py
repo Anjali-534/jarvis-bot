@@ -60,6 +60,9 @@ def main(argv=None):
     from jarvis import crash
 
     crash.install()  # errors anywhere are written to a crash log, background threads included
+    from jarvis import profile
+
+    profile.migrate_env()  # the name used to live in .env: settings.json (the Profile) holds it now
     if args.setup or args.settings:
         from jarvis.gui.setup_window import run_settings, run_wizard
 

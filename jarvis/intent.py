@@ -375,11 +375,13 @@ _static = {}
 def _static_text():
     """The routing prompt's unchanging part (name, rules, abilities, style), built once per settings and sent first
     so Groq's prompt cache can reuse it."""
-    key = (config.ASSISTANT_NAME, config.USER_NAME, persona.ai_style(brief=True))
+    from jarvis import profile
+
+    key = (config.ASSISTANT_NAME, config.USER_NAME, persona.ai_style(brief=True), profile.prompt_text(brief=True))
     if _static.get("key") != key:
         _static.update(key=key, text=(
             f"You are {config.ASSISTANT_NAME}, voice assistant on {config.USER_NAME}'s laptop in India. " + RULES
-            + "\n" + capability_text(short=True) + "\nStyle for reply: " + key[2]))
+            + "\n" + capability_text(short=True) + "\nStyle for reply: " + key[2] + (f"\n{key[3]}" if key[3] else "")))
     return _static["text"]
 
 
@@ -391,8 +393,12 @@ def system_text(ctx):
     from jarvis.skills import memory
 
     recent = _context(ctx)
-    remembered = memory.context_for(ctx.state.get("heard") or "", count=3)  # only when they're relevant
+    from jarvis import learning
+
+    remembered = memory.context_for(ctx.state.get("heard") or "", count=2, learned=False)  # only when relevant
+    learned = learning.context_for(ctx.state.get("heard") or "", learning.ROUTING_CHARS, routing=True)
     return (_static_text() + f"\nNow: {datetime.now():%a %d %b %Y %I:%M %p}." + remembered
+            + (f"\n{learned}" if learned else "")
             + (f"\n\nRecent conversation:\n{recent}" if recent else ""))
 
 

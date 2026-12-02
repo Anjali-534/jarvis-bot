@@ -142,7 +142,14 @@ def set_alarm(ctx, command, match):
         return None  # "remind me" is the quieter reminder
     parsed = alarms.parse(command)
     if parsed is None:
-        answer = ctx.ask(hl("Kitne baje ka alarm lagaun?", "What time should I set the alarm for?"))
+        from jarvis import learning
+        from jarvis.router import is_yes
+
+        usual = learning.usual_alarm_time()  # the time you set most often (habits)
+        answer = ctx.ask(hl(f"Roz wala {usual} ka lagaun? Ya kitne baje?" if usual else "Kitne baje ka alarm lagaun?",
+                            f"Your usual {usual}? Or what time?" if usual else "What time should I set the alarm for?"))
+        if usual and answer and is_yes(answer):
+            answer = usual
         parsed = alarms.parse(f"{command} {answer}") if answer else None
         if parsed is None:
             return hl("Time samajh nahi aaya. Aise bolo: alarm laga 6:30 baje.",

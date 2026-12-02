@@ -108,13 +108,36 @@ class Section:
 
 # ---------------------------------------------------------------- 1. you
 class ProfileSection(Section):
-    title = "About you"
-    hint = "So Jarvis knows what to call you, which Hindi verb forms to use, and where you are (weather, air quality)."
+    title = "Profile"
+    hint = ("What Jarvis knows about you and how it should talk to you. Short and to the point works best: it goes "
+            "into every AI request (about 150 words at most).")
 
     def build(self):
+        from jarvis import profile
+
         v = self.app.values
-        self.name = self.entry("USER_NAME", "Your name", v.get("USER_NAME", ""))
-        self.nickname = self.entry("NICKNAME", "What should Jarvis call you? (optional)", v.get("NICKNAME", ""))
+        photo_row = self.ctk.CTkFrame(self.frame, fg_color="transparent")
+        photo_row.pack(anchor="w", padx=16, pady=(8, 2))
+        self.photo = self.ctk.CTkLabel(photo_row, text="No photo", width=96, height=96)
+        self.photo.pack(side="left")
+        photo_buttons = self.ctk.CTkFrame(photo_row, fg_color="transparent")
+        photo_buttons.pack(side="left", padx=12)
+        self.ctk.CTkButton(photo_buttons, text="Choose photo...", command=self.pick_photo, width=150).pack(pady=2)
+        self.ctk.CTkButton(photo_buttons, text="Remove", command=self.remove_photo, width=150,
+                           fg_color="gray").pack(pady=2)
+        self.photo_status = self.status()
+        self.photo_status.configure(text="PNG, JPEG or WebP, up to 10 MB. It's cropped to a square.")
+        self.show_photo()
+        self.name = self.entry("USER_NAME", "Full name", v.get("USER_NAME", ""))
+        self.nickname = self.entry("NICKNAME", "What should Jarvis call you?", v.get("NICKNAME", ""))
+        self.work = self.choice("What best describes your work?", profile.WORKS, v.get("WORK", ""))
+        self.work_detail = self.entry("WORK_DETAIL", "More about your work (optional)", v.get("WORK_DETAIL", ""),
+                                      placeholder="e.g. I build a logistics app")
+        self.about = self.textbox("ABOUT_ME", "About you (optional): anything Jarvis should know",
+                                  v.get("ABOUT_ME", ""))
+        self.instructions = self.textbox("CUSTOM_INSTRUCTIONS", "How should Jarvis respond?",
+                                         v.get("CUSTOM_INSTRUCTIONS", ""),
+                                         placeholder="e.g. Hinglish, short answers, be funny, no emojis")
         self.gender = self.choice("Gender (for Hindi grammar: 'tu kaisi hai' / 'tu kaisa hai')", logic.GENDERS,
                                   v.get("USER_GENDER", "neutral"))
         self.city = self.entry("DEFAULT_LOCATION", "City or pincode", v.get("DEFAULT_LOCATION", ""),
@@ -122,11 +145,71 @@ class ProfileSection(Section):
         self.found = self.status()
         self.buttons(("Check on the map", self.check_city))
         self.language = self.choice("Language", logic.LANGUAGES, v.get("LANGUAGE", "english"))
+        self.label("What Jarvis learns from you (and the switches for it) is in the Learned tab.")
         self.checked = {}
+
+    def textbox(self, key, label, value="", placeholder=""):
+        """A multi-line box with a live 'n / 500' count."""
+        from jarvis import profile
+
+        self.label(label)
+        box = self.ctk.CTkTextbox(self.frame, width=420, height=80, wrap="word")
+        box.insert("1.0", value or "")
+        box.pack(anchor="w", padx=16, pady=(2, 0))
+        count = self.ctk.CTkLabel(self.frame, text="")
+        count.pack(anchor="w", padx=16)
+        if placeholder and not value:
+            count.configure(text=placeholder)
+
+        def update(_=None):
+            n = len(box.get("1.0", "end").strip())
+            count.configure(text=f"{n} / {profile.MAX_TEXT}", text_color="#d9534f" if n > profile.MAX_TEXT else None)
+
+        box.bind("<KeyRelease>", update)
+        self.errors[key] = count
+        return box
+
+    def show_photo(self):
+        from jarvis import profile
+
+        image = _safe(lambda: profile.circle(96), None)
+        if image is None:
+            self.photo.configure(image=None, text="No photo")
+            return
+        self._photo_image = self.ctk.CTkImage(light_image=image, dark_image=image, size=(96, 96))
+        self.photo.configure(image=self._photo_image, text="")
+
+    def pick_photo(self):
+        from jarvis import profile
+
+        path = filedialog.askopenfilename(title="Choose a profile photo",
+                                          filetypes=[("Photos", "*.png *.jpg *.jpeg *.webp")])
+        if not path:
+            return
+        try:
+            profile.save_photo(path)
+        except profile.ProfileError as exc:
+            self.photo_status.configure(text=str(exc))
+            return
+        self.photo_status.configure(text="Photo saved.")
+        self.show_photo()
+        self.app.refresh_header()
+
+    def remove_photo(self):
+        from jarvis import profile
+
+        profile.remove_photo()
+        self.show_photo()
+        self.app.refresh_header()
 
     def raw(self):
         return {"USER_NAME": self.name.get(), "NICKNAME": self.nickname.get(), "USER_GENDER": self.gender(),
                 "DEFAULT_LOCATION": self.city.get(), "LANGUAGE": self.language()}
+
+    def profile_fields(self):
+        return {"WORK": self.work(), "WORK_DETAIL": self.work_detail.get(),
+                "ABOUT_ME": self.about.get("1.0", "end").strip(),
+                "CUSTOM_INSTRUCTIONS": self.instructions.get("1.0", "end").strip()}
 
     def check_city(self):
         self.found.configure(text="Checking...")
@@ -147,11 +230,16 @@ class ProfileSection(Section):
             self.found.configure(text="Saved; I'll look it up when you're online.")
 
     def collect(self):
+        from jarvis import profile
+
         raw = self.raw()
         if self.checked.get("DEFAULT_LOCATION") == raw["DEFAULT_LOCATION"].strip():  # already checked
             clean, errors = logic.validate_profile(raw, geocode=lambda _: _Place(self.checked))
         else:
             clean, errors = logic.validate_profile(raw)
+        more, more_errors = profile.validate(self.profile_fields())
+        clean.update({k: v for k, v in more.items() if not k.startswith("LEARN_") and k != "SUGGEST_ROUTINES"})
+        errors.update(more_errors)
         self.show_errors(errors)
         return clean, errors
 
@@ -401,6 +489,108 @@ class WakeSection(Section):
         return {"WAKE_LEVEL": self.level()}, {}
 
 
+# ---------------------------------------------------------------- Learned (Settings only)
+LEARN_SWITCHES = {
+    "LEARN_CONVERSATIONS": "Learn from conversations (people, places, likes, routines you mention)",
+    "LEARN_CORRECTIONS": "Learn from corrections and your words ('nahi, mera matlab tha...')",
+    "LEARN_HABITS": "Learn my habits (usual times, apps, contacts, files)",
+    "SUGGEST_ROUTINES": "Suggest routines (at most once a week)",
+    "LEARN_WRITING_STYLE": "Learn my writing style from MY OWN sent messages (Gmail sent, WhatsApp I send via Jarvis). "
+                           "Only a short style summary is kept, never the messages. Off unless you turn it on.",
+}
+
+
+class LearnedSection(Section):
+    title = "What Jarvis learned"
+    hint = ("Everything here stays on this PC (in the data folder). Delete anything, pin what matters, or pause "
+            "learning. Things you asked Jarvis to 'yaad rakhna' are kept separately and aren't touched here.")
+    settings_only = True  # not a step of the first-run wizard
+
+    def build(self):
+        from jarvis import profile
+
+        v = self.app.values
+        self.switches = {}
+        for key, text in LEARN_SWITCHES.items():
+            switch = self.ctk.CTkSwitch(self.frame, text=text)
+            value = v.get(key, profile.LEARNING_SWITCHES[key])
+            if str(value).lower() in ("true", "1", "yes", "on"):
+                switch.select()
+            switch.pack(anchor="w", padx=16, pady=4)
+            self.switches[key] = switch
+        self.state = self.status()
+        self.buttons(("Refresh", self.refresh), ("Export to Documents", self.export), ("Pause / resume", self.toggle),
+                     ("Reset all", self.reset))
+        self.list = self.ctk.CTkFrame(self.frame, fg_color="transparent")
+        self.list.pack(fill="x", padx=8, pady=4)
+        self.refresh()
+
+    def refresh(self):
+        from jarvis import learning
+
+        for child in self.list.winfo_children():
+            child.destroy()
+        found = _safe(learning.items, [])
+        self.state.configure(text=(f"{len(found)} things learned." if found else "Nothing learned yet.")
+                             + (" Learning is paused." if _safe(learning.paused, False) else ""))
+        for item in sorted(found, key=lambda i: (not i["pinned"], i["type"])):
+            row = self.ctk.CTkFrame(self.list)
+            row.pack(fill="x", pady=2)
+            text = ("📌 " if item["pinned"] else "") + f"[{item['type']}] {item['text']}"
+            self.ctk.CTkLabel(row, text=text, wraplength=380, justify="left").pack(side="left", padx=8, pady=4)
+            self.ctk.CTkButton(row, text="Delete", width=60, fg_color="gray",
+                               command=lambda i=item: self.delete(i)).pack(side="right", padx=2)
+            if item["type"] in ("fact", "correction", "alias"):
+                self.ctk.CTkButton(row, text="Edit", width=50, command=lambda i=item: self.edit(i)).pack(side="right",
+                                                                                                        padx=2)
+                self.ctk.CTkButton(row, text="Unpin" if item["pinned"] else "Pin", width=50,
+                                   command=lambda i=item: self.pin(i)).pack(side="right", padx=2)
+
+    def delete(self, item):
+        from jarvis import learning
+
+        learning.delete_item(item["id"])
+        self.refresh()
+
+    def pin(self, item):
+        from jarvis import learning
+
+        learning.pin_item(item["id"], not item["pinned"])
+        self.refresh()
+
+    def edit(self, item):
+        from jarvis import learning
+
+        dialog = self.ctk.CTkInputDialog(text=f"Change: {item['text']}", title="Edit what Jarvis learned")
+        text = dialog.get_input()
+        if text:
+            learning.edit_item(item["id"], text)
+            self.refresh()
+
+    def export(self):
+        from jarvis import learning
+
+        path = _safe(learning.export, None)
+        self.state.configure(text=f"Saved to {path}" if path else "Couldn't export.")
+
+    def toggle(self):
+        from jarvis import learning
+
+        learning.set_paused(not learning.paused())
+        self.refresh()
+
+    def reset(self):
+        from jarvis import learning
+
+        if messagebox.askyesno("Reset", "Erase everything Jarvis learned on its own? What you asked it to remember "
+                                        "stays."):
+            learning.reset()
+            self.refresh()
+
+    def collect(self):
+        return {key: bool(switch.get()) for key, switch in self.switches.items()}, {}
+
+
 # ---------------------------------------------------------------- 4. AI
 class AISection(Section):
     title = "AI brain (optional)"
@@ -529,8 +719,10 @@ class StartupSection(Section):
         return {"START_WITH_WINDOWS": bool(self.switch.get())}, {}
 
 
-SECTIONS = [ProfileSection, AssistantSection, MicSection, WakeSection, AISection, ConnectionsSection, StartupSection]
-TAB_NAMES = ["You", "Assistant", "Microphone", "Hey Jarvis", "AI brain", "Connections", "Startup & data"]
+SECTIONS = [ProfileSection, AssistantSection, MicSection, WakeSection, LearnedSection, AISection, ConnectionsSection,
+            StartupSection]
+TAB_NAMES = ["Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "AI brain", "Connections",
+             "Startup & data"]
 
 
 def _safe(fn, default):
@@ -566,7 +758,7 @@ class SetupApp:
     def _build_wizard(self):
         self.body = self.ctk.CTkFrame(self.root, fg_color="transparent")
         self.body.pack(fill="both", expand=True)
-        self.sections = [cls(self, self.body) for cls in SECTIONS]
+        self.sections = [cls(self, self.body) for cls in SECTIONS if not getattr(cls, "settings_only", False)]
         bar = self.ctk.CTkFrame(self.root, fg_color="transparent")
         bar.pack(fill="x", padx=16, pady=12)
         self.step_label = self.ctk.CTkLabel(bar, text="")
@@ -607,7 +799,32 @@ class SetupApp:
         if self.step:
             self.show(self.step - 1)
 
+    def _build_header(self):
+        """Your photo and name at the top of Settings."""
+        self.header = self.ctk.CTkFrame(self.root, fg_color="transparent")
+        self.header.pack(fill="x", padx=16, pady=(10, 0))
+        self.header_photo = self.ctk.CTkLabel(self.header, text="", width=48, height=48)
+        self.header_photo.pack(side="left")
+        self.header_name = self.ctk.CTkLabel(self.header, text="", font=self.ctk.CTkFont(size=16, weight="bold"))
+        self.header_name.pack(side="left", padx=10)
+        self.refresh_header()
+
+    def refresh_header(self):
+        from jarvis import profile
+
+        if not hasattr(self, "header_photo"):
+            return
+        image = _safe(lambda: profile.circle(48), None)
+        if image is not None:
+            self._header_image = self.ctk.CTkImage(light_image=image, dark_image=image, size=(48, 48))
+            self.header_photo.configure(image=self._header_image, text="")
+        else:
+            self.header_photo.configure(image=None, text="👤")
+        name = self.values.get("NICKNAME") or self.values.get("USER_NAME") or ""
+        self.header_name.configure(text=name)
+
     def _build_tabs(self):
+        self._build_header()
         tabs = self.ctk.CTkTabview(self.root)
         tabs.pack(fill="both", expand=True, padx=8, pady=8)
         for name, cls in zip(TAB_NAMES, SECTIONS):

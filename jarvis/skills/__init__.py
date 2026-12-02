@@ -33,7 +33,7 @@ To add an integration, create jarvis/skills/<name>.py with @skill handlers and a
 """
 # whatsapp sits before gmail because gmail imports it (that's always been the effective order)
 ORDER = [
-    "alarms", "general", "conversation", "contacts", "memory", "app_agent", "notes", "history", "media_session", "whatsapp", "gmail", "calendar", "settings_agent", "settings_control", "spotify",
+    "alarms", "general", "conversation", "learn", "contacts", "memory", "app_agent", "notes", "history", "media_session", "whatsapp", "gmail", "calendar", "settings_agent", "settings_control", "spotify",
     "browse", "routines", "editing", "keyboard_control", "windows", "files", "system", "web", "vscode", "winget", "app_index", "apps",
     "weather", "aqi", "facts", "web_questions", "knowledge", "ai",
     "briefing",  # last: "good morning" falls through from the plain greeting
@@ -41,7 +41,7 @@ ORDER = [
 
 from jarvis.skills import (  # noqa: E402,F401
     alarms, app_agent, contacts, general, memory, notes, history, media_session, gmail, calendar, settings_control, spotify, browse, routines,
-    editing, settings_agent, winget, conversation,
+    editing, settings_agent, winget, conversation, learn,
     keyboard_control, windows, files, system, web, whatsapp, vscode, app_index, apps, weather, aqi, facts,
     web_questions, knowledge, ai, briefing,
 )

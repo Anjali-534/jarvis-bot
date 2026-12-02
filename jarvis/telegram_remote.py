@@ -67,6 +67,7 @@ HELP = (
     "I'm Jarvis on your laptop. Text me anything you'd say out loud: 'open chrome', 'volume 30', 'what's playing', "
     "'Dhruv ka birthday kab hai?', 'petrol price today', or just chat. Voice notes work too.\n\n"
     "/status: battery, charging, CPU, RAM, disk\n"
+    "/profile: your profile (photo, name, how Jarvis should reply)\n"
     "/screenshot: a screenshot (asks first)\n"
     "/unpair: stop this chat controlling the laptop\n\n"
     "I reply here and stay quiet on the laptop; add 'laptop pe bol' or 'say it out loud' to hear it there. "
@@ -347,6 +348,9 @@ class Remote:
         if command == "/unpair":
             self._spawn(self._unpair)
             return
+        if command == "/profile":
+            self._spawn(self._send_profile)
+            return
         if SCREENSHOT.search(text):
             self._spawn(self._screenshot)
             return
@@ -500,6 +504,16 @@ class Remote:
             self.send(f"I couldn't send {path.name}: Telegram didn't take it.")
             return
         actions.record(f"Sent {path} to the paired Telegram chat")
+
+    def _send_profile(self):
+        """Settings > Profile, here: the photo (if any) with who you are and how Jarvis replies to you."""
+        from jarvis import profile
+
+        text = profile.prompt_text() or "No profile yet: fill it in on the laptop (tray > Settings > Profile)."
+        if profile.photo_path().exists():
+            self.transport.photo(self.chat, str(profile.photo_path()), text[:1000])
+        else:
+            self.send(text)
 
     def _screenshot(self):
         if not self.voice_confirm("The screen may show private things (chats, tabs, emails). Send a screenshot?"):

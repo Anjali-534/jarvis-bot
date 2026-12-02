@@ -232,10 +232,14 @@ def choose_chat(ctx, query, names):
         return exact[0]
     if len(names) == 1:
         return 0
-    top = names[:3]
+    from jarvis import learning
+
+    order = learning.rank_by_habit(list(range(min(3, len(names)))), label=lambda i: names[i])  # your usual first
+    top = [names[i] for i in order]
     options = join_and(top).replace(" and ", " ya " if persona.hinglish() else " or ")
     answer = ctx.ask(hl(f"Mujhe {options} mile. Kaunsa?", f"I found {options}. Which one?"))
-    return contacts.pick(answer, top)
+    picked = contacts.pick(answer, top)
+    return order[picked] if picked is not None else None
 
 
 def speakable(name):
@@ -265,6 +269,11 @@ def desktop_chat(ctx, contact, number=None):
     index = choose_chat(ctx, contact, names)
     if index is None:
         return hl("Theek hai, chhod diya.", "Okay, never mind.")
+    asked = len(names) > 1 and sum(wa_desktop.squash(n) == wa_desktop.squash(contact) for n in names) != 1
+    if asked:  # you picked one of several: "'didi' matlab Riya Didi hai na?" (asked once)
+        from jarvis import learning
+
+        learning.propose_alias(ctx, "contact", contact, speakable(names[index]))
     return session, speakable(session.open(index) or names[index])
 
 
@@ -327,6 +336,9 @@ def deliver(ctx, session, chat, message, me=False):
         raise
     ok, why = session.sent_ok(message, any_direction=me)
     if ok:
+        from jarvis import learning
+
+        learning.note_own_message(message)  # only with "learn my writing style" on; kept in memory, never saved
         return hl("Bhej diya ✓", "Sent ✓")
     return {
         "wrong chat": hl(f"Enter ke baad doosri chat khul gayi, isliye {chat} mein confirm nahi kar paya. WhatsApp dekh lo.",

@@ -43,18 +43,32 @@ Jarvis is written in Python 3.13. Each feature lives in its own **skill file**, 
 
 ## Setup wizard and Settings
 
-The first time Jarvis starts, a setup wizard opens. It has six short steps, and every one except your name and city can be skipped:
+The first time Jarvis starts, a setup wizard opens. It has seven short steps, and every one except your name and city can be skipped:
 
-1. **About you:** name, nickname, gender (for Hindi grammar; "prefer not to say" avoids gendered forms), city or pincode (checked on the map), and English or Hinglish.
+1. **Profile:** photo (PNG, JPEG or WebP up to 10 MB, cropped to a circle), full name, what Jarvis should call you, your work, "About you" and "How should Jarvis respond?" (custom instructions, 500 characters each), gender (for Hindi grammar; "prefer not to say" avoids gendered forms), city or pincode (checked on the map), and English, Hinglish or Auto (match how you talk). A compact version (about 150 tokens) goes into every AI request.
 2. **Your assistant:** name (Jarvis by default), voice (play a sample of each Microsoft neural voice or the offline Windows voices), friend or professional, and the wake word on or off.
 3. **Microphone:** pick the device, watch the live level meter, and try "say hello" to see what speech recognition heard.
-4. **AI brain (optional):** Groq, Gemini or OpenAI, with "Get a free key" and "Test key" buttons, or skip it.
-5. **Optional connections:** Telegram bot token, WAQI token, Tavily key, each with a "Get one" button and a "Test" button. Under *Advanced*: Google (your own OAuth client JSON) and Spotify (your own client ID).
-6. **Start with Windows:** yes or no.
+4. **Hey Jarvis (optional):** sensitivity (Low / Medium / High) and **Train my voice**: about 4 minutes of saying "Hey Jarvis" in different ways, then a personal model that hears *your* voice reliably (plain "Jarvis" works too).
+5. **AI brain (optional):** Groq, Gemini or OpenAI, with "Get a free key" and "Test key" buttons, or skip it.
+6. **Optional connections:** Telegram bot token, WAQI token, Tavily key, each with a "Get one" button and a "Test" button. Under *Advanced*: Google (your own OAuth client JSON) and Spotify (your own client ID).
+7. **Start with Windows:** yes or no.
 
-**Settings** (tray menu > Settings, or `python main.py --settings`) has the same sections as tabs, plus **Open data folder** and **Reset everything** (asks first; deletes settings, memories, notes, sign-ins and keys). Saving restarts Jarvis so the new settings apply. `python main.py --setup` runs the wizard again.
+**Settings** (tray menu > Settings, or `python main.py --settings`) has the same sections as tabs, a **Learned** tab (everything Jarvis learned about you: view, edit, delete, pin, export, pause, and the learning switches), plus **Open data folder** and **Reset everything** (asks first; deletes settings, memories, notes, sign-ins and keys). Saving restarts Jarvis so the new settings apply. `python main.py --setup` runs the wizard again.
 
 **Without any keys** Jarvis still does: time and date, apps, windows, files, Windows settings, volume, notes, reminders, timers, routines, memory, maths, weather and air quality (free Open-Meteo), and web search (free DuckDuckGo). Things that need the AI tell you to add a free key in Settings > AI brain.
+
+## Jarvis learns from you
+
+Like ChatGPT's or Claude's memory, but entirely on your PC (`jarvis/learning.py`):
+
+* **Facts you mention** ("meri sister Riya Pune mein rehti hai") become "learned" memories: a "(learned: ...)" line appears in the terminal, nothing is said out loud. Sensitive things (numbers, health, money, religion, politics, low moments) are never learned on their own.
+* **Corrections:** "nahi, mera matlab tha X" right after an action runs X and remembers it: next time the same words go straight to X.
+* **Your words:** "mummy" = a contact, "office folder" = `D:\Work`, asked once before using ("jab main office folder bolun to D:\Work samajhna" teaches one).
+* **Habits:** your usual choices come first, "alarm laga" offers your usual time, and at most once a week it suggests a routine ("Tu roz 10 baje VS Code aur Chrome kholti hai, routine bana doon?"); a "no" is never asked again.
+* **Reply style:** "chhota bol", "English mein bata", and how you usually talk.
+* **Writing style (opt-in):** "Riya ko mere style mein reply likh" drafts in your style, learned only as a short summary of your own sent messages.
+
+Each request gets only the most relevant learned things (about 250 tokens at most). "What have you learned about me", "forget that", "pause learning", "reset everything you learned" and Settings > Learned keep you in control. See PRIVACY.md.
 
 ## Where your data lives
 

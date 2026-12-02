@@ -50,7 +50,7 @@ def _static_prompt():
     so Groq's prompt cache can reuse it; the date and time go last."""
     key = (config.ASSISTANT_NAME, persona.nickname(), persona.is_friend(), getattr(config, "PERSONALITY", ""),
            getattr(config, "USER_GENDER", ""), getattr(config, "LANGUAGE", ""), getattr(config, "TTS_VOICE", ""),
-           getattr(config, "VOICE_NAME", ""), getattr(config, "TTS_ENGINE", ""))
+           getattr(config, "VOICE_NAME", ""), getattr(config, "TTS_ENGINE", ""), _profile())
     if _static.get("key") != key:
         length = ("" if persona.is_friend() else
                   "Answer in 1 or 2 short sentences of plain speech, unless the user asks you to explain in detail. ")
@@ -61,8 +61,29 @@ def _static_prompt():
             "Follow-ups like 'aur?', 'kyun?', 'uska kya?' refer to the conversation so far. "
             "Never say you can't search, browse or use the internet: Jarvis looks things up online. For live facts "
             "(prices, news, scores, people, current events) don't guess; say you'll check online. "
-            + _capabilities()))
+            + _capabilities() + (" " + key[-1] if key[-1] else "")))
     return _static["text"]
+
+
+def _profile():
+    """Settings > Profile, compact (~150 tokens at most): who you are, your work, how you want replies."""
+    from jarvis import profile
+
+    try:
+        return profile.prompt_text()
+    except Exception:
+        return ""
+
+
+def _learned(command):
+    """What Jarvis learned that's relevant to this message (~250 tokens at most)."""
+    from jarvis import learning
+
+    try:
+        context = learning.context_for(command)
+    except Exception:
+        return ""
+    return f" {context}" if context else ""
 
 
 def system_prompt():
@@ -682,7 +703,7 @@ def ai(ctx, command, match=None):
     recent, summary = compact_history(history)
     from jarvis.skills import memory
 
-    system = system_prompt() + memory.context_for(command) + (f" {summary}." if summary else "")
+    system = system_prompt() + memory.context_for(command) + _learned(command) + (f" {summary}." if summary else "")
     from jarvis import timing
 
     timing.add_tokens("chat", _tokens(system) + sum(_tokens(m["content"]) for m in recent) + _tokens(command), True)

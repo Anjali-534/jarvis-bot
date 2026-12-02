@@ -308,8 +308,8 @@ class FakeIcon:
 
 
 class FakeMenuItem:
-    def __init__(self, text, action, default=False, visible=True):
-        self.text, self.action, self.default, self.visible = text, action, default, visible
+    def __init__(self, text, action, default=False, visible=True, enabled=True):
+        self.text, self.action, self.default, self.visible, self.enabled = text, action, default, visible, enabled
 
     def label(self):
         return self.text(self) if callable(self.text) else self.text
@@ -350,7 +350,7 @@ def test_tray_menu_and_status(fake_pystray, monkeypatch):
     app = tray.TrayApp()
     labels = [i.label() for i in app.menu.items if isinstance(i, FakeMenuItem)
               and (i.visible(i) if callable(i.visible) else i.visible)]
-    assert labels == ["Wake up", "Sleep", "Mute mic", "Settings", "Open COMMANDS.md", "Open notes", "Open logs",
+    assert labels == ["Meera's Jarvis", "Profile...", "Wake up", "Sleep", "Mute mic", "Settings", "Open COMMANDS.md", "Open notes", "Open logs",
                       f"Restart {config.ASSISTANT_NAME}", "Quit"]
     assert app.icon.title == f"{config.ASSISTANT_NAME}: Starting"
 
@@ -358,7 +358,7 @@ def test_tray_menu_and_status(fake_pystray, monkeypatch):
     app.assistant = Assistant(FakeVoice(), on_status=app.set_status)
     app.on_mute()
     assert app.icon.title == f"{config.ASSISTANT_NAME}: Muted"
-    assert [i.label() for i in app.menu.items if isinstance(i, FakeMenuItem)][2] == "Unmute mic"
+    assert [i.label() for i in app.menu.items if isinstance(i, FakeMenuItem)][4] == "Unmute mic"
     app.on_wake()
     assert app.icon.title == f"{config.ASSISTANT_NAME}: Listening..." and not app.assistant.mic_muted
     app.on_sleep()

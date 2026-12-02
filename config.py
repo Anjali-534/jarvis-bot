@@ -134,7 +134,18 @@ PERSONALITY = _str("PERSONALITY", "friend").lower()
 NICKNAME = _str("NICKNAME", USER_NAME)  # what Jarvis calls you in friend mode
 # male / female / neutral: the Hindi verb forms Jarvis uses for you (aa gaya / aa gayi; neutral avoids them)
 USER_GENDER = _str("USER_GENDER", "neutral").lower()
-LANGUAGE = _str("LANGUAGE", "english").lower()  # english, or hinglish (casual Hindi-English in Roman letters)
+LANGUAGE = _str("LANGUAGE", "english").lower()  # english, hinglish (Roman letters), or auto (match the user)
+# Profile (Settings > Profile): what the AI knows about you, and how you want replies (jarvis/profile.py)
+WORK = _str("WORK").lower()                    # student, developer, founder, creative, teacher, ...
+WORK_DETAIL = _str("WORK_DETAIL")
+ABOUT_ME = _str("ABOUT_ME")
+CUSTOM_INSTRUCTIONS = _str("CUSTOM_INSTRUCTIONS")
+# Learning from you (jarvis/learning.py, all on this PC). Writing style is opt-in.
+LEARN_CONVERSATIONS = _bool("LEARN_CONVERSATIONS", True)
+LEARN_CORRECTIONS = _bool("LEARN_CORRECTIONS", True)
+LEARN_HABITS = _bool("LEARN_HABITS", True)
+SUGGEST_ROUTINES = _bool("SUGGEST_ROUTINES", True)   # at most once a week; a dismissed one never again
+LEARN_WRITING_STYLE = _bool("LEARN_WRITING_STYLE", False)
 
 WAKE_WORD_ENABLED = _bool("WAKE_WORD_ENABLED", True)
 WAKE_WORDS = [w.strip().lower() for w in _str("WAKE_WORDS", "jarvis,hey jarvis,ok jarvis").split(",") if w.strip()]

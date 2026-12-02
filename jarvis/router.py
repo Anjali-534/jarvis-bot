@@ -323,6 +323,13 @@ def handle(ctx, command):
         ctx.say(persona.line("never_mind"))
         remember_turn(ctx, command, "offer")
         return "offer"
+    from jarvis import learning
+
+    corrected = learning.handle_correction(ctx, command)  # "nahi, mera matlab tha X" right after an action
+    if corrected:
+        return corrected
+    command = learning.shortcut(command) or command  # a phrase you corrected before
+    command = learning.apply_aliases(command)  # your words: "mummy" -> the contact you meant
     command = app_context(ctx, command)  # "now search X" right after opening WhatsApp -> WhatsApp
     handled = _try_skills(ctx, command)
     if not handled and FALLBACK is not None:
@@ -338,6 +345,7 @@ def handle(ctx, command):
                 if app in command.replace(" ", ""):
                     set_active_app(ctx, app)
         remember_turn(ctx, command, handled)
+        learning.observe(ctx, ctx.state.get("heard") or command, handled)
         nudge = persona.late_night_nudge(ctx.state) if persona.is_friend() and handled != "exit" else None
         if nudge:
             ctx.say(nudge)

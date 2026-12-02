@@ -435,7 +435,12 @@ def looks_like_path(text):
 
 def resolve(ctx, query, verb="open", wants_dir=None):
     """The one file or folder the user means (asking if unclear). SpokenError if there's none."""
+    from jarvis import learning
+
     query = query.strip(" .?!\"'")
+    taught = learning.alias_for("path", query)  # your word for it: "office folder" -> D:\Work (confirmed once)
+    if taught and Path(taught).exists():
+        query = taught
     if looks_like_path(query):
         path = actions.guard(Path(query), verb)
         if not path.exists():
@@ -447,10 +452,15 @@ def resolve(ctx, query, verb="open", wants_dir=None):
     ranked = rank(query + (" folder" if wants_dir else ""))
     if not ranked:
         ranked = rank(query, fresh_matches(query))  # made after the last index scan (seen live: a new Desktop file)
+    if len(ranked) > 1:  # the files you use most break ties (habits)
+        ranked = sorted(ranked, key=lambda pair: -(pair[0] + 0.05 * min(10, learning.habit_count(pair[1].name))))
     entry = choose(ctx, query, ranked, verb)
     if entry is None:
         raise SpokenError(f"I couldn't find anything called {query}." if not ranked else "Okay, I left it.")
     actions.guard(entry.path, verb)
+    asked = len([s for s, _ in ranked[:3] if ranked[0][0] - s <= TIE]) > 1  # choose() asked which one
+    if asked and ctx is not None:
+        learning.propose_alias(ctx, "path", query, entry.path, label=entry.name)  # you picked it: next time, direct
     return entry
 
 

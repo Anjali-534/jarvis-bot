@@ -7,11 +7,14 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
 * Jarvis listens for the wake word ("Hey Jarvis") **on your PC**, with an offline model. Nothing is sent while it waits.
 * **After** the wake word (or the hotkey), what you say next is sent to **Google's speech recognition** to turn it into text, if you use the default online speech engine.
 * If you choose **Offline** speech recognition (Settings > Microphone, after downloading the offline engine), your voice never leaves the PC.
+* **Near misses:** when something sounds almost like "Hey Jarvis" (or a plain "Jarvis" only your trained voice model caught), the last second or so is sent for transcription once, to check whether it started with "Jarvis". The log counts how many such checks were sent each day; `WAKE_NEAR_MISS=0` turns them off.
+* **Voice training** ("train my voice", Settings > Hey Jarvis): the clips you record and the model trained from them stay in `wake\` in the data folder. Nothing is uploaded.
 * Recordings are not saved, except the test samples you make yourself with "record samples".
 
 ## What you say and ask
 
-* **The AI brain** (Groq, Gemini or OpenAI, only if you add a key) receives your questions, a few recent turns of the conversation, and memories relevant to the question, so it can answer. Each provider's own privacy policy applies.
+* **The AI brain** (Groq, Gemini or OpenAI, only if you add a key) receives your questions, a few recent turns of the conversation, your profile (Settings > Profile, shortened to about 150 words), and memories and learned things relevant to the question, so it can answer. Each provider's own privacy policy applies.
+* **Learning:** every few turns, your recent messages (not ones said in a sad or worrying moment) go to the AI once more so it can pick out lasting facts about you. Turn this off in Settings > Learned, or say "pause learning".
 * **Web search** (DuckDuckGo by default, Tavily or Groq if set up) receives the search query.
 * **Weather and air quality** (Open-Meteo, and WAQI if you add a token) receive your city's coordinates. Place names are looked up with OpenStreetMap Nominatim.
 * **Jarvis's voice** (Microsoft's neural voices through edge-tts) receives the text it is about to say. The offline Windows voices send nothing.
@@ -20,9 +23,22 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
 
 ## What stays on your PC
 
-* Settings, memories, notes, reminders, contacts, routines, the action log, file and app indexes (names only, never file contents), caches and crash logs are all in `%APPDATA%\Jarvis` (or the repo's `data\` folder in developer mode).
+* Settings, your profile and photo, memories, everything learned, voice training clips, notes, reminders, contacts, routines, the action log, file and app indexes (names only, never file contents), caches and crash logs are all in `%APPDATA%\Jarvis` (or the repo's `data\` folder in developer mode).
 * API keys and tokens are in the **Windows Credential Manager**, not in plain-text files.
 * Jarvis never saves passwords, OTPs, card or bank numbers, Aadhaar or PAN, even if you ask it to remember them.
+
+## What Jarvis learns about you
+
+Jarvis learns from you over time, like ChatGPT's or Claude's memory. All of it is stored **only on your PC**, in `learning\` and `memory.json` in the data folder, and never in git:
+
+* **Facts and preferences you mention** (people, places, routines, likes, work, how you like things done), saved as "learned" memories, separate from what you ask it to "yaad rakhna". It never learns on its own: passwords, OTPs, card, Aadhaar or PAN numbers, health, money, religion, caste, politics, other people's private details, or anything said in a low moment. Those are only kept if you explicitly say "yaad rakhna".
+* **Corrections** ("nahi, mera matlab tha ...") and **your words** ("mummy" = a contact, "office folder" = a path; it asks once before using one).
+* **Habits:** what you ask for and when (`learning\events.jsonl`), to rank choices, offer your usual alarm time, and at most once a week suggest a routine.
+* **Reply style:** short or detailed, English or Hinglish.
+* **Writing style (off unless you turn it on):** a short summary of how you write, from your own sent emails and WhatsApps sent through Jarvis. The messages themselves are never stored.
+* **Profile photo:** `profile\photo.png`, shown in Settings and sent to your own Telegram bot chat when you type `/profile`.
+
+**Your controls:** "what have you learned about me" (spoken summary, full list in the terminal), Settings > **Learned** (view, edit, delete, pin, switches), "forget that" / "ye mat yaad rakh", "pause learning", "resume learning", "reset everything you learned" (asks first), and "export what you learned" (a JSON copy in Documents).
 
 ## Deleting your data
 

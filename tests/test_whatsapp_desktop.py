@@ -40,9 +40,10 @@ def test_no_at_the_confirm_sends_nothing_and_clears_the_box(desktop):
 
 def test_several_matches_asks_which_of_the_top_three(desktop):
     desktop["session"] = session = FakeSession(["Riya Sharma", "Riya Gupta", "Riya K", "Riyaaz"])
-    ctx = make_ctx(["doosra", "haan"])
+    ctx = make_ctx(["doosra", "nahi", "haan"])  # nahi: the one-time "'riya' matlab Riya Gupta?" (learning)
     handle(ctx, "riya ko msg bhej khana kha liya")
     assert ctx.voice.said[0] == "Mujhe Riya Sharma, Riya Gupta ya Riya K mile. Kaunsa?"
+    assert ctx.voice.said[1].startswith("'riya' matlab Riya Gupta hai na?")
     assert ("open", "Riya Gupta") in session.log and ("enter",) in session.log
 
 

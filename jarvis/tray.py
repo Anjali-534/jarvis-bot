@@ -73,6 +73,9 @@ class TrayApp:
         self.status = "Starting"
         item, menu = pystray.MenuItem, pystray.Menu
         self.menu = menu(
+            item(lambda _: self.owner_label(), None, enabled=False, visible=lambda _: bool(self.owner_label())),
+            item("Profile...", self.on_settings),
+            menu.SEPARATOR,
             item("Wake up", self.on_wake, default=True),
             item("Sleep", self.on_sleep),
             item(lambda _: "Unmute mic" if self.assistant and self.assistant.mic_muted else "Mute mic", self.on_mute),
@@ -89,6 +92,12 @@ class TrayApp:
         )
         self.icon = pystray.Icon("jarvis", make_icon("Starting"), self.tooltip("Starting"), self.menu)
         notify.set_tray_notifier(lambda title, message: self.icon.notify(message, title))
+
+    @staticmethod
+    def owner_label():
+        """'Riya's Jarvis' at the top of the menu (pystray menus can't show the photo; Settings and Telegram do)."""
+        name = (config.NICKNAME or config.USER_NAME or "").strip()
+        return f"{name}'s {config.ASSISTANT_NAME}" if name else ""
 
     @staticmethod
     def _default_voice():
@@ -297,6 +306,9 @@ def main():
     from jarvis.logs import setup_logging
 
     setup_logging(console=None)  # file always; console only if there is one
+    from jarvis import profile
+
+    profile.migrate_env()  # the name used to live in .env: settings.json (the Profile) holds it now
     import jarvis.skills  # noqa: F401  (register skills)
 
     instance = SingleInstance()

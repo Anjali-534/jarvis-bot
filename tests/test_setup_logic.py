@@ -48,7 +48,7 @@ def test_a_good_profile(monkeypatch):
     ({"USER_NAME": ""}, "USER_NAME", "type your name"),
     ({"USER_NAME": "x" * 50}, "USER_NAME", "up to 40"),
     ({"USER_NAME": "Sam", "USER_GENDER": "other"}, "USER_GENDER", "Pick one"),
-    ({"USER_NAME": "Sam", "LANGUAGE": "french"}, "LANGUAGE", "English or Hinglish"),
+    ({"USER_NAME": "Sam", "LANGUAGE": "french"}, "LANGUAGE", "English, Hinglish or Auto"),
     ({"USER_NAME": "Sam", "DEFAULT_LOCATION": ""}, "DEFAULT_LOCATION", "city or pincode"),
     ({"USER_NAME": "Sam", "DEFAULT_LOCATION": "1100"}, "DEFAULT_LOCATION", "6 digits"),
     ({"USER_NAME": "Sam", "DEFAULT_LOCATION": "Atlantis"}, "DEFAULT_LOCATION", "couldn't find Atlantis"),
@@ -184,8 +184,8 @@ def test_reset_everything(keyring, monkeypatch, tmp_path):
 def test_the_window_module_imports_and_lists_every_step():
     from jarvis.gui import setup_window
 
-    assert [s.title for s in setup_window.SECTIONS] == ["About you", "Your assistant", "Microphone",
-                                                        "Hey Jarvis", "AI brain (optional)", "Optional connections",
+    assert [s.title for s in setup_window.SECTIONS] == ["Profile", "Your assistant", "Microphone",
+                                                        "Hey Jarvis", "What Jarvis learned", "AI brain (optional)", "Optional connections",
                                                         "Start with Windows"]
     assert len(setup_window.TAB_NAMES) == len(setup_window.SECTIONS) and setup_window.SAVED == 10
 
