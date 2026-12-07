@@ -81,6 +81,8 @@ class Voice:
         self._second_chance_text = None
         self.clip_checks = {"day": "", "count": 0}  # wake-word checks sent to speech recognition today
         self._spoke = True            # Jarvis said something since the last listen: drop that audio first
+        self.rate_delta = 0           # speaking-rate change for the mood (jarvis.mood sets a callable)
+        self.last_tone = None         # the voice-tone guess for the last thing heard (jarvis.prosody), or None
 
         tts_ready = threading.Event()
         if not mute:
@@ -200,12 +202,22 @@ class Voice:
         log.debug("[voice] played %.1f s of neural speech", time.perf_counter() - started)
         return True
 
+    def _rate_delta(self):
+        delta = getattr(self, "rate_delta", 0)
+        try:
+            return int(delta() if callable(delta) else delta or 0)
+        except Exception:
+            return 0
+
     def _synthesise(self, text):
         """Start downloading this sentence's audio now, so it's ready when its turn comes (None: offline voice)."""
         neural = getattr(self, "_neural", None)
         if neural is None or not neural.available:
             return None
         try:
+            delta = self._rate_delta()
+            if delta:
+                return self._synth_pool.submit(neural.synth, text, None, delta)
             return self._synth_pool.submit(neural.synth, text)
         except RuntimeError:  # pool shut down
             return None
@@ -216,6 +228,13 @@ class Voice:
         return neural is not None and neural.available and neural.voice.lower().startswith("hi-")
 
     def _speak_sapi(self, sapi, text):
+        try:  # the mood's speaking rate: SAPI's Rate is -10..10, roughly 10 % per step
+            base = getattr(self, "_sapi_rate", None)
+            if base is None:
+                base = self._sapi_rate = int(sapi.Rate)
+            sapi.Rate = max(-10, min(10, base + round(self._rate_delta() / 10)))
+        except Exception:
+            pass
         sapi.Speak(text, 1)  # SVSFlagsAsync
         while not sapi.WaitUntilDone(30):
             if self._stop_speech.is_set():
@@ -389,12 +408,26 @@ class Voice:
                                   should_stop=self._cancel_wait.is_set)
         if not pcm:
             return ""
+        self.last_tone = self._tone(pcm)
         started = time.perf_counter()
         text = self.stt.transcribe(pcm, self.language) if self.stt else ""
         timing.add("stt", time.perf_counter() - started)
         if text:
             log.info(f"You said: {text}")
         return text.strip().lower()
+
+    @staticmethod
+    def _tone(pcm):
+        """A guess from the voice tone (tired / sad / stressed / excited) against the user's own baseline, or None.
+        Measured here, on this PC, in a few milliseconds; the clip's numbers are never stored."""
+        try:
+            import numpy as np
+
+            from jarvis import prosody
+
+            return prosody.from_audio(np.frombuffer(pcm, dtype=np.int16), 16000)
+        except Exception:
+            return None
 
     def _wait_for_wake(self):
         """Feed the stream to the wake word model for up to WAKE_POLL_SECONDS. True when it fires."""

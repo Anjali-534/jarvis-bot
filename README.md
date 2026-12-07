@@ -70,6 +70,19 @@ Like ChatGPT's or Claude's memory, but entirely on your PC (`jarvis/learning.py`
 
 Each request gets only the most relevant learned things (about 250 tokens at most). "What have you learned about me", "forget that", "pause learning", "reset everything you learned" and Settings > Learned keep you in control. See PRIVACY.md.
 
+## A friend who notices how you feel
+
+Jarvis answers like a caring friend, not a therapist (`jarvis/mood.py`, `jarvis/wellbeing.py`, `jarvis/prosody.py`):
+
+* **From your words:** the chat AI adds a tiny mood tag (`[mood: tired 0.7]`, English or Hinglish) to the same reply, taken off before it's spoken. No extra AI call.
+* **How it answers:** low (sad, stressed, anxious): about 10% slower voice, short sentences, no jokes, it acknowledges the feeling first, then asks whether you want advice or just want to vent. Tired: suggests rest once, does tasks with fewer questions. Angry: stays calm. Happy: celebrates with you.
+* **During a task:** the task first, then at most one caring line ("Aur haan, ab thoda aaram kar lena.").
+* **Just listening:** "bas sun le", "just listen", "mujhe vent karna hai ..." gives short reflections and no advice until "bas ho gaya" or you ask "ab tum batao kya karun". Asking for advice gets an honest answer that looks at both sides and ends with one or two small steps.
+* **Your voice tone (optional):** compared with your own usual voice (learned from voice training and your first week), on this PC with numpy. Only strong changes count, your words always win, and Jarvis asks rather than assumes.
+* **Check-ins:** after a low moment, at most once a day, a gentle "ab kaisa lag raha hai?" when you next say hello. Never after "I'm fine", never again about something you brushed off ("chhodo").
+* **Real people and real help:** after several heavy days, at most once a week, a nudge to talk to a friend or family. Crisis words, in English or Hinglish ("jeene ka mann nahi", "sab khatam kar dena chahti hoon"), always get Tele-MANAS (14416) and 112. Jarvis never claims to be the only one who understands you, makes no promises it can't keep and doesn't flatter.
+* **Mood journal (off by default):** Settings > Wellbeing or "mood journal on". Per day only the date, one mood word and an optional one-line note ("mood note: interview achha gaya"), on this PC. "Mera mood kaisa raha is hafte?" reads the week; "delete my mood history" wipes it.
+
 ## Where your data lives
 
 * **Installed app:** everything is in `%APPDATA%\Jarvis`: `settings.json`, memory, notes, contacts, routines, cache, logs and sign-in tokens.

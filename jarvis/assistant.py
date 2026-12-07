@@ -337,7 +337,9 @@ class Assistant:
             return None
         handled = None
         if not command:
-            self.ctx.say(persona.line("yes"))
+            from jarvis.skills import wellbeing as friend  # a rare check-in after a low moment, else "haan?"
+
+            self.ctx.say(friend.check_in_line(self.ctx) or persona.line("yes"))
         else:
             turn = timing.current()
             tts_before = turn.durations.get("tts", 0.0) if turn else 0.0

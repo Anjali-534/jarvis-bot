@@ -33,6 +33,14 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
 * **The vision fallback** ("click Login" in an app that UI Automation can't see) sends a screenshot of **that one window** to your AI provider (Gemini or Groq) to find the button, and only when you asked for a click and nothing else found it. It's off without an AI key, and you can turn it off with `VISION_CLICK=false`. Clicks that look like sending, paying or deleting ask you first.
 * **"Report a problem"** makes a zip on your Desktop. Nothing is uploaded: you decide whether to attach it to an issue. What you said and what Jarvis answered is replaced by "[N words redacted]", and names, phone numbers, emails, API keys, web-address queries and your Windows user name are removed from the rest. Settings are included only as "set" / "not set", except harmless ones like the speech engine. Open it and check before sharing.
 
+## How you feel
+
+* **Mood from your words** is read by the same AI call that answers you (a short tag in its reply). It isn't stored: it shapes the next few minutes of replies and is gone when Jarvis restarts.
+* **Voice tone** (Settings > Wellbeing, on unless you turn it off) is measured on your PC from the audio you already spoke to Jarvis. The numbers of a recording are never stored; only your running averages are kept (`voice_baseline.json`: how many clips, means and spreads). Nothing about your tone is sent anywhere.
+* **The mood journal is off by default.** If you turn it on, `mood_journal.json` keeps one line per day: the date, one mood word, and a one-line note only if you dictate one. It stays on your PC, is never sent anywhere and never appears in Telegram notifications unless you ask for it there. "Delete my mood history" (or the button in Settings > Wellbeing) wipes it.
+* `wellbeing.json` holds dates only (when Jarvis last checked in or nudged you), never what you said or felt.
+* **Feelings are never learned on their own:** a turn with a mood in it (happy or sad), listening mode and the journal commands are left out of automatic learning. Only an explicit "yaad rakhna" keeps something.
+
 ## What Jarvis learns about you
 
 Jarvis learns from you over time, like ChatGPT's or Claude's memory. All of it is stored **only on your PC**, in `learning\` and `memory.json` in the data folder, and never in git:

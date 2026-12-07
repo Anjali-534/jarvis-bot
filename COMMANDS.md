@@ -315,6 +315,16 @@ Jarvis talks like a close friend by default (casual Hinglish: "Ho gaya!", "Kya b
 - "Be my friend again" / "friend mode": back to friend mode
 - "I'm tired" / "I'm bored" / "bore ho rahi hoon" / "I'm stressed" / "I'm so happy": a short, friendly reply (a break, music, a joke)
 
+## How you feel (friend mode)
+- "Aaj bahut thak gayi hoon" / "I'm stressed": Jarvis answers softer and slower, no jokes; a task still comes first, then one caring line
+- "Bas sun le" / "just listen" / "mujhe vent karna hai ...": listening mode (short reflections, no advice); "bas ho gaya" ends it
+- "Meri dost se ladai ho gayi, kya karun?": honest advice, both sides, one or two small steps
+- "Mera mood kaisa raha is hafte?" / "how was my mood this week": the week from the mood journal
+- "Mood journal on" / "mood journal band karo": the opt-in journal (date + one mood word, on this PC)
+- "Mood note: interview achha gaya": today's one-line note (journal on only)
+- "Delete my mood history": wipes the journal (asks first)
+- "I'm fine" / "main theek hoon": no check-in today; "chhodo" after a check-in: not brought up again for a week
+
 ## General questions
 - "What is 25 times 4" / "what is 10 percent of 250" / "what is the square root of 144"
 - "Who is Sachin Tendulkar" / "tell me about the Taj Mahal"

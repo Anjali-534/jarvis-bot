@@ -154,6 +154,11 @@ FOLLOW_UP_SECONDS = _int("FOLLOW_UP_SECONDS", 45)  # after a reply, talk again w
 # this many seconds of silence. CONVERSATION_MODE: start every session in it.
 CONVERSATION_MODE = _bool("CONVERSATION_MODE", False)
 CONVERSATION_SILENCE_SECONDS = _int("CONVERSATION_SILENCE_SECONDS", 120)
+# Friend mode (jarvis.mood, jarvis.wellbeing): the mood journal is off unless turned on (date + one mood word + an
+# optional note, on this PC only); check-ins at most once a day; voice-tone hints compare with your own baseline.
+MOOD_JOURNAL = _bool("MOOD_JOURNAL", False)
+WELLBEING_CHECKINS = _bool("WELLBEING_CHECKINS", True)
+VOICE_MOOD_HINTS = _bool("VOICE_MOOD_HINTS", True)
 STUCK_SECONDS = _int("STUCK_SECONDS", 300)  # a command still running after this long: start a fresh listening loop
 
 SPEECH_LANGUAGE = _str("SPEECH_LANGUAGE", "en-IN")

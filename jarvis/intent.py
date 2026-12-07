@@ -30,7 +30,7 @@ import logging
 import re
 
 import config
-from jarvis import budget, http, persona, timing
+from jarvis import budget, http, mood, persona, timing
 
 log = logging.getLogger(__name__)
 
@@ -381,6 +381,7 @@ def _static_text():
     if _static.get("key") != key:
         _static.update(key=key, text=(
             f"You are {config.ASSISTANT_NAME}, voice assistant on {config.USER_NAME}'s laptop in India. " + RULES
+            + " If you reply instead of calling a tool, " + mood.ROUTING_RULES
             + "\n" + capability_text(short=True) + "\nStyle for reply: " + key[2] + (f"\n{key[3]}" if key[3] else "")))
     return _static["text"]
 
@@ -398,6 +399,7 @@ def system_text(ctx):
     remembered = memory.context_for(ctx.state.get("heard") or "", count=2, learned=False)  # only when relevant
     learned = learning.context_for(ctx.state.get("heard") or "", learning.ROUTING_CHARS, routing=True)
     return (_static_text() + f"\nNow: {datetime.now():%a %d %b %Y %I:%M %p}." + remembered
+            + mood.prompt_for(ctx, ctx.state.get("heard") or "")
             + (f"\n{learned}" if learned else "")
             + (f"\n\nRecent conversation:\n{recent}" if recent else ""))
 
@@ -1015,7 +1017,8 @@ def reroute_to_web(ctx, command):
 
 
 def _answer(ctx, command, text):
-    """The AI answered instead of picking a tool: speak it as the chat reply."""
+    """The AI answered instead of picking a tool: speak it as the chat reply (its mood tag taken off first)."""
+    text = mood.take_tag(ctx, text)
     if says_no_internet(text):
         handled = reroute_to_web(ctx, command)
         if handled:
@@ -1037,6 +1040,7 @@ def _answer(ctx, command, text):
     history = ctx.state.setdefault("ai_history", [])
     history.extend([{"role": "user", "content": command}, {"role": "assistant", "content": reply}])
     del history[:-ai.MAX_TURNS * 2]
+    ai._after_reply(ctx)
     ctx.last_skill = "ai"
     ctx.state["last_said"] = reply
     return router.FALLBACK.name if router.FALLBACK else "ai"

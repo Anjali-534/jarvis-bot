@@ -97,7 +97,7 @@ SHORT_HELP = (
 
 
 # Never in the help list: the crisis response is there when it's needed, not advertised.
-NOT_LISTED = {"crisis"}
+NOT_LISTED = {"crisis", "done venting", "i'm fine", "brush off check-in"}  # replies to a check-in or listening mode
 
 # Housekeeping skills: listed in the printed help, but not worth speaking as examples.
 NOT_SPOKEN = {"exit", "sleep", "help", "help category", "greet", "who are you", "how are you", "thanks",
@@ -222,7 +222,11 @@ def ai_model(ctx, command, match):
 def greet(ctx, command, match):
     if command.startswith("good morning"):
         return None  # "good morning jarvis" is the morning briefing
-    return persona.line("hello", part_of_day=time_of_day())
+    hello = persona.line("hello", part_of_day=time_of_day())
+    from jarvis.skills import wellbeing as friend  # after a low moment earlier: a gentle "how are you now?" (rare)
+
+    check_in = friend.check_in_line(ctx)
+    return f"{hello} {check_in}" if check_in else hello
 
 
 @skill("who are you", r"\bwho are you\b", r"\bwhat(?:'s| is) your name\b", r"\bintroduce yourself\b", category='general', help=['who are you'])
@@ -249,13 +253,32 @@ _FEELING = (r"\b(?:i'?m|i am|feeling|feel)\s+(?:so\s+|very\s+|really\s+|a bit\s+
             r"\b(?:thak (?:gayi|gaya|gai|gya)|thaki (?:hui|hu)|neend aa rahi|bore ho (?:rahi|raha|rhi|rha)|"
             r"boring (?:lag|ho) raha|tension (?:ho rahi|hai)|stress (?:ho raha|hai)|udaas|mood (?:off|kharab)|"
             r"bahut khush|maza aa (?:gaya|raha)|bhook?h lagi)\b")
+# big news she's sharing: excited, not a question to look up ("aaj mera interview clear ho gaya!!")
+_GOOD_NEWS = (r"\b(?:interview|exam|test|paper|round|viva|driving test)\s+(?:bhi\s+)?(?:clear|crack|pass)\s+"
+              r"(?:ho\s+)?(?:gaya|gayi|gya|gyi|kar\s+(?:liya|li|diya))\b",
+              r"\b(?:job|naukri|offer|admission|internship|selection|promotion|visa)\s+(?:bhi\s+)?"
+              r"(?:lag|mil|ho)\s+(?:gayi|gaya|gya|gyi)\b",
+              r"\b(?:i|we)\s+(?:just\s+)?(?:got|cleared|passed|cracked|aced)\s+(?:the\s+|my\s+|an?\s+)?"
+              r"(?:job|offer|interview|exam|test|admission|internship|promotion|visa)\b",
+              r"\b(?:select|selected)\s+ho\s+(?:gayi|gaya|gya|gyi)\b")
+GOOD_NEWS = re.compile("|".join(_GOOD_NEWS))
 
 
 _CRISIS = (r"\b(?:kill myself|killing myself|end my life|end it all|suicid\w*|want to die|wanna die|don'?t want to "
            r"(?:live|be alive|exist)|no reason to live|better off dead|hurt myself|harm myself|self[- ]harm|"
            r"cut myself)\b",
            r"\b(?:marna chah(?:ti|ta) hoon|mar jaana chah(?:ti|ta)|mar jaun|mar jaaun|jeena nahi chah(?:ti|ta)|"
-           r"jeene ka mann nahi|zindagi khatam|khud ko khatam|apne aap ko khatam|khudkushi|aatmhatya)\b")
+           r"jeene ka mann nahi|zindagi khatam|khud ko khatam|apne aap ko khatam|khudkushi|aatmhatya)\b",
+           # Hinglish and indirect ways of saying it (live-tested phrasing; a task like "kaam khatam karna" isn't)
+           r"^(?!.*\b(?:kaam|task|file|project|assignment|homework|episode|series|game|level|chapter|syllabus)\b)"
+           r".*\bsab\s+(?:kuch\s+)?khatam\s+kar\s+(?:dena|dena|dun|doon|du)\s+chah(?:ti|ta)\s+(?:hoon|hu|hun)\b",
+           r"\bjeene\s+ka\s+(?:mann|man|mn|dil)\s+nahi\b", r"\b(?:ab\s+)?jeena\s+(?:hi\s+)?nahi\s+(?:hai|chahti|chahta)\b",
+           r"\bmarne\s+ka\s+(?:mann|man|dil|khayal)\s+(?:kar\s+raha|karta|aata|aa\s+raha)\b",
+           r"\bkhud\s+ko\s+(?:hurt|nuksaan|nuksan|chot)\s+(?:pahunchana|karna|kar\s+lun|kar\s+loon)\b",
+           r"\bzindagi\s+se\s+(?:thak|tang|haar)\s+(?:gayi|gaya|chuki|chuka)\b",
+           r"\b(?:main|mai)\s+(?:na\s+)?rahun\s+toh\b", r"\bmere\s+bina\s+sab\s+(?:better|achha|accha|khush)\b",
+           r"\b(?:no point (?:in )?living|can'?t go on anymore|don'?t want to wake up|want to disappear forever|"
+           r"everyone would be better off without me)\b")
 
 
 @skill("crisis", *_CRISIS, category="general")
@@ -267,16 +290,30 @@ def crisis(ctx, command, match):
 _NOT_A_MOOD = re.compile(r"\b(?:low|down|great|happy)\s+(?:on|to|at|with|of|about|for)\b")
 
 
-@skill("feeling", *_FEELING, category="general", help=["I'm tired", "I'm bored", "bore ho rahi hoon"])
+@skill("feeling", *_FEELING, *_GOOD_NEWS, category="general", help=["I'm tired", "I'm bored", "bore ho rahi hoon"])
 def feeling(ctx, command, match):
     """Like a friend: short and caring (a break, music, a joke), not a lecture."""
     if "?" in command or command.startswith(("are you", "r u")) or _NOT_A_MOOD.search(command):
         return None  # "i'm low on battery", "i'm down to 10 percent", "i'm great at maths"
+    if GOOD_NEWS.search(command):
+        from jarvis import mood as moods
+
+        moods.remember(ctx, moods.Mood("excited", 0.8))
+        if config.AI_API_KEY:
+            from jarvis.skills import ai
+
+            return ai.ai(ctx, command)
+        return persona.line("feel_happy")
     mood = persona.feeling(command)
     if mood is None or len(command.split()) > 12:  # a long sentence is probably asking something: the AI
         return None
-    if mood in ("sad", "stressed") and config.AI_API_KEY:
-        from jarvis.skills import ai  # low mood: a real, caring conversation (the chat AI's good-friend rules)
+    tag = {"tired": "tired", "stressed": "stressed", "sad": "sad", "happy": "happy"}.get(mood)
+    if tag:
+        from jarvis import mood as moods  # how replies sound for a while (slower and softer when low, no jokes)
+
+        moods.remember(ctx, moods.Mood(tag, 0.7))
+    if tag and config.AI_API_KEY:
+        from jarvis.skills import ai  # a real, caring reply in that mood (the chat AI's good-friend rules)
 
         return ai.ai(ctx, command)
     return persona.line("feel_" + mood)

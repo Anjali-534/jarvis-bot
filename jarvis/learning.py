@@ -187,6 +187,20 @@ def low_moment(text, skill=None):
             or bool(memory._HEALTH_SAD.search(text or "")))
 
 
+FRIEND_SKILLS = {"just listen", "done venting", "mood note", "mood summary", "i'm fine", "brush off check-in"}
+
+
+def emotional(ctx, skill=None):
+    """A feeling was in this turn (the chat AI's mood tag, set moments ago, or listening mode): never learned on its
+    own, happy or sad. Only an explicit "yaad rakhna" keeps it."""
+    from jarvis import mood
+
+    if skill in FRIEND_SKILLS or mood.listening_mode(ctx):
+        return True
+    now = mood.current(ctx, max_age=90)
+    return now is not None and now.source == "words" and now.tag != "neutral" and now.intensity >= 0.3
+
+
 def acceptable(fact):
     """Is this extracted fact OK to learn on its own? (Sensitive things need an explicit "yaad rakhna".)"""
     from jarvis.skills import memory
@@ -291,7 +305,7 @@ def observe(ctx, command, skill):
             if profile.switch("LEARN_HABITS"):
                 record_event(command, understood, skill)
             if profile.switch("LEARN_CONVERSATIONS"):
-                _recent.append({"text": command, "low": low_moment(command, skill),
+                _recent.append({"text": command, "low": low_moment(command, skill) or emotional(ctx, skill),
                                 "saved": skill in ("remember", "update memory", "forget memory")})
                 _state["since_extract"] += 1
                 if _state["since_extract"] >= EXTRACT_EVERY:

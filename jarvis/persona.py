@@ -108,6 +108,10 @@ PHRASES = {
         PROFESSIONAL: ["One sec."],
         FRIEND: ["Ek sec...", "Ruk, dekh{ta} hoon", "Haan, ek minute"],
     },
+    "thinking": {  # the same pause in a conversation: no "let me check" when she's just talking
+        PROFESSIONAL: ["Hmm...", "Mm-hmm..."],
+        FRIEND: ["Hmm...", "Acha...", "Hmm, haan..."],
+    },
     # ---------------------------------------------------------------- doing things
     "done": {
         PROFESSIONAL: ["Done.", "All done.", "That's done."],

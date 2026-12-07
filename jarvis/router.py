@@ -169,11 +169,12 @@ ONE_SEC = "One sec."
 
 
 def _is_one_sec(text):
-    return text == ONE_SEC or persona.is_line("one_sec", text)
+    return text == ONE_SEC or persona.is_line("one_sec", text) or persona.is_line("thinking", text)
 
 
-def _start_one_sec(ctx):
-    """Say "One sec." if the skill hasn't said anything after ONE_SEC_AFTER seconds (slow network calls)."""
+def _start_one_sec(ctx, soft=False):
+    """Say "One sec." if the skill hasn't said anything after ONE_SEC_AFTER seconds (slow network calls).
+    soft: a chat reply is coming, not a look-up: "Hmm..." instead of "let me check"."""
     import config
 
     delay = getattr(config, "ONE_SEC_AFTER", 0)
@@ -183,7 +184,7 @@ def _start_one_sec(ctx):
     def fire():
         if ctx._one_sec is timer:  # still waiting and nothing said yet
             ctx._one_sec = None
-            ctx.say(persona.line("one_sec"), wait=False)
+            ctx.say(persona.line("thinking" if soft else "one_sec"), wait=False)
 
     timer = threading.Timer(delay, fire)
     timer.daemon = True
@@ -224,9 +225,9 @@ def speak_list(ctx, intro, items, join=join_and, end=".", chunk=LIST_CHUNK, prin
 
 
 @contextmanager
-def one_sec(ctx):
+def one_sec(ctx, soft=False):
     """Say "One sec." if nothing has been said ONE_SEC_AFTER seconds into the block."""
-    timer = _start_one_sec(ctx)
+    timer = _start_one_sec(ctx, soft)
     try:
         yield
     finally:
@@ -237,7 +238,7 @@ def one_sec(ctx):
 
 
 def _run(ctx, sk, command, match):
-    with one_sec(ctx):
+    with one_sec(ctx, soft=sk.category == "general"):  # chat and feelings: "Hmm...", not "dekhta hoon"
         return _run_handler(ctx, sk, command, match)
 
 
@@ -260,12 +261,21 @@ def _run_handler(ctx, sk, command, match):
         return persona.line("error")
 
 
+NO_CARING = {"general", "memory", None}  # chat, greetings, the friend skills: the reply already cares
+
+
 def _deliver(ctx, sk, result):
     ctx.last_skill = sk.name
     if isinstance(result, str) and result:
         if sk is not FALLBACK:  # fixed skill replies get the friend's openers; the AI already has the style
             result = persona.restyle(result)
         ctx.say(result)
+    if sk is not FALLBACK and sk.category not in NO_CARING and result is not None:
+        from jarvis import mood  # a task done while the user is low: the task first, then one caring line
+
+        line = mood.caring_line(ctx, persona.hinglish())
+        if line:
+            ctx.say(line)
     return sk.name
 
 

@@ -22,6 +22,17 @@ CACHE_MAX_CHARS = 60
 DOWN_FOR = 60.0  # seconds to skip edge-tts after it failed
 
 
+def shift_rate(rate, delta):
+    """'+5%' shifted by -10 -> '-5%' (edge-tts rates are signed percentages). A bad rate is left alone."""
+    if not delta:
+        return rate
+    try:
+        value = int(str(rate).strip().rstrip("%") or 0) + int(delta)
+    except ValueError:
+        return rate
+    return f"{value:+d}%"
+
+
 def cache_path(text, voice=None, rate=None):
     key = f"{voice or config.TTS_VOICE}|{rate or config.TTS_RATE}|{text}".encode("utf-8")
     return config.TTS_CACHE_DIR / (hashlib.sha1(key).hexdigest()[:20] + ".mp3")
@@ -47,10 +58,10 @@ class EdgeTTS:
                 log.warning("[voice] Neural voice unavailable (%s); using the offline voice for a minute.", reason)
             self._down_until = time.monotonic() + DOWN_FOR
 
-    def _download(self, text, timeout):
+    def _download(self, text, timeout, rate=None):
         async def collect():
             audio = bytearray()
-            communicate = self._edge.Communicate(text, self.voice, rate=self.rate)
+            communicate = self._edge.Communicate(text, self.voice, rate=rate or self.rate)
             async for chunk in communicate.stream():
                 if chunk.get("type") == "audio":
                     audio += chunk["data"]
@@ -61,15 +72,18 @@ class EdgeTTS:
 
         return asyncio.run(bounded())
 
-    def synth(self, text, timeout=None):
-        """mp3 bytes for `text` (from the cache for short phrases). Raises if edge-tts is down or fails."""
-        path = cache_path(text, self.voice, self.rate) if len(text) <= CACHE_MAX_CHARS else None
+    def synth(self, text, timeout=None, delta=0):
+        """mp3 bytes for `text` (from the cache for short phrases). Raises if edge-tts is down or fails.
+        delta: percent added to the speaking rate (the mood: -10 = slower and softer)."""
+        rate = shift_rate(self.rate, delta)
+        path = cache_path(text, self.voice, rate) if len(text) <= CACHE_MAX_CHARS else None
         if path is not None and path.exists():
             return path.read_bytes()
         if not self.available:
             raise RuntimeError("neural voice is down")
         try:
-            audio = self._download(text, timeout or config.TTS_TIMEOUT)
+            wait = timeout or config.TTS_TIMEOUT
+            audio = self._download(text, wait, rate) if rate != self.rate else self._download(text, wait)
             if not audio:
                 raise RuntimeError("no audio came back")
         except Exception as exc:
@@ -116,7 +130,7 @@ def common_phrases():
     """The short lines worth having ready: every variant of the quick replies, in the current personality."""
     from jarvis import persona
 
-    keys = ("yes", "done", "didnt_catch", "back", "one_sec", "never_mind", "not_done", "checking_online", "thanks",
+    keys = ("yes", "done", "didnt_catch", "back", "one_sec", "thinking", "never_mind", "not_done", "checking_online", "thanks",
             "hello", "sleep", "goodbye_short")
     phrases = []
     for key in keys:

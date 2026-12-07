@@ -591,6 +591,47 @@ class LearnedSection(Section):
         return {key: bool(switch.get()) for key, switch in self.switches.items()}, {}
 
 
+# ---------------------------------------------------------------- Wellbeing (Settings only)
+WELLBEING_SWITCHES = {
+    "MOOD_JOURNAL": ("Mood journal: each day keep the date, one mood word and an optional one-line note, on this PC "
+                     "only. Off unless you turn it on.", False),
+    "WELLBEING_CHECKINS": ("Gentle check-ins: after a low moment, ask once later how you are (at most once a day, "
+                           "never after \"I'm fine\").", True),
+    "VOICE_MOOD_HINTS": ("Notice my tone of voice: compares with your own usual voice, on this PC. Only averages are "
+                         "kept, never recordings. Jarvis asks, it never assumes.", True),
+}
+
+
+class WellbeingSection(Section):
+    title = "Wellbeing"
+    hint = ("Jarvis notices how you seem to feel and answers like a caring friend (slower and softer when you're low, "
+            "celebrating when you're happy). It's not a therapist. If things feel heavy, Tele-MANAS is free on 14416, "
+            "and 112 for an emergency.")
+    settings_only = True
+
+    def build(self):
+        v = self.app.values
+        self.switches = {}
+        for key, (text, default) in WELLBEING_SWITCHES.items():
+            switch = self.ctk.CTkSwitch(self.frame, text=text)
+            if str(v.get(key, default)).lower() in ("true", "1", "yes", "on"):
+                switch.select()
+            switch.pack(anchor="w", padx=16, pady=4)
+            self.switches[key] = switch
+        self.state = self.status()
+        self.buttons(("Delete mood history", self.delete))
+
+    def delete(self):
+        from jarvis import wellbeing
+
+        days = _safe(wellbeing.delete_history, 0)
+        self.state.configure(text=f"Deleted {days} day{'s' if days != 1 else ''} of mood history." if days
+                             else "There's no mood history.")
+
+    def collect(self):
+        return {key: bool(switch.get()) for key, switch in self.switches.items()}, {}
+
+
 # ---------------------------------------------------------------- 4. AI
 class AISection(Section):
     title = "AI brain (optional)"
@@ -779,10 +820,10 @@ class SystemCheckSection(Section):
         self.background(job, lambda _: self.run())
 
 
-SECTIONS = [SystemCheckSection, ProfileSection, AssistantSection, MicSection, WakeSection, LearnedSection, AISection,
-            ConnectionsSection, StartupSection]
-TAB_NAMES = ["System check", "Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "AI brain", "Connections",
-             "Startup & data"]
+SECTIONS = [SystemCheckSection, ProfileSection, AssistantSection, MicSection, WakeSection, LearnedSection,
+            WellbeingSection, AISection, ConnectionsSection, StartupSection]
+TAB_NAMES = ["System check", "Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "Wellbeing", "AI brain",
+             "Connections", "Startup & data"]
 
 
 def _safe(fn, default):

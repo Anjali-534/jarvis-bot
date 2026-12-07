@@ -509,6 +509,32 @@ def good_clip(pcm, detector):
     return end - start >= 0.25 and float(np.abs(samples).max()) > 2.0 * max(60.0, getattr(detector, "threshold", 120))
 
 
+def learn_tone(pcm, chunk_seconds=6):
+    """Training clips also teach Jarvis the user's usual voice tone (jarvis.prosody): only running averages are kept,
+    never the clip's numbers. The minute of normal talk counts in 6-second pieces."""
+    try:
+        import numpy as np
+
+        from jarvis import prosody
+
+        if not getattr(config, "VOICE_MOOD_HINTS", True):
+            return 0
+        samples = np.frombuffer(pcm, dtype=np.int16)
+        step = 16000 * chunk_seconds
+        base, learned = prosody.load(), 0
+        for start in range(0, max(len(samples), 1), step):
+            feats = prosody.features(samples[start:start + step], 16000)
+            if feats is not None:
+                base.add(feats)
+                learned += 1
+        if learned:
+            prosody.save(base)
+        return learned
+    except Exception:
+        log.debug("[voice] couldn't learn the voice tone from a training clip", exc_info=True)
+        return 0
+
+
 def record_session(recorder, prompt, progress, beep=lambda: None, keepalive=lambda: None, hinglish=True,
                    stopped=lambda: False):
     """The guided recording: 20 "Hey Jarvis", 4 "Jarvis", then talk, sound-alikes and room noise. prompt(text)
@@ -529,6 +555,7 @@ def record_session(recorder, prompt, progress, beep=lambda: None, keepalive=lamb
                 pcm = recorder.phrase()
                 if pcm and good_clip(pcm, recorder.detector):
                     save_wav(folder / f"pos_{number:02d}_{kind}.wav", pcm)
+                    learn_tone(pcm)
                     break
                 prompt("Sunai nahi diya, ek baar aur." if hinglish else "I didn't hear that; once more.")
             done += 1
@@ -539,7 +566,10 @@ def record_session(recorder, prompt, progress, beep=lambda: None, keepalive=lamb
             keepalive()
             prompt(spoken if hinglish else shown)
             beep()
-            save_wav(folder / f"neg_{kind}.wav", recorder.seconds(seconds, keepalive))
+            pcm = recorder.seconds(seconds, keepalive)
+            save_wav(folder / f"neg_{kind}.wav", pcm)
+            if kind == "talk":
+                learn_tone(pcm)
             done += 1
             progress(done, total, kind)
     return folder

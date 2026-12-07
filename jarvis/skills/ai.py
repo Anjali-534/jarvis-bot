@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import config
-from jarvis import budget, grammar, http, persona
+from jarvis import budget, grammar, http, mood, persona
 from jarvis.router import fallback, on_startup, skill
 
 log = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ def _static_prompt():
             "Follow-ups like 'aur?', 'kyun?', 'uska kya?' refer to the conversation so far. "
             "Never say you can't search, browse or use the internet: Jarvis looks things up online. For live facts "
             "(prices, news, scores, people, current events) don't guess; say you'll check online. "
-            + _capabilities() + (" " + key[-1] if key[-1] else "")))
+            + mood.STATIC_RULES + _capabilities() + (" " + key[-1] if key[-1] else "")))
     return _static["text"]
 
 
@@ -703,7 +703,8 @@ def ai(ctx, command, match=None):
     recent, summary = compact_history(history)
     from jarvis.skills import memory
 
-    system = system_prompt() + memory.context_for(command) + _learned(command) + (f" {summary}." if summary else "")
+    system = (system_prompt() + memory.context_for(command) + _learned(command) + (f" {summary}." if summary else "")
+              + mood.prompt_for(ctx, command))
     from jarvis import timing
 
     timing.add_tokens("chat", _tokens(system) + sum(_tokens(m["content"]) for m in recent) + _tokens(command), True)
@@ -718,7 +719,7 @@ def ai(ctx, command, match=None):
             return error_message(status, chunks)
         announce_switch(ctx)
         for sentence in sentences(chunks):
-            text = grammar.fix(strip_markdown(sentence))  # "tu kaisi hai", "main kar dunga"
+            text = grammar.fix(strip_markdown(mood.take_tag(ctx, sentence)))  # "tu kaisi hai", "main kar dunga"
             if not text:
                 continue
             from jarvis import intent
@@ -753,4 +754,18 @@ def ai(ctx, command, match=None):
     reply = " ".join(spoken)
     history.extend([{"role": "user", "content": command}, {"role": "assistant", "content": reply}])
     del history[:-MAX_TURNS * 2]
+    _after_reply(ctx)
     return ""
+
+
+def _after_reply(ctx):
+    """While the user is low: after several heavy days, one gentle nudge toward friends, family or real help
+    (jarvis.wellbeing keeps it to once a week)."""
+    now = mood.current(ctx)
+    if now is None or not now.low or not now.strong or now.source != "words":
+        return
+    from jarvis.skills import wellbeing as friend
+
+    line = friend.real_people_line(ctx)
+    if line:
+        ctx.say(line)
