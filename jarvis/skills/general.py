@@ -60,6 +60,8 @@ CATEGORIES = {
     "editing": ("editing", {"editing", "edit", "edit text", "delete text", "replace", "bold", "save as"}),
     "keyboard": ("typing and keyboard", {"typing and keyboard", "typing", "type", "keyboard", "keys", "shortcuts",
                                          "clipboard", "copy", "paste", "tabs", "scroll"}),
+    "click": ("clicking anything", {"click", "clicking", "click anything", "mouse", "numbers", "show numbers", "grid",
+                                    "buttons"}),
     "files": ("files", {"files", "file", "folders", "folder", "documents", "downloads", "resume", "find files",
                         "delete", "rename", "zip"}),
     "settings": ("settings", {"settings", "wifi", "wi-fi", "bluetooth", "dark mode", "theme", "do not disturb", "dnd",
@@ -303,7 +305,11 @@ def friend_mode(ctx, command, match):
 
 
 @skill("time", r"\bwhat(?:'s| is)? (?:the )?time\b", r"\bwhat time\b", r"\btime (?:is it|now)\b", r"^(?:the )?time$",
-       r"\bcurrent time\b", r"\btell me the time\b", category='time and weather', help=['what time is it'])
+       r"\bcurrent time\b", r"\btell me the time\b",
+       r"\b(?:abhi\s+)?(?:kitne|kitna|kya)\s+(?:baje|baja|time)\s+(?:hain|hai|ho\s+gaye|ho\s+gaya|hua)\b",
+       r"^(?:abhi\s+)?time\s+(?:kya|kitna)\s+(?:hua|hai|ho\s+gaya)\b",
+       r"^(?:abhi\s+|zara\s+)?(?:ka\s+)?(?:time|samay)\s+(?:batao|bata\s+do|bata)$",
+       category='time and weather', help=['what time is it', 'kitne baje hain'])
 def time_skill(ctx, command, match):
     now = datetime.now()
     return f"It's {now.hour % 12 or 12}:{now.minute:02d} {'AM' if now.hour < 12 else 'PM'}."

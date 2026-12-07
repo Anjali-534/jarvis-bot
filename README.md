@@ -436,13 +436,45 @@ Jarvis can drive the whole laptop, Alexa-style. Each area is its own skill file 
 - Jarvis **always asks first** before it deletes, moves or renames a file, zips or creates something, closes an app that might have unsaved work, shuts down or restarts, empties the Recycle Bin, clears temp files, or types more than 200 characters (`TYPE_CONFIRM_CHARS`). A "no" does nothing.
 - **Delete only uses the Recycle Bin** (`send2trash`). Nothing is ever deleted permanently, and "undo that" restores it.
 - **System folders are off limits:** Windows, Program Files, ProgramData, AppData, drive roots, your user folder itself, and Jarvis's own folder. They're never indexed, and file actions there are refused.
-- The **registry** is only written for the two theme values (`AppsUseLightTheme`, `SystemUsesLightTheme`).
+- The **registry** is only written for settings you ask for by voice (dark mode, night light, notifications and the like), always under your own user (HKCU). Anything that needs admin rights goes through the normal Windows UAC prompt; Jarvis never asks for a password.
 - **No typing into terminals** unless you say "type in terminal ...". Enter and paste are refused there too. Jarvis asks before typing into a **password box**, and never logs what it typed there. **Banking and payment sites** get no typing, pasting or key presses at all. Clipboard text that looks like a password, OTP or API key is never read out.
 - "Close X" closes windows the way the X button does, so the app can still ask you to save. It never force-kills.
 - Turning Wi-Fi off asks first when speech recognition is online (`STT_ENGINE=google`), because Jarvis couldn't hear you afterwards. Muting the mic asks first for the same reason.
 - **Every action is logged** to `data/logs/actions.log`. "What did you just do" reads the last few back, and "undo that" reverts the last action that can be undone (moves, renames, deletes, new folders, zips, dark mode, volume, window changes, Wi-Fi and Bluetooth, deleted routines). It asks first.
 
 Needs `pywin32`, `pywinauto`, `pycaw`, `send2trash` and the `winrt-Windows.Media.Control` / `winrt-Windows.Devices.Radios` packages (all in `requirements.txt`; the WinRT ones support Python 3.13). Windows doesn't let apps flip Night light or airplane mode, so Jarvis opens those settings pages instead. Do Not Disturb is switched through the Settings page with UI Automation, and if that fails, the page is left open for you.
+
+## Click anything (like Windows Voice Access)
+
+For buttons and links no skill knows about, `jarvis/skills/click_anything.py` and `jarvis/overlay.py` give you the mouse by voice, in any app:
+
+- **"Show numbers"** / "number dikhao" puts a numbered badge on every button, link and box in the window in front (read in one UI Automation call, numbered in reading order). Then **"click 7"** / "7 dabao", "double click 7", "right click 7", **"type hello in 7"**, and **"hide numbers"**. The numbers go away by themselves after 2 minutes.
+- **"Click Save"** / "Save pe click kar" finds the element by name (fuzzy, and in your display language: a Hindi or German Windows works too). If several match, only those get numbers.
+- **"Show grid"** draws a 3×3 grid; say a number to zoom into that square, then "click" (its centre), "click 4", or **"drag from 3 to 7"**.
+- **Mouse and keys:** "scroll down", "thoda neeche scroll karo", "move mouse left", "mouse thoda upar", "press ctrl shift t", "ctrl a dabao", "hold shift" / "shift chhodo", "go to the address bar".
+- **Vision fallback (optional):** when an app shows nothing to UI Automation, "click Login" sends a screenshot of that window to your AI (Gemini, or a Groq vision model) to find it. Anything that looks like send / buy / pay / delete asks first. It's off without an AI key, or with `VISION_CLICK=false`.
+
+The overlay is a transparent, click-through, always-on-top window that never takes the focus. Jarvis is per-monitor DPI aware, so the badges and clicks line up at 125-200% scaling and on several monitors.
+
+## Works on any Windows PC
+
+- **System check** (first tab of the setup wizard and Settings, or say "run a system check"): microphone, speakers, UI Automation, Windows Search, winget, notifications, internet and the AI key, each green / orange / red with a one-click fix. Fixes that need admin rights use the normal UAC prompt.
+- Jarvis reads your Windows version and edition, display language, where your Desktop really is (OneDrive or local), scaling, monitors and theme (`python -m jarvis.sysinfo`), and prefers UI Automation control types and ids over English names, with translations for the common ones.
+- **Report a problem** (tray menu, or say "report a problem"): makes `Jarvis-problem-report-<time>.zip` on your Desktop with the recent logs and system information. What you said and what Jarvis answered is replaced by "[N words redacted]"; names, numbers, emails, keys, web addresses' queries and your Windows user name are removed. Open it and check before you attach it to a [GitHub issue](https://github.com/Anjali-534/jarvis-bot/issues/new/choose).
+
+## Capability audit (for developers)
+
+`tests/live_matrix.yaml` lists about 280 things people say (English and Hinglish, several phrasings each) in 18 areas, each with the skill it should reach, whether it's safe to run for real, and how to check it worked.
+
+```
+python -m jarvis.audit                     # runs the safe ones on this PC, routes the rest, writes data/audit/<time>.md
+python -m jarvis.audit --category browser  # one area     --id sys-volume-set   # one case
+python -m jarvis.audit --route-only        # nothing is run at all
+python -m jarvis.audit --settings-sweep    # also opens every Settings page Jarvis knows
+python -m jarvis.log_audit --days 7        # what failed in real use: grouped by cause, top 20
+```
+
+Safe cases are reversible and restored afterwards (volume, brightness, theme, radios, clipboard, Jarvis's data files, windows it opened). Nothing is sent, deleted or bought, and play / pause cases are skipped while you have something playing. Unsafe cases (send, delete, shut down...) run in a **dry run**: the real handler runs, but its first side effect (a key, a launch, a write, a question) stops it, so the report shows exactly which skill would have acted.
 
 ## Architecture
 

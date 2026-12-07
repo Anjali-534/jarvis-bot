@@ -276,8 +276,8 @@ def set_wallpaper(path):
 @skill("wallpaper",
        r"^(?:please\s+)?(?:set|change|make)\s+(?:my\s+|the\s+)?(?:wallpaper|desktop background|background)\s+(?:to\s+)?(.+)$",
        r"^(?:please\s+)?(?:set|make)\s+(.+?)\s+(?:as\s+)?(?:my\s+|the\s+)?(?:wallpaper|desktop background)$",
-       rf"{hi.LEAD}(?:wallpaper|background)\s+(?:badal|change|set)\w*(?:\s+(?:do|de|kar\w*))?\s+(.+)$",
-       rf"{hi.LEAD}(.+?)\s+(?:ko\s+)?(?:wallpaper|background)\s+(?:bana|laga|set)\w*(?:\s+(?:do|de|kar\w*))?$",
+       rf"{hi.LEAD}(?:wallpaper|background)\s+(?:badal|change|set(?!ting))\w*(?:\s+(?:do|de|kar\w*))?\s+(.+)$",
+       rf"{hi.LEAD}(.+?)\s+(?:ko\s+)?(?:wallpaper|background)\s+(?:bana|laga|set(?!ting))\w*(?:\s+(?:do|de|kar\w*))?$",
        category="settings", help=["set my wallpaper to beach.jpg", "wallpaper badal do sunset"],
        tool="wallpaper", params={"image": "the picture file's name"}, command="set my wallpaper to {image}",
        keywords=("wallpaper badal", "wallpaper laga", "wallpaper change"))
@@ -540,6 +540,38 @@ def bluetooth_connect(ctx, command, match):
                   f"Connecting {device}; if it fails, Bluetooth settings will say why.")
     actions.record(f"Connected {device} over Bluetooth")
     return hl(f"{device} connect ho gaya ✓", f"{device} is connected ✓")
+
+
+@skill("bluetooth disconnect", r"^(?:please\s+)?disconnect\s+(?:the\s+|my\s+)?bluetooth(?:\s+devices?)?$",
+       r"^(?:please\s+)?disconnect\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:from|on|via)\s+bluetooth)$",
+       r"^(?:please\s+)?disconnect\s+(?:my\s+)?bluetooth\s+(?:device\s+)?(.+)$",
+       rf"{hi.LEAD}bluetooth\s+(?:se\s+)?(?:(.+?)\s+)?disconnect{hi.KAR}$",
+       rf"{hi.LEAD}(.+?)\s+(?:ko\s+)?bluetooth\s+se\s+(?:disconnect|hata\w*){hi.KAR}$",
+       category="settings", help=["disconnect bluetooth", "disconnect my headphones from bluetooth"],
+       keywords=("bluetooth disconnect",))
+def bluetooth_disconnect(ctx, command, match):
+    device = (match.group(1) or "").strip(" .") if match.re.groups else ""
+    if not device or re.fullmatch(r"(?:all|everything|devices?|sab)", device):
+        from jarvis.skills import settings_control
+
+        if not ctx.confirm(hl("Device ka naam bolo to sirf wo disconnect karun; ya Bluetooth hi band kar doon? Sab "
+                              "disconnect ho jayenge.",
+                              "Turning Bluetooth off disconnects every device. Turn it off? (Or say the device's "
+                              "name to disconnect just that one.)")):
+            return hl("Theek hai, kuch nahi chheda.", "Okay, I left Bluetooth as it is.")
+        return settings_control._radio_toggle(ctx, "bluetooth", False, "Bluetooth")
+    window, row = page_control("bluetooth", re.compile(re.escape(device), re.IGNORECASE))
+    if row is None:
+        return hl(f"Bluetooth mein {device} nahi dikha.", f"I can't see {device} in Bluetooth.")
+    button = wait_for(window, re.compile(r"^disconnect$", re.IGNORECASE), "Button", timeout=2)
+    if button is None:
+        press(row)
+        button = wait_for(window, re.compile(r"^disconnect$", re.IGNORECASE), "Button", timeout=3)
+    if button is None:
+        return opened_for_you("Bluetooth & devices", f"{device} > Disconnect")
+    press(button)
+    actions.record(f"Disconnected {device} from Bluetooth")
+    return hl(f"{device} disconnect kar diya ✓", f"Disconnected {device} ✓")
 
 
 @skill("storage left", r"\bhow much (?:storage|space|disk space)\b(?:\s+(?:is\s+)?(?:left|free|available))?",

@@ -281,6 +281,7 @@ def create_routine(ctx, command, match):
 
 
 @skill("list routines", r"\b(?:list|show|tell me|what are|which are|read)\b.*\broutines\b", r"^(?:my\s+)?routines$",
+       r"^(?:mere|meri|mera|sab|saare|sare)?\s*routines?\s+(?:batao|bata\s+do|dikhao|dikha\s+do|sunao|padho|kaun\s+se\s+hain)$",
        r"\bwhat routines\b", category="routines", help=["list my routines"])
 def list_routines(ctx, command, match):
     data = load()

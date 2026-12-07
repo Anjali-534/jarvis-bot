@@ -437,6 +437,10 @@ def recall(ctx, question, about_me=False, must_answer=False):
        r"^(.+?)\s+kab\s+(?:hai|h|he|tha|thi|hoti hai|hota hai|aata hai|aati hai)\??$",
        r"^when(?:'s| is| was)\s+(.+?)\??$", r"^what(?:'s| is)\s+(.+?'s\s+.+?)\??$",
        r"^what do you know about\s+(.+?)\??$",
+       # "what is the audit code" / "audit code kya hai": only if a saved memory answers it (else Wikipedia, the AI)
+       r"^what(?:'s| is| was)\s+(?:the|my)\s+(?!(?:weather|aqi|air|time|date|day|news|temperature|price|score|"
+       r"battery|volume|brightness|forecast)\b)(.+?)\??$",
+       r"^(?:mera|meri|mere)?\s*(?!(?:time|mausam|aqi|news|date)\b)(.+?)\s+kya\s+(?:hai|tha|thi|h)\??$",
        category="memory", help=["Dhruv ka birthday kab hai?", "what do you know about me?",
                                 "what did I tell you about my bike?"],
        tool="recall_memory", params={"topic": "what to recall, e.g. dhruv birthday, my bike service"},

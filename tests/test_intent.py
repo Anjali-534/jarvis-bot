@@ -68,7 +68,7 @@ def test_hinglish_volume(ai_router, laptop, caplog):
     ai_router.append(tool_call("volume", direction="up"))
     ctx = make_ctx()
     with caplog.at_level(logging.INFO):
-        assert handle(ctx, "yaar thoda sound badha do") == "volume up"
+        assert handle(ctx, "sound bahut dheema hai yaar") == "volume up"
     assert laptop == [("volumeup", 5)]
     assert "(understood as: volume up)" in caplog.text
     body = ai_router.requests[0]["payload"]
@@ -336,8 +336,8 @@ def test_regex_commands_never_call_the_ai(ai_router, laptop):
 def test_identical_phrases_are_cached(ai_router, laptop):
     ai_router.append(tool_call("volume", direction="up"))
     ctx = make_ctx()
-    handle(ctx, "yaar thoda sound badha do")
-    handle(ctx, "yaar thoda sound badha do")
+    handle(ctx, "sound bahut dheema hai yaar")
+    handle(ctx, "sound bahut dheema hai yaar")
     assert len(ai_router.requests) == 1 and len(laptop) == 2
 
 
@@ -364,7 +364,7 @@ def test_router_model_is_configurable(ai_router, monkeypatch):
 def test_routing_off_goes_straight_to_chat(ai_router, monkeypatch):
     monkeypatch.setattr(config, "AI_ROUTING", False)
     monkeypatch.setattr(http, "post_stream", lambda *a, **k: openai_stream("Chat answer here."))
-    assert handle(make_ctx(), "yaar thoda sound badha do") == "ai"
+    assert handle(make_ctx(), "sound bahut dheema hai yaar") == "ai"
     assert ai_router.requests == []
 
 

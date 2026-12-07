@@ -420,7 +420,9 @@ def fresh_matches(query):
         except OSError:
             continue
         for path in children:
-            if wanted in re.sub(r"[^a-z0-9]+", "", path.stem.lower()):
+            # "audit-rename-a.txt" names the extension too: compare with the whole name, not only the stem
+            if wanted in re.sub(r"[^a-z0-9]+", "", path.stem.lower()) or \
+                    wanted in re.sub(r"[^a-z0-9]+", "", path.name.lower()):
                 try:
                     found.append(Entry(str(path), path.stat().st_mtime, path.is_dir()))
                 except OSError:
@@ -449,6 +451,11 @@ def resolve(ctx, query, verb="open", wants_dir=None):
     known = folder(re.sub(r"^(?:my|the)\s+", "", query).replace(" folder", ""))
     if known is not None and verb == "open":
         return Entry(str(known), known.stat().st_mtime, True)
+    if re.search(r"\.\w{1,5}$", query):  # an exact file name ("audit-rename-a.txt") in a main folder wins outright
+        exact = [e for e in fresh_matches(query) if e.name.lower() == query.lower()]
+        if len(exact) == 1:
+            actions.guard(exact[0].path, verb)
+            return exact[0]
     ranked = rank(query + (" folder" if wants_dir else ""))
     if not ranked:
         ranked = rank(query, fresh_matches(query))  # made after the last index scan (seen live: a new Desktop file)
@@ -491,6 +498,77 @@ def open_folder(ctx, command, match):
     open_path(path)
     actions.record(f"Opened the {path.name} folder")
     return f"Opening {path.name}."
+
+
+_DRIVE = r"([a-z])\s*(?:drive|:|colon)"
+
+
+@skill("open drive", rf"^(?:please\s+)?(?:open|show|go to)\s+(?:me\s+)?(?:my\s+|the\s+)?{_DRIVE}(?:\s+drive)?$",
+       rf"^(?:please\s+)?(?:open|show)\s+(?:the\s+)?(?:local\s+)?disk\s+([a-z])$",
+       rf"{hi.LEAD}{hi.MY}{_DRIVE}(?:{hi.OPEN}|\s+(?:pe|par|mein|me)\s+(?:jao|chalo){hi.KAR})$",
+       category="files", help=["open the C drive", "D drive kholo"])
+def open_drive(ctx, command, match):
+    letter = match.group(1).upper()
+    root = Path(f"{letter}:/")
+    if not root.exists():
+        return f"There's no {letter} drive on this laptop."
+    open_path(root)
+    actions.record(f"Opened the {letter}: drive")
+    return f"Opening the {letter} drive."
+
+
+def child_named(base, name):
+    """The file or folder directly in `base` (or one level down) the user named: exact, then starts-with, then
+    closest spelling. None if nothing is close."""
+    import difflib
+
+    wanted = re.sub(r"\s+", " ", name.lower().strip(" .'\""))
+    try:
+        entries = list(Path(base).iterdir())
+    except OSError:
+        return None
+    names = {e.name.lower(): e for e in entries}
+    stems = {e.stem.lower(): e for e in entries}
+    if wanted in names or wanted in stems:
+        return names.get(wanted) or stems[wanted]
+    starts = [e for n, e in names.items() if n.startswith(wanted)]
+    if len(starts) == 1:
+        return starts[0]
+    close = difflib.get_close_matches(wanted, list(stems), n=1, cutoff=0.8)
+    if close:
+        return stems[close[0]]
+    for entry in entries:  # one level down: Desktop\Work\<name>
+        if entry.is_dir() and not entry.name.startswith("."):
+            try:
+                for inner in entry.iterdir():
+                    if inner.name.lower() == wanted or inner.stem.lower() == wanted:
+                        return inner
+            except OSError:
+                continue
+    return None
+
+
+@skill("open in folder", rf"^(?:please\s+)?open\s+(?:the\s+|my\s+)?(.+?)\s+(?:folder\s+|file\s+)?(?:in|on|from)\s+"
+                         rf"(?:my\s+|the\s+)?{_FOLDER}$",
+       rf"{hi.LEAD}{hi.MY}{_FOLDER}\s+(?:pe|par|mein|me|main|se)\s+(?:wala\s+|wali\s+)?(.+?)(?:\s+(?:folder|file))?"
+       rf"(?:\s+(?:ko|wala|wali))?{hi.OPEN}$",
+       category="files", help=["open Projects in desktop", "desktop pe Projects folder kholo"])
+def open_in_folder(ctx, command, match):
+    if match.re.pattern.startswith("^(?:please"):
+        name, where = match.group(1), match.group(2)
+    else:
+        where, name = match.group(1), match.group(2)
+    base = folder(where)
+    if base is None:
+        return None
+    found = child_named(base, re.sub(r"^(?:the|my)\s+", "", name))
+    if found is None:
+        return f"I couldn't find {name} in {base.name}."
+    if found.is_file():
+        return open_entry(ctx, Entry(str(found), found.stat().st_mtime, False))
+    open_path(found)
+    actions.record(f"Opened {found}")
+    return f"Opening {found.name}."
 
 
 @skill("latest download", r"\b(?:open|show|play|launch)\s+(?:me\s+)?(?:the\s+|my\s+)?(?:latest|last|newest|most recent|recent)\s+"
@@ -554,9 +632,14 @@ def open_file(ctx, command, match):
     from jarvis.skills import apps, app_index
 
     target = match.group(1).strip(" .?!")
-    if re.search(r"\b(?:in|on|with)\s+(?:vs\s?code|visual studio code|code|chrome|edge|firefox|youtube|spotify)$|"
-                 r"\bproject$|\bsettings$|\bsettings page$", target):
-        return None
+    if re.search(r"\b(?:in|on|with)\s+(?:vs\s?code|visual studio(?: code)?|code|chrome|edge|firefox|youtube|spotify)$|"
+                 r"\bproject$|\bsettings$|\bsettings page$|"
+                 r"^(?:vs\s?code|visual studio(?: code)?|code)\s+(?:mein|me|main|mai|pe|par)\b|"
+                 r"\b(?:vs\s?code|visual studio(?: code)?)\s+(?:mein|me|main|mai)$", target):
+        return None  # VS Code ("Visual Studio mein Projects folder kholo"), a browser, a project or a settings page
+    if re.fullmatch(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|in|org|net|io|co|ai|app|dev|edu|gov|me|tv|uk|us|"
+                    r"info|biz|xyz|so|gg|ly)(?:/\S*)?", target.lower().replace(" dot ", ".")):
+        return None  # "open youtube.com" is a website (".com" would otherwise look like an old DOS program)
     fileish = is_fileish(target) or bool(re.match(r"(?:my|meri|mera|mere)\s", command.split(" ", 1)[-1]))
     key = re.sub(r"^(?:the|my|meri|mera|mere)\s+", "", target)
     if not fileish:
@@ -623,13 +706,28 @@ def _clean_name(name):
     return name
 
 
+CREATE_FOLDER_HI = (rf"{hi.LEAD}(?:{_FOLDER}\s+(?:pe|par|mein|me|main)\s+)?(?:ek\s+)?(?:naya\s+|nayi\s+)?(.+?)\s+"
+                    r"(?:naam|name|nam)\s+(?:ka|se|wala)\s+(?:ek\s+)?(?:naya\s+)?folder\s+"
+                    r"(?:bana|banao|bana\s+do|bana\s+de|banado|create\s+karo|create\s+kar\s+do)(?:\s+(?:na|please))?$")
+
+
 @skill("create folder", r"^(?:please\s+)?(?:create|make|add)\s+(?:a\s+)?(?:new\s+)?folder\s+(?:called\s+|named\s+)?(.+?)"
                         rf"(?:\s+(?:on|in)\s+(?:my\s+|the\s+)?{_FOLDER})?$",
        r"^(?:please\s+)?new\s+folder\s+(?:called\s+|named\s+)?(.+?)" + rf"(?:\s+(?:on|in)\s+(?:my\s+|the\s+)?{_FOLDER})?$",
-       category="files", help=["create folder Projects on desktop"])
+       CREATE_FOLDER_HI,
+       category="files", help=["create folder Projects on desktop", "desktop pe Projects naam ka folder banao"])
 def create_folder(ctx, command, match):
-    name = _clean_name(match.group(1))
-    where_to = folder(match.group(2) or "desktop")
+    if match.re.pattern == CREATE_FOLDER_HI:  # "desktop pe X naam ka folder banao": the place comes first
+        where, raw = match.group(1), match.group(2)
+    else:
+        raw, where = match.group(1), match.group(2)
+    original = ctx.state.get("original") or ""
+    if original.lower() == command:  # keep the capitals she said: "Audit Test", not "audit test"
+        found = match.re.search(original)
+        if found:
+            raw = found.group(2) if match.re.pattern == CREATE_FOLDER_HI else found.group(1)
+    name = _clean_name(raw)
+    where_to = folder(where or "desktop")
     if where_to is None:
         return "I can't find that folder."
     path = where_to / name

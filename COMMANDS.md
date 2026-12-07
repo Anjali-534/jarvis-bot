@@ -129,9 +129,19 @@ Jarvis reads the app's controls through Windows UI Automation and does **one ste
 - "Select all" / "copy" / "cut" / "paste" / "undo" / "redo" / "save"
 - "New tab" / "close tab" / "reopen tab" / "next tab" / "go back" / "go forward" / "refresh"
 - "Zoom in" / "zoom out" / "reset zoom" / "find on this page"
-- "Scroll down" / "scroll up a lot" / "go to the top"
+- "Scroll down" / "scroll up a lot" / "go to the top" / "thoda neeche scroll karo" / "zyada upar scroll karo"
+- "Likho hello world" (types it) / "new tab kholo" / "tab band karo" / "refresh karo"
 - "Read my clipboard" (text only, 2 sentences; passwords, OTPs and keys are never read out)
 - "Copy that" (copies Jarvis's last answer)
+
+## Click anything (any app, like Windows Voice Access)
+- **"Show numbers"** / "number dikhao": a number on every button and link in the window in front. Then **"click 7"** / "7 dabao", "double click 7", "right click 7", "type hello in 7". **"Hide numbers"** / "numbers hatao".
+- **"Click Save"** / "Save pe click kar" / "click on the cancel button": by name. If several match, only those get numbers: say one.
+- **"Show grid"** / "grid dikhao": a 3×3 grid. Say a number to zoom in, then "click", "click 4", or "drag from 3 to 7". "Zoom out", "hide grid".
+- **Mouse:** "move mouse left" / "mouse thoda upar" / "move the mouse to the center" / "click" / "right click" / "double click"
+- **Keys:** "press ctrl shift t" / "ctrl a dabao" / "press alt tab" / "hold shift" ... "shift chhodo" / "go to the address bar" / "address bar pe jao"
+- With an AI key, "click X" in an app that hides its buttons looks at a screenshot of that window. It asks before anything that sends, pays or deletes.
+- **Something wrong?** "Report a problem" (or tray > Report a problem) makes a redacted zip on your Desktop for a GitHub issue. "Run a system check" tests mic, speakers, app control and more.
 
 ## Editing
 - "Delete last word" / "delete last 3 words" / "ye word mita do"

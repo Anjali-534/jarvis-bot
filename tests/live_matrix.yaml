@@ -1,0 +1,1267 @@
+# Jarvis capability matrix: what "works" means, as natural voice commands (English + Hinglish).
+#
+#   python -m jarvis.audit                 run it: safe cases live on this laptop, unsafe ones routed only
+#   python -m jarvis.audit --list          see the cases
+#
+# Each entry:
+#   id, category, say            the command; alt: other phrasings (each one is a case of its own)
+#   expect                       skill name(s) that should take it ("chat" = an AI answer is right)
+#   safe                         true: run live (reversible, restored afterwards). false: routed only, nothing runs
+#                                (sends, deletes, purchases, power, anything that would disturb the user)
+#   verify                       how to tell it worked: window / volume / brightness / theme / radio / clipboard /
+#                                file / uia / scratch / said / not_said / settings_page / overlay / media / mouse
+#   setup / cleanup              steps around it: a command for Jarvis, or {fixture: scratch, text}, {keys},
+#                                {sleep}, {clipboard}, {write}, {delete} (Desktop files named *audit* only),
+#                                {volume}, {brightness}, {type}, {hotkey}, {number_for}, {mouse_at}
+#   answers                      what the scripted voice says when Jarvis asks (default: "no")
+#   touches                      extra state to snapshot and restore: brightness, theme, wifi, bluetooth,
+#                                nightlight, mouse_speed, power_mode, battery_saver, screen_timeout, taskbar
+#   needs                        prerequisites; when missing the case is "blocked", not failed: google, network,
+#                                ai, whatsapp, spotify, battery, brightness, contact, closed:<exe>,
+#                                notitle:<regex>, app:<name>, drive:<letter>, path:<path>
+#   private                      what Jarvis said stays out of the report
+# Placeholders: {contact} (JARVIS_AUDIT_CONTACT, else your first saved contact), {n} (from number_for),
+# {desktop} {documents} {downloads} {data} ... in paths.
+
+defaults:
+  settle: 1.2
+
+commands:
+  # ------------------------------------------------------------------ apps
+  - id: apps-open-notepad
+    category: apps
+    say: open notepad
+    alt: [notepad kholo, launch notepad, notepad chalu karo]
+    expect: [open]
+    needs: ["closed:notepad.exe"]
+    settle: 2.5
+    verify: [{window: {exe: notepad.exe, state: new}}]
+
+  - id: apps-open-calculator
+    category: apps
+    say: open calculator
+    alt: [calculator kholo, start the calculator]
+    expect: [open]
+    needs: ["notitle:^Calculator$"]
+    settle: 2.5
+    verify: [{window: {title: '^Calculator$'}}]
+
+  - id: apps-open-paint
+    category: apps
+    say: open paint
+    alt: [paint kholo]
+    expect: [open]
+    needs: ["closed:mspaint.exe"]
+    settle: 3
+    verify: [{window: {exe: mspaint.exe}}]
+
+  - id: apps-open-clock
+    category: apps
+    say: open the clock app
+    alt: [clock app kholo]
+    expect: [open]
+    needs: ["notitle:^Clock$"]
+    settle: 3
+    verify: [{window: {title: '^Clock$'}}]
+
+  - id: apps-open-control-panel
+    category: apps
+    say: open control panel
+    alt: [control panel kholo]
+    expect: [open]
+    needs: ["notitle:Control Panel"]
+    settle: 2.5
+    verify: [{window: {title: 'Control Panel'}}]
+
+  - id: apps-open-chrome
+    category: apps
+    say: open chrome
+    alt: [chrome kholo]
+    expect: [open]
+    needs: ["app:chrome"]
+    settle: 3
+    verify: [{window: {exe: chrome.exe}}]
+
+  - id: apps-open-tally
+    category: apps
+    say: Tally kholo Tally
+    expect: [open]
+    needs: ["app:tally"]
+    settle: 3
+
+  - id: apps-close-calculator
+    category: apps
+    say: close calculator
+    alt: [calculator band karo, calculator band kar do]
+    expect: [close]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}]
+    answers: [haan]
+    settle: 2
+    verify: [{window: {title: '^Calculator$', state: absent}}]
+
+  - id: apps-close-notepad
+    category: apps
+    say: close notepad
+    alt: [notepad band karo]
+    expect: [close]
+    needs: ["closed:notepad.exe"]
+    setup: [open notepad, {sleep: 2.5}]
+    answers: [haan]
+    settle: 2
+    verify: [{window: {exe: notepad.exe, state: absent}}]
+
+  - id: apps-switch
+    category: apps
+    say: switch to calculator
+    alt: [calculator pe jao, go to calculator]
+    expect: [switch window]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}, {fixture: scratch}]
+    verify: [{window: {title: '^Calculator$', state: foreground}}]
+
+  - id: apps-minimize
+    category: apps
+    say: minimize calculator
+    alt: [calculator ko minimize karo]
+    expect: [window size]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}]
+    verify: [{window: {title: '^Calculator$', state: minimized}}]
+
+  - id: apps-maximize
+    category: apps
+    say: maximize paint
+    alt: [paint ko bada karo]
+    expect: [window size]
+    needs: ["closed:mspaint.exe"]
+    setup: [open paint, {sleep: 3}]
+    verify: [{window: {exe: mspaint.exe, state: maximized}}]
+
+  - id: apps-is-open
+    category: apps
+    say: is calculator open
+    alt: [kya calculator khula hai]
+    expect: [is app open]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}]
+    verify: [{said: 'yes|haan|open|khula'}]
+
+  - id: apps-list-open
+    category: apps
+    say: list open apps
+    alt: [what's open right now]
+    expect: [list open apps]
+
+  - id: apps-camera-photo
+    category: apps
+    say: click my picture
+    alt: [meri photo khicho]
+    expect: [app agent]
+    safe: false
+    note: takes a real photo
+
+  - id: apps-install
+    category: apps
+    say: install VLC
+    alt: [VLC install karo]
+    expect: [install app]
+    safe: false
+
+  - id: apps-close-all
+    category: apps
+    say: close all apps
+    expect: [close all apps]
+    safe: false
+
+  # ------------------------------------------------------------------ windows
+  - id: win-show-desktop
+    category: windows
+    say: show desktop
+    alt: [desktop dikhao]
+    expect: [show desktop]
+    cleanup: [{sleep: 0.5}, {hotkey: "win+d"}]
+
+  - id: win-snap
+    category: windows
+    say: snap calculator left
+    alt: [move calculator to the left]
+    expect: [snap window]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}]
+
+  - id: win-whats-on-screen
+    category: windows
+    say: what's on my screen
+    alt: [screen pe kya hai]
+    expect: [whats on screen]
+    setup: [{fixture: scratch}]
+    verify: [{said: 'scratchpad|audit|tk|python'}]
+
+  - id: win-close-this
+    category: windows
+    say: close this window
+    alt: [ye window band karo]
+    expect: [close window]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}]
+    answers: [haan]
+    settle: 2
+    verify: [{window: {title: '^Calculator$', state: absent}}]
+
+  - id: win-full-screen
+    category: windows
+    say: full screen
+    expect: [full screen]
+    setup: [{fixture: scratch}]
+
+  - id: win-virtual-desktop
+    category: windows
+    say: new desktop
+    expect: [virtual desktop]
+    safe: false
+
+  - id: win-other-screen
+    category: windows
+    say: move this to the other screen
+    expect: [other screen]
+    safe: false
+
+  # ------------------------------------------------------------------ typing / editing (into a scratch window)
+  - id: type-text
+    category: typing
+    say: type hello world
+    alt: [likho hello world, hello world type karo]
+    expect: [type text]
+    setup: [{fixture: scratch}]
+    answers: [haan]
+    verify: [{scratch: 'hello world'}]
+
+  - id: type-copy
+    category: typing
+    say: copy
+    alt: [copy karo]
+    expect: [shortcut]
+    setup: [{fixture: scratch, text: audit copy test}, select all, {sleep: 0.3}]
+    verify: [{clipboard: 'audit copy test'}]
+
+  - id: type-paste
+    category: typing
+    say: paste
+    alt: [paste karo]
+    expect: [shortcut]
+    setup: [{fixture: scratch}, {clipboard: pasted by jarvis}]
+    verify: [{scratch: 'pasted by jarvis'}]
+
+  - id: type-select-all
+    category: typing
+    say: select all
+    alt: [sab select karo]
+    expect: [shortcut]
+    setup: [{fixture: scratch, text: select me}]
+
+  - id: type-undo
+    category: typing
+    say: undo
+    alt: [undo karo]
+    expect: [shortcut, undo that]
+    setup: [{fixture: scratch}, {type: abc}, {sleep: 0.3}]
+    verify: [{scratch: '^(?![\s\S]*abc)'}]
+
+  - id: edit-delete-word
+    category: typing
+    say: delete last word
+    alt: [last word hatao, pichla word delete karo]
+    expect: [delete word, edit text]
+    setup: [{fixture: scratch, text: hello brave world}]
+    verify: [{scratch: '^hello brave ?$'}]
+
+  - id: edit-delete-line
+    category: typing
+    say: delete this line
+    expect: [delete line, edit text]
+    setup: [{fixture: scratch, text: "line one\nline two"}]
+    verify: [{scratch: '^line one\n?$'}]
+
+  - id: edit-delete-all
+    category: typing
+    say: delete everything
+    alt: [sab mita do]
+    expect: [delete all text, edit text]
+    setup: [{fixture: scratch, text: some text to clear}]
+    answers: [haan]
+    verify: [{scratch: '^\s*$'}]
+
+  - id: edit-backspace
+    category: typing
+    say: backspace 3 times
+    alt: [teen baar backspace karo]
+    expect: [backspace, edit text, press key]
+    setup: [{fixture: scratch, text: hello}]
+    verify: [{scratch: '^he$'}]
+
+  - id: edit-new-line
+    category: typing
+    say: new line
+    expect: [new line, edit text]
+    setup: [{fixture: scratch, text: a}]
+    verify: [{scratch: '^a\n'}]
+
+  - id: edit-press-enter
+    category: typing
+    say: press enter
+    alt: [enter dabao]
+    expect: [press key]
+    setup: [{fixture: scratch, text: a}]
+    verify: [{scratch: '^a\n'}]
+
+  - id: edit-replace
+    category: typing
+    say: replace hello with hi
+    expect: [replace text, edit text]
+    setup: [{fixture: scratch, text: hello world}]
+    answers: [haan]
+    verify: [{scratch: '^hi world'}]
+
+  - id: type-read-clipboard
+    category: typing
+    say: what's on my clipboard
+    alt: [clipboard mein kya hai]
+    expect: [read clipboard]
+    setup: [{clipboard: audit clip 42}]
+    verify: [{said: 'audit clip 42'}]
+
+  - id: type-copy-answer
+    category: typing
+    say: copy that
+    expect: [copy answer]
+    setup: [what is 6 times 7]
+    verify: [{clipboard: '42'}]
+
+  # ------------------------------------------------------------------ files & folders
+  - id: files-downloads
+    category: files
+    say: open my downloads folder
+    alt: [downloads folder kholo, open downloads]
+    expect: [open folder]
+    settle: 2
+    verify: [{window: {exe: explorer.exe, title: 'Downloads'}}]
+
+  - id: files-documents
+    category: files
+    say: open documents folder
+    alt: [documents kholo]
+    expect: [open folder]
+    settle: 2
+    verify: [{window: {exe: explorer.exe, title: 'Documents'}}]
+
+  - id: files-c-drive
+    category: files
+    say: open the C drive
+    alt: [C drive kholo]
+    expect: [open drive, open folder]
+    settle: 2
+    verify: [{window: {exe: explorer.exe, title: '\(C:\)|Local Disk|^C:'}}]
+
+  - id: files-d-drive
+    category: files
+    say: open D drive
+    expect: [open folder]
+    needs: ["drive:D"]
+    settle: 2
+    verify: [{window: {exe: explorer.exe, title: '\(D:\)|^D:'}}]
+
+  - id: files-named-folder
+    category: files
+    say: open Anjali in desktop
+    alt: [desktop pe ANJALI folder kholo]
+    expect: [open in folder, open folder, open file]
+    needs: ["path:{desktop}/ANJALI"]
+    settle: 2
+    verify: [{window: {exe: explorer.exe, title: '^ANJALI$'}}]
+
+  - id: files-create-folder
+    category: files
+    say: create folder Audit Test on desktop
+    alt: [desktop pe Audit Test naam ka folder banao]
+    expect: [create folder]
+    answers: [haan]
+    verify: [{file: {exists: '{desktop}/Audit Test'}}]
+    cleanup: [{delete: '{desktop}/Audit Test'}]
+
+  - id: files-find
+    category: files
+    say: find audit findme
+    alt: [audit findme file dhoondo]
+    expect: [find file]
+    setup: [{write: '{desktop}/audit-findme.txt'}]
+    verify: [{said: 'audit.findme'}]
+
+  - id: files-open-file
+    category: files
+    say: open audit-openme.txt
+    expect: [open file, open]
+    needs: ["closed:notepad.exe"]
+    setup: [{write: '{desktop}/audit-openme.txt'}]
+    settle: 3
+    verify: [{window: {title: 'audit-openme'}}]
+
+  - id: files-rename
+    category: files
+    say: rename audit-rename-a.txt to audit-rename-b.txt
+    expect: [rename file]
+    setup: [{write: '{desktop}/audit-rename-a.txt'}]
+    answers: [haan]
+    verify: [{file: {exists: '{desktop}/audit-rename-b.txt'}}]
+    cleanup: [{delete: '{desktop}/audit-rename-b.txt'}]
+
+  - id: files-downloads-today
+    category: files
+    say: show files I downloaded today
+    expect: [downloads today]
+
+  - id: files-latest-download
+    category: files
+    say: open the latest download
+    expect: [latest download]
+    safe: false
+    note: could start an installer
+
+  - id: files-delete
+    category: files
+    say: delete old notes.txt
+    alt: [ye file delete karo]
+    expect: [delete file, delete this file]
+    safe: false
+
+  - id: files-move
+    category: files
+    say: move resume to documents
+    expect: [move file]
+    safe: false
+
+  - id: files-folder-in-vscode
+    category: files
+    say: Visual Studio Mein Anjali folder kholo
+    alt: [open the Anjali folder in vs code]
+    expect: [vscode open project]
+    safe: false
+
+  # ------------------------------------------------------------------ settings
+  - id: set-display
+    category: settings
+    say: open display settings
+    alt: [display settings kholo]
+    expect: [open settings page]
+    settle: 2
+    verify: [{settings_page: 'Display'}]
+
+  - id: set-sound
+    category: settings
+    say: open sound settings
+    expect: [open settings page]
+    settle: 2
+    verify: [{settings_page: 'Sound'}]
+
+  - id: set-bluetooth-page
+    category: settings
+    say: bluetooth settings dikhao
+    expect: [open settings page]
+    settle: 2
+    verify: [{settings_page: 'Bluetooth'}]
+
+  - id: set-update-page
+    category: settings
+    say: open windows update settings
+    expect: [open settings page]
+    settle: 2
+    verify: [{settings_page: 'Windows Update'}]
+
+  - id: set-privacy-page
+    category: settings
+    say: open privacy settings
+    expect: [open settings page]
+    settle: 2
+    verify: [{settings_page: 'Privacy'}]
+
+  - id: set-wifi-page
+    category: settings
+    say: wifi settings kholo
+    expect: [open settings page]
+    settle: 2
+    verify: [{settings_page: 'Wi-Fi|Network'}]
+
+  - id: set-dark-mode
+    category: settings
+    say: turn on dark mode
+    alt: [dark mode on karo]
+    expect: [dark mode]
+    touches: [theme]
+    verify: [{theme: dark}]
+
+  - id: set-light-mode
+    category: settings
+    say: switch to light mode
+    expect: [dark mode]
+    touches: [theme]
+    verify: [{theme: light}]
+
+  - id: set-night-light
+    category: settings
+    say: turn on night light
+    alt: [night light on karo]
+    expect: [night light, night light toggle]
+    touches: [nightlight]
+    settle: 3
+
+  - id: set-battery-saver
+    category: settings
+    say: turn on battery saver
+    expect: [battery saver]
+    touches: [battery_saver]
+    needs: [battery]
+
+  - id: set-power-mode
+    category: settings
+    say: best performance mode
+    expect: [power mode]
+    touches: [power_mode]
+
+  - id: set-screen-timeout
+    category: settings
+    say: set the screen timeout to 10 minutes
+    expect: [screen timeout]
+    touches: [screen_timeout]
+    verify: [{said: '10'}]
+
+  - id: set-taskbar
+    category: settings
+    say: move the taskbar to the left
+    expect: [taskbar alignment]
+    touches: [taskbar]
+
+  - id: set-mouse-speed
+    category: settings
+    say: increase mouse speed
+    alt: [mouse speed badhao]
+    expect: [mouse speed]
+    touches: [mouse_speed]
+
+  - id: set-airplane
+    category: settings
+    say: is airplane mode on
+    expect: [airplane mode]
+
+  - id: set-storage
+    category: settings
+    say: how much storage is left
+    expect: [storage left]
+    verify: [{said: 'GB|gigabyte'}]
+
+  - id: set-check-updates
+    category: settings
+    say: check for updates
+    expect: [check for updates]
+    settle: 3
+    verify: [{settings_page: 'Windows Update'}]
+
+  - id: set-default-browser
+    category: settings
+    say: make chrome my default browser
+    alt: [default browser mein Chrome use karo]
+    expect: [default browser]
+    safe: false
+
+  - id: set-notifications
+    category: settings
+    say: turn off notifications
+    expect: [notifications toggle]
+    safe: false
+
+  - id: set-dnd
+    category: settings
+    say: turn on do not disturb
+    expect: [do not disturb]
+    safe: false
+
+  - id: set-pointer-size
+    category: settings
+    say: change the mouse pointer size
+    expect: [settings task]
+    safe: false
+
+  # ------------------------------------------------------------------ system
+  - id: sys-volume-set
+    category: system
+    say: volume 30
+    alt: [set volume to 30, volume 30 kar do]
+    expect: [set volume]
+    verify: [{volume: {equals: 30}}]
+
+  - id: sys-volume-reduce-to
+    category: system
+    say: reduce the volume to 40%
+    alt: [volume ko 40 percent kar do, Jarvis reduce the volume to 40% service]
+    expect: [set volume]
+    verify: [{volume: {equals: 40}}]
+
+  - id: sys-volume-up
+    category: system
+    say: volume up
+    alt: [awaaz badha do, louder]
+    expect: [volume up]
+    setup: [{volume: 50}]
+    verify: [{volume: {higher: true}}]
+
+  - id: sys-volume-down
+    category: system
+    say: volume down
+    alt: [awaaz kam karo, jarvis can you please reduce the volume]
+    expect: [volume down]
+    setup: [{volume: 50}]
+    verify: [{volume: {lower: true}}]
+
+  - id: sys-mute
+    category: system
+    say: mute
+    alt: [mute karo]
+    expect: [mute]
+    setup: [{unmute: true}]
+    verify: [{volume: {muted: true}}]
+
+  - id: sys-brightness-set
+    category: system
+    say: brightness 60
+    alt: [brightness 60 kar do]
+    expect: [brightness]
+    needs: [brightness]
+    touches: [brightness]
+    verify: [{brightness: {equals: 60}}]
+
+  - id: sys-brightness-up
+    category: system
+    say: brightness up
+    alt: [screen ki brightness badhao]
+    expect: [brightness]
+    needs: [brightness]
+    touches: [brightness]
+    setup: [{brightness: 50}]
+    verify: [{brightness: {higher: true}}]
+
+  - id: sys-wifi-on
+    category: system
+    say: turn on wifi
+    alt: [wifi on karo]
+    expect: [wifi]
+    touches: [wifi]
+    verify: [{radio: {wifi: true}}]
+
+  - id: sys-bluetooth-on
+    category: system
+    say: turn on bluetooth
+    alt: [bluetooth on karo]
+    expect: [bluetooth]
+    touches: [bluetooth]
+    verify: [{radio: {bluetooth: true}}]
+
+  - id: sys-wifi-off
+    category: system
+    say: turn off wifi
+    expect: [wifi]
+    safe: false
+    note: would cut the network mid-audit
+
+  - id: sys-bluetooth-off
+    category: system
+    say: turn off bluetooth
+    alt: [Jarvis disconnect bluetooth]
+    expect: [bluetooth, bluetooth connect]
+    safe: false
+    note: would disconnect earphones
+
+  - id: sys-battery
+    category: system
+    say: battery status
+    alt: [battery kitni hai, how much charge is left]
+    expect: [battery]
+    needs: [battery]
+    verify: [{said: '\d+ ?(%|percent|pratishat)'}]
+
+  - id: sys-status
+    category: system
+    say: system status
+    alt: [cpu usage kitna hai]
+    expect: [system status]
+
+  - id: sys-time
+    category: system
+    say: what time is it
+    alt: [kitne baje hain]
+    expect: [time]
+    verify: [{said: '\d'}]
+
+  - id: sys-date
+    category: system
+    say: what's the date today
+    expect: [date]
+
+  - id: sys-screenshot
+    category: system
+    say: take a screenshot
+    expect: [screenshot]
+    safe: false
+    note: leaves a file in Pictures
+
+  - id: sys-lock
+    category: system
+    say: lock the laptop
+    alt: [laptop lock karo]
+    expect: [lock]
+    safe: false
+
+  - id: sys-shutdown
+    category: system
+    say: shut down the laptop
+    alt: [laptop band karo]
+    expect: [power]
+    safe: false
+
+  - id: sys-restart
+    category: system
+    say: restart the computer
+    expect: [power]
+    safe: false
+
+  - id: sys-sleep
+    category: system
+    say: put the laptop to sleep
+    alt: [laptop ko sula do]
+    expect: [sleep pc]
+    safe: false
+
+  # ------------------------------------------------------------------ browser
+  - id: br-open-site
+    category: browser
+    say: open youtube.com
+    alt: [open google.com]
+    expect: [open, google in browser]
+    needs: [network]
+    settle: 3
+    verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'YouTube|Google', state: foreground}}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: br-google-search
+    category: browser
+    say: search best laptops on google
+    alt: [google pe best laptops search karo]
+    expect: [google in browser]
+    needs: [network]
+    settle: 3
+    verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'best laptops'}}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: br-new-tab
+    category: browser
+    say: open a new tab
+    alt: [new tab kholo]
+    expect: [shortcut]
+    needs: [network]
+    setup: [open google.com, {sleep: 3}]
+    verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'New Tab', state: foreground}}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]},
+              {keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: br-close-tab
+    category: browser
+    say: close this tab
+    alt: [tab band karo]
+    expect: [shortcut]
+    needs: [network]
+    setup: [open google.com, {sleep: 3}]
+
+  - id: br-back
+    category: browser
+    say: go back
+    expect: [shortcut]
+    needs: [network]
+    setup: [open google.com, {sleep: 3}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: br-scroll
+    category: browser
+    say: scroll down
+    alt: [neeche scroll karo, thoda neeche scroll karo]
+    expect: [scroll]
+    needs: [network]
+    setup: [open en.wikipedia.org/wiki/India, {sleep: 4}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: br-reopen-tab
+    category: browser
+    say: reopen closed tab
+    alt: [press ctrl shift t]
+    expect: [shortcut, press key, key combo]
+    needs: [network]
+    setup: [open google.com, {sleep: 3}, {keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}, {sleep: 0.5}]
+    verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'Google'}}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: br-page-title
+    category: browser
+    say: what's the title of this page
+    alt: [is page ka title kya hai]
+    expect: [page title, whats on screen]
+    needs: [network]
+    setup: [open google.com, {sleep: 3}]
+    verify: [{said: 'Google'}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: br-address-bar
+    category: browser
+    say: go to the address bar
+    alt: [address bar pe jao]
+    expect: [shortcut, address bar]
+    needs: [network]
+    setup: [open google.com, {sleep: 3}]
+    verify: [{python: 'jarvis.audit:focused_is_address_bar'}]
+    cleanup: [{keys: esc}, {keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: br-youtube-search
+    category: browser
+    say: search lofi music on youtube
+    expect: [youtube search]
+    needs: [network]
+    settle: 3
+    verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'YouTube'}}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  # ------------------------------------------------------------------ media
+  - id: media-play
+    category: media
+    say: play lofi music on youtube
+    alt: [lofi gaana chalao]
+    expect: [play youtube]
+    needs: [network, media_quiet]
+    settle: 7
+    verify: [{media: playing}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: media-pause
+    category: media
+    say: pause
+    alt: [pause karo, video rok do]
+    expect: [play pause]
+    needs: [network, media_quiet]
+    setup: [play lofi music on youtube, {sleep: 7}]
+    verify: [{media: paused}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: media-resume
+    category: media
+    say: resume
+    alt: [resume youtube, Chrome per YouTube chal raha hai use resume karo]
+    expect: [play pause]
+    needs: [network, media_quiet]
+    setup: [play lofi music on youtube, {sleep: 7}, pause, {sleep: 1}]
+    verify: [{media: playing}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: media-now-playing
+    category: media
+    say: what's playing
+    alt: [kya chal raha hai]
+    expect: [now playing, spotify now playing]
+    needs: [network]
+    setup: [play lofi music on youtube, {sleep: 7}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+
+  - id: media-spotify
+    category: media
+    say: play Believer on Spotify
+    expect: [spotify play]
+    safe: false
+
+  # ------------------------------------------------------------------ WhatsApp
+  - id: wa-open
+    category: whatsapp
+    say: open whatsapp
+    alt: [whatsapp kholo]
+    expect: [open, whatsapp open]
+    needs: [whatsapp]
+    settle: 4
+    verify: [{window: {title: 'WhatsApp'}}]
+
+  - id: wa-search
+    category: whatsapp
+    say: search {contact} on whatsapp
+    alt: ["WhatsApp pe {contact} search karo"]
+    expect: [whatsapp open]
+    needs: [whatsapp, contact]
+    private: true
+    settle: 2
+
+  - id: wa-read
+    category: whatsapp
+    say: read my last whatsapp message from {contact}
+    alt: ["{contact} ka last message kya hai"]
+    expect: [whatsapp read]
+    needs: [whatsapp, contact]
+    private: true
+
+  - id: wa-send
+    category: whatsapp
+    say: send a whatsapp to {contact} saying audit test
+    alt: ["{contact} ko whatsapp pe hi bhejo", "WhatsApp per {contact} ko message likho hay"]
+    expect: [whatsapp message]
+    safe: false
+
+  - id: wa-call
+    category: whatsapp
+    say: call {contact} on whatsapp
+    expect: [whatsapp call]
+    safe: false
+
+  # ------------------------------------------------------------------ email (Google)
+  - id: mail-check
+    category: email
+    say: check my email
+    alt: [mera email check karo]
+    expect: [check email]
+    needs: [google]
+    private: true
+
+  - id: mail-search
+    category: email
+    say: search email for invoice
+    expect: [search email]
+    needs: [google]
+    private: true
+
+  - id: mail-draft
+    category: email
+    say: email {contact} saying the audit is done
+    alt: [I want to send an email to my sister asking how she is]
+    expect: [email draft]
+    safe: false
+
+  # ------------------------------------------------------------------ calendar (Google)
+  - id: cal-today
+    category: calendar
+    say: what's on my calendar today
+    alt: [aaj ka schedule kya hai]
+    expect: [calendar today]
+    needs: [google]
+    private: true
+
+  - id: cal-next
+    category: calendar
+    say: my next meeting
+    expect: [next meeting]
+    needs: [google]
+    private: true
+
+  - id: cal-add
+    category: calendar
+    say: add meeting with Dhruv tomorrow at 5 pm
+    expect: [add event]
+    safe: false
+
+  # ------------------------------------------------------------------ alarms & reminders
+  - id: alarm-set
+    category: alarms
+    say: set an alarm for 11:58 pm
+    alt: [raat 11:58 ka alarm lagao]
+    expect: [set alarm]
+    answers: [haan, haan]
+    verify: [{said: '11:58'}, {not_said: 'nahi lagaya|didn.t set'}]
+    cleanup: [cancel the 11:58 pm alarm]
+
+  - id: alarm-yes-lagado
+    category: alarms
+    say: 11:57 ka alarm lagao
+    expect: [set alarm]
+    answers: [laga do, haan]
+    verify: [{not_said: 'nahi lagaya|didn.t set'}]
+    cleanup: [cancel the 11:57 alarm]
+
+  - id: alarm-yes-kardo
+    category: alarms
+    say: 11:56 ka alarm laga do
+    expect: [set alarm]
+    answers: [kar do, haan]
+    verify: [{not_said: 'nahi lagaya|didn.t set'}]
+    cleanup: [cancel the 11:56 alarm]
+
+  - id: alarm-yes-repeat
+    category: alarms
+    say: 11:55 ka alarm lagao
+    expect: [set alarm]
+    answers: [hai lagao 11:55 ka alarm lagao, haan]
+    verify: [{not_said: 'nahi lagaya|didn.t set'}]
+    cleanup: [cancel the 11:55 alarm]
+
+  - id: alarm-list
+    category: alarms
+    say: list my alarms
+    alt: [mere alarms batao]
+    expect: [list alarms]
+
+  - id: reminder-set
+    category: alarms
+    say: remind me in 10 minutes to drink water
+    alt: [10 minute baad yaad dilana paani peena]
+    expect: [reminder]
+    answers: [haan, haan]
+    verify: [{said: 'remind|yaad|10'}]
+    cleanup: [cancel my reminders]
+
+  - id: reminder-list
+    category: alarms
+    say: what are my reminders
+    expect: [list reminders]
+
+  - id: timer-set
+    category: alarms
+    say: set a timer for 2 minutes
+    expect: [timer]
+
+  # ------------------------------------------------------------------ contacts
+  - id: ct-count
+    category: contacts
+    say: how many contacts do I have
+    alt: [kitne contacts hain]
+    expect: [count contacts]
+    verify: [{said: '\d'}]
+
+  - id: ct-number
+    category: contacts
+    say: what's {contact}'s number
+    alt: ["{contact} ka number kya hai"]
+    expect: [contact number]
+    needs: [contact]
+    private: true
+    verify: [{said: '\d{4}'}]
+
+  - id: ct-list
+    category: contacts
+    say: list my contacts
+    expect: [list contacts]
+    private: true
+
+  - id: ct-save
+    category: contacts
+    say: save contact Audit Test 98765 43210
+    alt: [Audit Test ka number save karo 98765 43210]
+    expect: [save contact]
+    safe: false
+    note: may sync to Google Contacts
+
+  - id: ct-delete
+    category: contacts
+    say: delete contact Audit Test
+    expect: [delete contact]
+    safe: false
+
+  # ------------------------------------------------------------------ notes
+  - id: note-take
+    category: notes
+    say: take a note audit note 42
+    alt: [note karo audit note 42, ek note likho audit note 42]
+    expect: [take note]
+    verify: [{file: {contains: ['{data}/notes.txt', 'audit note 42']}}]
+
+  - id: note-read
+    category: notes
+    say: read my notes
+    alt: [mere notes padho]
+    expect: [read notes]
+    private: true
+
+  - id: note-clear
+    category: notes
+    say: clear my notes
+    expect: [clear notes]
+    safe: false
+
+  # ------------------------------------------------------------------ routines
+  - id: rt-list
+    category: routines
+    say: list my routines
+    alt: [mere routines batao]
+    expect: [list routines]
+
+  - id: rt-run
+    category: routines
+    say: start work mode
+    expect: [run routine]
+    safe: false
+
+  - id: rt-create
+    category: routines
+    say: create a routine called study time
+    expect: [create routine]
+    safe: false
+
+  # ------------------------------------------------------------------ web answers
+  - id: web-weather
+    category: web
+    say: what's the weather
+    alt: [aaj mausam kaisa hai]
+    expect: [weather]
+    needs: [network]
+    verify: [{said: 'degree|°|celsius'}]
+
+  - id: web-fact
+    category: web
+    say: who wrote Godaan
+    expect: [fact check, web question, web search]
+    needs: [network, ai]
+    verify: [{said: 'premchand'}]
+
+  - id: web-price
+    category: web
+    say: petrol price in Delhi today
+    expect: [web question, web search]
+    needs: [network, ai]
+    verify: [{said: '₹|rupee|rs\.? ?\d|\d+(\.\d+)? ?(per|/) ?lit'}]
+
+  - id: web-calc
+    category: web
+    say: what is 25 times 4
+    alt: [25 guna 4 kitna hota hai]
+    expect: [calculator, chat]
+    verify: [{said: '100'}]
+
+  - id: web-pm
+    category: web
+    say: who is the prime minister of India
+    expect: [fact check, web question, web search, wikipedia]
+    needs: [network, ai]
+    verify: [{said: 'modi'}]
+
+  - id: web-place
+    category: web
+    say: where is Jhandewalan mandir
+    alt: [Jhandewalan mandir kahan hai]
+    expect: [web search, web question, fact check, chat, wikipedia]
+    needs: [network, ai]
+    verify: [{said: 'delhi|karol bagh'}]
+
+  - id: web-joke
+    category: web
+    say: tell me a joke
+    expect: [joke]
+
+  - id: web-news
+    category: web
+    say: news
+    expect: [news]
+    needs: [network]
+
+  - id: web-aqi
+    category: web
+    say: what's the AQI
+    expect: [aqi]
+    needs: [network]
+
+  # ------------------------------------------------------------------ memory
+  - id: mem-remember
+    category: memory
+    say: remember that the audit code is 4242
+    alt: [yaad rakhna audit code 4242 hai]
+    expect: [remember]
+    verify: [{file: {contains: ['{data}/memory.json', '4242']}}]
+
+  - id: mem-recall
+    category: memory
+    say: what is the audit code
+    alt: [audit code kya hai]
+    expect: [recall memory]
+    setup: [remember that the audit code is 4242]
+    verify: [{said: '4242'}]
+
+  - id: mem-list
+    category: memory
+    say: list my memories
+    expect: [list memories]
+    private: true
+
+  - id: mem-forget
+    category: memory
+    say: forget that
+    expect: [forget memory]
+    safe: false
+
+  # ------------------------------------------------------------------ click anything (any app)
+  - id: ck-show-numbers
+    category: click
+    say: show numbers
+    alt: [number dikhao]
+    expect: [show numbers]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}]
+    verify: [{overlay: numbers}]
+    cleanup: [hide numbers]
+
+  - id: ck-hide-numbers
+    category: click
+    say: hide numbers
+    alt: [numbers hatao]
+    expect: [hide numbers]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}, show numbers, {sleep: 0.5}]
+    verify: [{overlay: none}]
+
+  - id: ck-click-number
+    category: click
+    say: click {n}
+    alt: ["{n} dabao"]
+    expect: [click number]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}, show numbers, {sleep: 0.5}, {number_for: Seven}]
+    verify: [{uia: {title_re: '^Calculator$', name: 'Display is 7'}}]
+
+  - id: ck-click-name
+    category: click
+    say: click seven
+    alt: [seven pe click karo, Seven pe click kar]
+    expect: [click name]
+    needs: ["notitle:^Calculator$"]
+    setup: [open calculator, {sleep: 2.5}]
+    verify: [{uia: {title_re: '^Calculator$', name: 'Display is 7'}}]
+
+  - id: ck-grid
+    category: click
+    say: show grid
+    alt: [grid dikhao]
+    expect: [show grid]
+    verify: [{overlay: grid}]
+    cleanup: [hide grid]
+
+  - id: ck-scroll
+    category: click
+    say: scroll down a little
+    alt: [thoda neeche scroll karo, zyada upar scroll karo]
+    expect: [scroll]
+    setup: [{fixture: scratch}]
+
+  - id: ck-mouse
+    category: click
+    say: move mouse left
+    alt: [mouse left karo]
+    expect: [mouse]
+    setup: [{mouse_at: center}]
+    verify: [{mouse: {moved: left}}]
+
+  - id: ck-press
+    category: click
+    say: press ctrl a
+    alt: [ctrl a dabao]
+    expect: [press key, shortcut, key combo]
+    setup: [{fixture: scratch, text: abc}]
+
+  - id: ck-hold
+    category: click
+    say: hold shift
+    expect: [hold key]
+    cleanup: [release shift]

@@ -27,6 +27,12 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
 * API keys and tokens are in the **Windows Credential Manager**, not in plain-text files.
 * Jarvis never saves passwords, OTPs, card or bank numbers, Aadhaar or PAN, even if you ask it to remember them.
 
+## Clicking by voice and problem reports
+
+* **"Show numbers" / "click Save"** read the names and positions of the buttons in the window in front, on your PC, and keep nothing.
+* **The vision fallback** ("click Login" in an app that UI Automation can't see) sends a screenshot of **that one window** to your AI provider (Gemini or Groq) to find the button, and only when you asked for a click and nothing else found it. It's off without an AI key, and you can turn it off with `VISION_CLICK=false`. Clicks that look like sending, paying or deleting ask you first.
+* **"Report a problem"** makes a zip on your Desktop. Nothing is uploaded: you decide whether to attach it to an issue. What you said and what Jarvis answered is replaced by "[N words redacted]", and names, phone numbers, emails, API keys, web-address queries and your Windows user name are removed from the rest. Settings are included only as "set" / "not set", except harmless ones like the speech engine. Open it and check before sharing.
+
 ## What Jarvis learns about you
 
 Jarvis learns from you over time, like ChatGPT's or Claude's memory. All of it is stored **only on your PC**, in `learning\` and `memory.json` in the data folder, and never in git:

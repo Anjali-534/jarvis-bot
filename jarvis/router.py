@@ -104,6 +104,11 @@ def run_startup(ctx):
 YES_WORDS = {
     "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "haan", "han", "ha", "haa", "ji", "haan ji",
     "of course", "do it", "go ahead", "confirm", "confirmed", "please", "absolutely", "correct", "right",
+    "proceed", "yes please", "done", "send it", "delete it",
+    # Hinglish answers to "Kar doon?" / "Bhej doon?" (seen in the logs as "not understood")
+    "kar do", "kar de", "kardo", "karde", "karo", "kar", "kar dijiye", "laga do", "laga de", "lagao", "bhej do",
+    "bhej de", "bhejo", "bhej", "send karo", "send kar do", "theek hai", "thik hai", "theek", "chalega", "bilkul",
+    "zaroor", "zarur", "jaroor", "sahi", "sahi hai", "chalo", "hmm haan", "haanji", "hanji", "ho jaye",
 }
 
 

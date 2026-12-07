@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import config
+from jarvis import hinglish as hi
 from jarvis.router import SpokenError, skill, speak_list
 
 log = logging.getLogger(__name__)
@@ -331,10 +332,33 @@ def run_project(ctx, command, match):
     return f"Started {name} in a new terminal window."
 
 
-@skill("vscode open project", rf"^(?:please\s+)?open\s+(?:the\s+|my\s+)?(?:project\s+)?(.+?)\s+(?:project\s+|folder\s+)?in\s+{VSC}$",
+_EDITOR = rf"(?:{VSC}|visual\s+studio)"  # people say "Visual Studio" for VS Code too
+
+
+@skill("vscode open project", rf"^(?:please\s+)?open\s+(?:the\s+|my\s+)?(?:project\s+)?(.+?)\s+(?:project\s+|folder\s+)?in\s+{_EDITOR}$",
        r"^(?:please\s+)?open\s+(?:the\s+|my\s+)?(.+?)\s+project$", r"^(?:please\s+)?open\s+project\s+(.+)$",
-       r"^(?:let's\s+|i want to\s+)?work on\s+(?:the\s+|my\s+)?(.+)$", category='vs code', help=['open jarvis in VS Code', 'work on acme backend'])
+       r"^(?:let's\s+|i want to\s+)?work on\s+(?:the\s+|my\s+)?(.+)$",
+       rf"{hi.LEAD}{_EDITOR}\s+(?:mein|me|main|mai|par|pe)\s+(?:meri\s+|mera\s+|the\s+)?(.+?)(?:\s+(?:folder|project))?"
+       rf"(?:\s+ko)?{hi.OPEN}$",
+       rf"{hi.LEAD}(?:meri\s+|mera\s+)?(.+?)(?:\s+(?:folder|project))?\s+(?:ko\s+)?{_EDITOR}\s+(?:mein|me|main|mai)"
+       rf"{hi.OPEN}$",
+       category='vs code', help=['open jarvis in VS Code', 'work on acme backend', 'VS Code mein Projects folder kholo'])
 def open_project(ctx, command, match):
-    name, path = resolve_project(ctx, match.group(1))
+    found = resolve_project(ctx, match.group(1), required=not _is_editor_request(command))
+    if found is None:  # not a known project: any folder with that name (Desktop\Projects)
+        return open_folder_in_code(ctx, match.group(1))
+    name, path = found
     shell(f'code "{path}"')
     return f"Opening {name} in VS Code."
+
+
+def _is_editor_request(command):
+    return bool(re.search(rf"\b{_EDITOR}\b", command))
+
+
+def open_folder_in_code(ctx, query):
+    from jarvis.skills import files
+
+    entry = files.resolve(ctx, query, "open", wants_dir=True)
+    shell(f'code "{entry.path}"')
+    return f"Opening {entry.name} in VS Code."

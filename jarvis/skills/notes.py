@@ -46,7 +46,9 @@ def clear_notes(ctx, command, match):
     return f"Done. I deleted {count}."
 
 
-@skill("read notes", r"\b(?:read|show|tell me|what are|list|open)\b.*\bnotes\b", r"\bmy notes\b", r"^notes$", category='notes', help=['read my notes'])
+@skill("read notes", r"\b(?:read|show|tell me|what are|list|open)\b.*\bnotes\b", r"\bmy notes\b", r"^notes$",
+       r"^(?:mere|meri|mera|sab|saare|sare)?\s*notes?\s+(?:padho|padh\s+do|padh\s+ke\s+sunao|sunao|suna\s+do|dikhao|"
+       r"dikha\s+do|batao|bata\s+do|kholo)$", category='notes', help=['read my notes'])
 def read_notes_skill(ctx, command, match):
     notes = read_notes()
     if not notes:

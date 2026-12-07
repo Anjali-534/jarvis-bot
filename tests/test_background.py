@@ -351,6 +351,7 @@ def test_tray_menu_and_status(fake_pystray, monkeypatch):
     labels = [i.label() for i in app.menu.items if isinstance(i, FakeMenuItem)
               and (i.visible(i) if callable(i.visible) else i.visible)]
     assert labels == ["Meera's Jarvis", "Profile...", "Wake up", "Sleep", "Mute mic", "Settings", "Open COMMANDS.md", "Open notes", "Open logs",
+                      "Report a problem...",
                       f"Restart {config.ASSISTANT_NAME}", "Quit"]
     assert app.icon.title == f"{config.ASSISTANT_NAME}: Starting"
 

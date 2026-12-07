@@ -60,7 +60,9 @@ def main(argv=None):
     from jarvis import crash
 
     crash.install()  # errors anywhere are written to a crash log, background threads included
-    from jarvis import profile
+    from jarvis import profile, sysinfo
+
+    sysinfo.make_dpi_aware()  # real pixels at 125-200% scaling: UI Automation boxes, clicks and overlays agree
 
     profile.migrate_env()  # the name used to live in .env: settings.json (the Profile) holds it now
     if args.setup or args.settings:

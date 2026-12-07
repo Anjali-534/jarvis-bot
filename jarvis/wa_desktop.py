@@ -143,6 +143,10 @@ def _name(wrapper):
     return (wrapper.element_info.name or "").replace("\n", " ").strip()
 
 
+def _row_name(row):
+    return (row.name or "").replace("\n", " ").strip()
+
+
 def _first(scope, kind, pattern):
     found = uia.find(scope, kind=kind, name=pattern)
     return found[0] if found else None
@@ -501,16 +505,16 @@ class Session:
         (DataItem). The first of a run carries a sender label ("You:" / "Riya:"); outgoing ones carry a status
         ("Delivered", "Read"; live, inside a button "12:48 pm Delivered"). Text is its Text / ListItem / Hyperlink names."""
         found, current, direction = [], None, None
-        elements = uia.find(self.doc)
+        elements = uia.rows(self.doc)  # one cached call: reading each element live took minutes on a long chat
         start = next((i for i, e in enumerate(elements)
-                      if e.element_info.control_type == "Button" and HEADER.match(_name(e))), -1)
+                      if e.kind == "Button" and HEADER.match(_row_name(e))), -1)
 
         def close():
             if current is not None and current["text"]:
                 found.append((current["dir"] or direction or "in", " ".join(current["text"]).strip()))
 
         for element in elements[start + 1:]:
-            kind, name = element.element_info.control_type, _name(element)
+            kind, name = element.kind, _row_name(element)
             if kind == "Edit" and COMPOSER.match(name):
                 break
             if kind == "DataItem":

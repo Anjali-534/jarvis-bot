@@ -719,9 +719,69 @@ class StartupSection(Section):
         return {"START_WITH_WINDOWS": bool(self.switch.get())}, {}
 
 
-SECTIONS = [ProfileSection, AssistantSection, MicSection, WakeSection, LearnedSection, AISection, ConnectionsSection,
-            StartupSection]
-TAB_NAMES = ["Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "AI brain", "Connections",
+class SystemCheckSection(Section):
+    """Can Jarvis hear, speak and control this PC? Green / red, with a one-click fix for each problem."""
+    title = "System check"
+    hint = ("Jarvis checks your microphone, speakers, app control, Windows Search, the app installer and "
+            "notifications. Fixes never ask for a password: anything that needs admin rights shows the normal "
+            "Windows prompt.")
+    COLORS = {"ok": "#2e9d4f", "warn": "#d08a00", "fail": "#d9534f"}
+    MARKS = {"ok": "✔", "warn": "!", "fail": "✖"}
+
+    def build(self):
+        self.rows = self.ctk.CTkFrame(self.frame, fg_color="transparent")
+        self.rows.pack(fill="x", padx=8)
+        self.state = self.status()
+        self.buttons(("Check again", self.run))
+        self.ran = False
+
+    def show(self):
+        if not self.ran:
+            self.run()
+
+    def run(self):
+        from jarvis import system_check
+
+        self.ran = True
+        self.state.configure(text="Checking...")
+        self.background(system_check.run_all, self.render)
+
+    def render(self, results):
+        for child in self.rows.winfo_children():
+            child.destroy()
+        if isinstance(results, Exception):
+            self.state.configure(text=f"The check failed: {results}")
+            return
+        for check in results:
+            row = self.ctk.CTkFrame(self.rows)
+            row.pack(fill="x", pady=3)
+            self.ctk.CTkLabel(row, text=self.MARKS[check.status], width=24, text_color=self.COLORS[check.status],
+                              font=self.ctk.CTkFont(size=16, weight="bold")).pack(side="left", padx=(8, 4))
+            text = self.ctk.CTkFrame(row, fg_color="transparent")
+            text.pack(side="left", fill="x", expand=True, pady=4)
+            self.ctk.CTkLabel(text, text=check.name, font=self.ctk.CTkFont(weight="bold"), anchor="w").pack(
+                anchor="w")
+            self.ctk.CTkLabel(text, text=check.detail, wraplength=380, justify="left", anchor="w").pack(anchor="w")
+            if check.fix is not None:
+                self.ctk.CTkButton(row, text=check.fix_label or "Fix", width=120,
+                                   command=lambda c=check: self.fix(c)).pack(side="right", padx=8)
+        bad = sum(not c.ok for c in results)
+        self.state.configure(text="All good." if not bad else f"{bad} thing(s) to look at. You can also continue "
+                                                              "and fix them later in Settings.")
+
+    def fix(self, check):
+        def job():
+            check.fix()
+            import time
+
+            time.sleep(1.5)  # let Windows apply it before checking again
+
+        self.background(job, lambda _: self.run())
+
+
+SECTIONS = [SystemCheckSection, ProfileSection, AssistantSection, MicSection, WakeSection, LearnedSection, AISection,
+            ConnectionsSection, StartupSection]
+TAB_NAMES = ["System check", "Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "AI brain", "Connections",
              "Startup & data"]
 
 

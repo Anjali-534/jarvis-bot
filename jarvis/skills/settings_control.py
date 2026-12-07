@@ -27,6 +27,15 @@ ON_WORDS = r"(?:on|enable|start|connect|chalu|chaalu|shuru)"
 OFF_WORDS = r"(?:off|disable|stop|disconnect|band|bandh|bnd)"
 
 
+_PAGE_ONLY = re.compile(r"^(?:please\s+)?(?:open|show|go\s+to|take\s+me\s+to|launch)\b.*\bsettings?(?:\s+page)?$|"
+                        r"\bsettings?(?:\s+page)?\s+(?:kholo|khol\s+do|dikhao|dikha\s+do|pe\s+jao|par\s+jao)$")
+
+
+def wants_page(command):
+    """"open airplane mode settings": the Settings page, not the switch or a status reply."""
+    return bool(_PAGE_ONLY.search(command or ""))
+
+
 def _on_off(command):
     """True for on, False for off, None if neither was said."""
     if re.search(rf"\b(?:turn|switch|put)\s+off\b|\b{OFF_WORDS}\b|\bdisable\b|^close\b", command):
@@ -205,6 +214,8 @@ def bluetooth(ctx, command, match):
 
 @skill("airplane mode", r"\b(?:airplane|aeroplane|flight)\s+mode\b", category="settings", help=["is airplane mode on?"])
 def airplane_mode(ctx, command, match):
+    if wants_page(command):
+        return None  # "open X settings": the page skill
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
     states = radio_states()
@@ -259,7 +270,8 @@ def set_theme(values):
        r"\s+(?:mode|theme)(?:\s+(on|off))?$",
        r"^(?:please\s+)?(?:enable|disable|use|activate)\s+(?:the\s+)?(dark|light)\s+(?:mode|theme)()$",
        r"^(dark|light)\s+(?:mode|theme)(?:\s+(on|off|please|kar\w*|laga\w*|chalu))?$", r"^(?:toggle)\s+(dark|light)?\s*(?:mode|theme)()$",
-       rf"{hi.LEAD}(dark|light)\s+(?:mode|theme)(?:\s+(?:laga|lagao|laga do|laga de|kar|karo|kar do|kar de|chalu|on)"
+       rf"{hi.LEAD}(dark|light)\s+(?:mode|theme)(?:\s+(?:laga|lagao|laga do|laga de|kar|karo|kar do|kar de|"
+       rf"chalu kar do|chalu kar de|chalu karo|chalu kar|chalu|on)"
        rf"(?:\s+(?:na|please|yaar))*)?()$",
        category="settings", help=["dark mode on", "switch to light mode", 'dark mode chalu kar'],
        tool="theme", params={"mode": ["dark", "light"]}, command="switch to {mode} mode", keywords=('dark mode', 'light mode'))
@@ -285,6 +297,8 @@ def dark_mode(ctx, command, match):
 @skill("night light", r"\bnight\s?light\b", r"\b(?:blue light|eye comfort)\s+(?:filter|mode)\b",
        category="settings", help=["night light"])
 def night_light(ctx, command, match):
+    if wants_page(command):
+        return None  # "open X settings": the page skill
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
     open_settings_page("nightlight")
@@ -372,6 +386,8 @@ def set_battery_saver_threshold(percent):
 @skill("battery saver", r"\b(?:battery|energy)\s+saver\b", r"\bsave (?:the )?battery\b",
        category="settings", help=["battery saver on", 'battery saver chalu kar'], params={"state": ["on", "off"]}, command="battery saver {state}", keywords=('battery saver', 'battery bacha'))
 def battery_saver(ctx, command, match):
+    if wants_page(command):
+        return None  # "open X settings": the page skill
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
     on = _on_off(command)
@@ -509,7 +525,12 @@ def set_output(device_id):
 @skill("set volume", r"^(?:please\s+)?(?:set\s+)?(?:the\s+)?(?:system\s+|master\s+)?volume\s+(?:to\s+|at\s+)?(\d{1,3})\s*(?:%|percent)?$",
        r"^(?:please\s+)?(?:set|put|turn)\s+(?:the\s+)?volume\s+(?:to|at)\s+(\d{1,3})\s*(?:%|percent)?$",
        rf"{hi.LEAD}(?:volume|awaaz|awaz)\s+(\d{{1,3}})\s*(?:%|percent)?\s*(?:pe|par)?{hi.KAR}$",
-       category="settings", help=["volume 30", "set volume to 70 percent"])  # the AI reaches it via the volume tool
+       # "reduce the volume to 40%" is a level, not "volume down" (seen live: it went to an app's volume)
+       r"^(?:please\s+)?(?:reduce|lower|decrease|increase|raise|bring|change|make|drop|turn\s+(?:up|down))\s+"
+       r"(?:the\s+)?(?:system\s+|master\s+)?(?:volume|sound)\s+(?:down\s+|up\s+)?(?:to|at)\s+(\d{1,3})\s*(?:%|percent)?$",
+       rf"{hi.LEAD}(?:volume|awaaz|awaz)\s+(?:ko\s+)?(\d{{1,3}})\s*(?:%|percent)?\s+(?:tak|pe|par)\s+"
+       rf"(?:kam|zyada|badha|badhao|ghata|ghatao|set|le\s+aao|la\s+do)?{hi.KAR}$",
+       category="settings", help=["volume 30", "set volume to 70 percent", "reduce the volume to 40%"])  # the AI reaches it via the volume tool
 def set_volume(ctx, command, match):
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
@@ -546,8 +567,10 @@ def app_volume(ctx, command, match):
         app, level, verb = first, int(second), None
     app = app.strip()
     if re.fullmatch(r"(?:the|system|master|main|it|everything|all|sound|audio|speakers?|laptop|volume|my|me|"
-                    r"set|turn|put|change)", app) or re.search(r"\b(?:mic|microphone)\b", app):
-        return None  # plain "mute" / "volume 30" / "mute my mic": other skills
+                    r"set|turn|put|change|awaaz|awaz)", app) or re.search(r"\b(?:mic|microphone)\b", app) or \
+            re.fullmatch(r"(?:kar|karo|kardo|karde|kar\s+do|kar\s+de|do|de|dijiye|na|please|yaar|reduce|lower|"
+                         r"increase|raise|decrease|bring|make|drop)(?:\s.*)?", app):
+        return None  # plain "mute" / "mute karo" / "volume 30" / "mute my mic": other skills
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
     sessions = sessions_for(app)
@@ -755,6 +778,8 @@ def open_settings_page(page):
        r"^(?:please\s+)?(?:open\s+)?settings?\s+(?:for|of)\s+(?:the\s+|my\s+)?(.+)$",
        rf"{hi.LEAD}(.+?)\s+(?:ki|ke|ka)\s+settings?{hi.OPEN}$",
        rf"{hi.LEAD}(?!.*\b(?:ki|ke|ka)\s+settings?\b)(.+?)\s+settings?(?:\s+page)?{hi.OPEN}$",  # "display settings khol"
+       rf"{hi.LEAD}(?:mujhe\s+)?(.+?)\s+(?:(?:ki|ke|ka)\s+)?settings?(?:\s+page)?\s+(?:dikhao|dikha\s+do|dikha\s+de|"
+       rf"dikha|(?:pe|par)\s+(?:jao|chalo|le\s+chalo)){hi.KAR}$",  # "bluetooth settings dikhao"
        category="settings", help=["open display settings", "open bluetooth settings", "open update settings", 'display settings khol'],
        tool="settings_page", params={"page": "e.g. display, sound, wifi, bluetooth, battery, apps, updates, privacy"},
        command="open {page} settings", keywords=('settings khol', 'settings page'))

@@ -639,12 +639,42 @@ def search_more(ctx, command, match):
                    earlier=last["question"] if last else None)
 
 
+# ---------------------------------------------------------------- the page in front
+_BROWSER_SUFFIX = re.compile(r"(?:\s+and\s+\d+\s+more\s+(?:pages?|tabs?))?(?:\s+-\s+(?:Profile\s+\d+|Personal|Work))?"
+                             r"\s+-\s+(?:Google Chrome|Microsoft\W*Edge|Mozilla Firefox|Brave|Opera)\s*$", re.IGNORECASE)
+
+
+@skill("page title",
+       r"\bwhat(?:'s| is)\s+(?:the\s+)?(?:title|name)\s+of\s+(?:this|the|my|current)\s+(?:web\s?)?(?:page|tab|site|website)\b",
+       r"\b(?:which|what)\s+(?:web\s?)?(?:page|tab|site|website)\s+(?:is\s+(?:this|open)|am i on)\b",
+       r"\b(?:read|tell me)\s+(?:the\s+)?(?:page|tab)\s+(?:title|name)\b",
+       r"\b(?:is|ye|yeh|iss)\s+(?:page|tab|site)\s+ka\s+(?:title|naam|name)\s+(?:kya|batao|bata)\b",
+       r"\b(?:kaunsa|konsa|kaun\s+sa)\s+(?:page|tab|site)\s+(?:khula|open)\s+(?:hai|hua)\b",
+       category="web", help=["what's the title of this page", "is page ka title kya hai"])
+def page_title(ctx, command, match):
+    from jarvis import desktop
+
+    window = desktop.active_window()
+    if window is None or not window.title:
+        return "I can't see which window is in front."
+    title = _BROWSER_SUFFIX.sub("", window.title.replace("​", "")).strip()
+    if title == window.title.strip() and window.exe not in ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe",
+                                                            "opera.exe"):
+        return f"That's not a browser; the window in front is {title}."
+    return f"This page is: {title}."
+
+
 # ---------------------------------------------------------------- opening Google in the browser (on request)
 @skill("google in browser",
        r"^(?:please\s+)?show (?:me |it |that )?(?:in|on) (?:the\s+)?(browser|chrome)$",
        r"^(?:please\s+)?(?:open|show(?: me)?|search)\s+(.+?)\s+(?:in|on)\s+(?:the\s+)?(?:browser|chrome|google chrome|edge)$",
        r"^(?:please\s+)?show me (.+?) on google$",
-       category="web", help=["open best laptops under 60000 in browser"])
+       # "on google" / "google pe" means the Google page itself, in the browser (not a spoken answer)
+       r"^(?:please\s+)?(?:search|google)\s+(?:for\s+)?(.+?)\s+(?:on|in)\s+google(?:\s+(?:in|on)\s+(?:the\s+)?browser)?$",
+       r"^(?:please\s+)?(?:open\s+)?google\s+(?:pe|par|mein|me)\s+(.+?)\s+(?:search|dhundo|dhoondo|dekho)\s*"
+       r"(?:karo|kar\s+do|kar\s+de|kar)?$",
+       r"^(?:please\s+)?(.+?)\s+google\s+(?:pe|par|mein|me)\s+(?:search|dhundo|dhoondo)\s+(?:karo|kar\s+do|kar\s+de|kar)$",
+       category="web", help=["open best laptops under 60000 in browser", "search best laptops on google"])
 def google_in_browser(ctx, command, match):
     from jarvis.skills import apps
 

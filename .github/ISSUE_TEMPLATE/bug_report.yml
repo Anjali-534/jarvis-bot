@@ -1,0 +1,58 @@
+name: Something didn't work
+description: Jarvis misheard, did the wrong thing, said it can't, or crashed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The quickest way: right-click the Jarvis tray icon > **Report a problem...**
+        (or say "Hey Jarvis, report a problem"). It saves `Jarvis-problem-report-<date>.zip` on your Desktop with the
+        recent logs and system info. What you said, Jarvis's replies, names, numbers, emails and keys are already
+        removed, but open it and check before attaching.
+  - type: textarea
+    id: said
+    attributes:
+      label: What did you say?
+      description: The exact words if you remember them (English, Hinglish or Hindi).
+      placeholder: "e.g. 'Chrome per YouTube resume karo'"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect, and what happened instead?
+      placeholder: "Expected: the video resumes. Happened: it searched YouTube for 'resume'."
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Opening / closing / switching apps
+        - Clicking things ("show numbers", "click Save", grid)
+        - Typing and editing
+        - Files and folders
+        - Windows settings
+        - Volume, brightness, Wi-Fi, Bluetooth, power
+        - Browser and media
+        - WhatsApp, email, calendar
+        - Alarms, reminders, notes
+        - Listening (wake word, mishearing)
+        - Setup / installer
+        - Something else
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and display language
+      description: The report's summary.txt has this. e.g. "11 Home, en-US" or "10 Pro, hi-IN"
+  - type: input
+    id: version
+    attributes:
+      label: Jarvis version
+      description: Tray > Settings, or summary.txt in the report.
+  - type: textarea
+    id: report
+    attributes:
+      label: Problem report zip
+      description: Drag the Jarvis-problem-report-....zip here.

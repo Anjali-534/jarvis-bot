@@ -28,20 +28,23 @@ Laptop control:
 facts (who wrote / capital of / when was / how many: checked on the web, never answered from memory) comes before
 web_questions, Wikipedia and the AI.
 
+click_anything (show numbers, click Save, the grid, the mouse, key combos) comes after editing and before
+keyboard_control and windows: "move mouse left" isn't snapping a window, "hide numbers" isn't hiding an app.
+
 To add an integration, create jarvis/skills/<name>.py with @skill handlers and add it to this list before
 "knowledge" and "ai".
 """
 # whatsapp sits before gmail because gmail imports it (that's always been the effective order)
 ORDER = [
-    "alarms", "general", "conversation", "learn", "contacts", "memory", "app_agent", "notes", "history", "media_session", "whatsapp", "gmail", "calendar", "settings_agent", "settings_control", "spotify",
-    "browse", "routines", "editing", "keyboard_control", "windows", "files", "system", "web", "vscode", "winget", "app_index", "apps",
+    "alarms", "general", "support", "conversation", "learn", "contacts", "memory", "app_agent", "notes", "history", "media_session", "whatsapp", "gmail", "calendar", "settings_agent", "settings_control", "spotify",
+    "browse", "routines", "editing", "click_anything", "keyboard_control", "windows", "files", "system", "web", "vscode", "winget", "app_index", "apps",
     "weather", "aqi", "facts", "web_questions", "knowledge", "ai",
     "briefing",  # last: "good morning" falls through from the plain greeting
 ]
 
 from jarvis.skills import (  # noqa: E402,F401
     alarms, app_agent, contacts, general, memory, notes, history, media_session, gmail, calendar, settings_control, spotify, browse, routines,
-    editing, settings_agent, winget, conversation, learn,
+    editing, settings_agent, winget, conversation, learn, click_anything, support,
     keyboard_control, windows, files, system, web, whatsapp, vscode, app_index, apps, weather, aqi, facts,
     web_questions, knowledge, ai, briefing,
 )

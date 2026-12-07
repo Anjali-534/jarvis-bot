@@ -33,8 +33,45 @@ _DANGLING = re.compile(r"\b(?:of|in|for|on|to|at|about|from|with|into|called|nam
 _SUBJECT_NEXT = re.compile(r"^(?:का|की|के|को|में|मे|से|पर|प्रोजेक्ट|project|folder|repo)(?:\s|$)")
 
 
+# "Jarvis" as speech recognition often mishears it (seen in the logs: "service open notepad", "jar volume up").
+WAKE_RESIDUE = ("service", "jarvish", "jaarvis", "jervis", "javis", "jarvi", "travis", "jar")
+# ...but these words after a leading "service" / "jar" make it a real word ("service center ka number", "jar of jam")
+_RESIDUE_SUBJECT = re.compile(
+    r"^(?:center|centre|centers|charge|charges|station|provider|tax|request|requests|ka|ki|ke|ko|wala|wali|wale|"
+    r"book|booking|mein|me|of|for|is|was|history|number|desk|status|time|date|record|records|bill|due|kab|kahan|"
+    r"karwani|karwana|karani|karana|ho|hai|se|and|aur|the|my)\b")
+# ...and before a trailing "service" ("book the car service", "customer service")
+_RESIDUE_OWNER = re.compile(
+    r"\b(?:customer|car|bike|scooty|gaadi|laptop|phone|mobile|ac|room|food|delivery|bank|internet|wifi|network|"
+    r"google|amazon|the|my|a|this|that|of|ki|ka|ke|free|paid|streaming|web|email|cloud|after|sales|repair|"
+    r"windows|update|print|spooler|search|audio|bluetooth)$")
+
+
+def strip_residue(command):
+    """'service open notepad' -> 'open notepad'; 'service' alone -> '' (only the wake word was heard)."""
+    text = (command or "").strip()
+    for word in WAKE_RESIDUE:
+        if re.fullmatch(rf"{word}[\s.!?,]*", text):
+            return ""
+        lead = re.fullmatch(rf"{word}[\s,.!?]+(.+)", text)
+        if lead and not _RESIDUE_SUBJECT.match(lead.group(1)):
+            return lead.group(1).strip()
+        trail = re.fullmatch(rf"(.+?)[\s,]+{word}[\s.!?]*", text)
+        if trail and not _RESIDUE_OWNER.search(trail.group(1)) and not _DANGLING.search(trail.group(1)):
+            return trail.group(1).strip()
+    return text
+
+
 def strip_wake_word(text, wake_words=None):
-    """Return (woke, command). The wake word is stripped from the start, end or middle."""
+    """Return (woke, command). The wake word is stripped from the start, end or middle, then a misheard leftover of
+    it ("service", "jar") at either end of the command."""
+    woke, command = _strip_wake_word(text, wake_words)
+    if command == "exit":
+        return woke, command
+    return woke, strip_residue(command)
+
+
+def _strip_wake_word(text, wake_words=None):
     words = wake_words or _wake_words()
     t = re.sub(r"\s+", " ", (text or "").lower()).strip()
     alternatives = "|".join(re.escape(w) for w in words)

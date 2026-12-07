@@ -86,6 +86,7 @@ class TrayApp:
             item("Open COMMANDS.md", self.on_open_commands),
             item("Open notes", self.on_open_notes),
             item("Open logs", self.on_open_logs),
+            item("Report a problem...", self.on_report),
             menu.SEPARATOR,
             item(f"Restart {config.ASSISTANT_NAME}", self.on_restart),
             item("Quit", self.on_quit),
@@ -183,6 +184,24 @@ class TrayApp:
     def on_open_logs(self, *_):
         config.LOG_DIR.mkdir(parents=True, exist_ok=True)
         open_path(config.LOG_DIR)
+
+    def on_report(self, *_):
+        """A redacted problem report zip on the Desktop, shown in Explorer, plus the GitHub issue page."""
+        def work():
+            from jarvis import report
+
+            try:
+                path = report.make_report()
+            except Exception:
+                log.exception("[tray] couldn't write the problem report")
+                notify.toast("Report a problem", "Couldn't write the report. Open logs instead.")
+                return
+            notify.toast("Report a problem", f"Saved {path.name} on your Desktop. Personal content is removed; "
+                                             "attach it to a GitHub issue or an email.")
+            report.reveal(path)
+            open_path(report.ISSUES_URL)
+
+        threading.Thread(target=work, name="problem-report", daemon=True).start()
 
     def on_update_found(self, release):
         self.update = release
@@ -306,7 +325,9 @@ def main():
     from jarvis.logs import setup_logging
 
     setup_logging(console=None)  # file always; console only if there is one
-    from jarvis import profile
+    from jarvis import profile, sysinfo
+
+    sysinfo.make_dpi_aware()  # real pixels at 125-200% scaling: UI Automation boxes, clicks and overlays agree
 
     profile.migrate_env()  # the name used to live in .env: settings.json (the Profile) holds it now
     import jarvis.skills  # noqa: F401  (register skills)

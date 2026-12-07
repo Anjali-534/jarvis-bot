@@ -66,8 +66,15 @@ def _steps(command, default=5):
     return max(1, min(50, int(found.group(1)) // 2)) if found else default
 
 
+_HI_LEAD = r"^(?:(?:yaar|zara|please|bhai|jarvis)\s+)*"
+_HI_DO = r"(?:\s+(?:karo|kar\s+do|kar\s+de|kardo|karde|kar|do|de|dijiye))?(?:\s+(?:na|please|yaar))*$"
+_SOUND = r"(?:volume|awaaz|awaz|aawaz|sound)"
+
+
 @skill("volume up", r"\bvolume up\b", r"\b(?:increase|raise|turn up)\s+(?:the\s+)?volume\b", r"\bturn (?:it|the volume) up\b",
-       r"\blouder\b", r"\bvolume (?:higher|increase)\b", category='laptop', help=['volume up', 'volume up by 20', 'awaaz badha do'], tool="volume",
+       r"\blouder\b", r"\bvolume (?:higher|increase)\b",
+       rf"{_HI_LEAD}(?:thoda\s+)?{_SOUND}\s+(?:thoda\s+|aur\s+|zara\s+)?(?:badha\w*|tez|zyada|jyada|upar|up|full)\s*{_HI_DO}",
+       category='laptop', help=['volume up', 'volume up by 20', 'awaaz badha do'], tool="volume",
        also=("volume down", "mute", "set volume", "app volume"),
        params={"direction": ["up", "down", "mute", "set"], "amount?": ("integer", "percent to change by, or the level for set"),
                "app?": "only this app's volume, e.g. spotify, chrome"},
@@ -79,7 +86,10 @@ def volume_up(ctx, command, match):
 
 
 @skill("volume down", r"\bvolume down\b", r"\b(?:decrease|lower|reduce|turn down)\s+(?:the\s+)?volume\b",
-       r"\bturn (?:it|the volume) down\b", r"\b(?:quieter|softer)\b", r"\bvolume (?:lower|decrease)\b", category='laptop', help=['turn down the volume'])
+       r"\bturn (?:it|the volume) down\b", r"\b(?:quieter|softer)\b", r"\bvolume (?:lower|decrease)\b",
+       rf"{_HI_LEAD}(?:thoda\s+)?{_SOUND}\s+(?:thoda\s+|aur\s+|zara\s+)?(?:kam|ghata\w*|halki|halka|dheere|dheemi|dhimi|"
+       rf"neeche|niche|down)\s*{_HI_DO}",
+       category='laptop', help=['turn down the volume', 'awaaz kam karo'])
 @windows_only
 def volume_down(ctx, command, match):
     press("volumedown", _steps(command))
@@ -87,7 +97,10 @@ def volume_down(ctx, command, match):
 
 
 @skill("mute", r"^(?:please\s+)?(?:un)?mute(?:\s+(?:the\s+)?(?:volume|sound|audio|laptop|speakers?))?$",
-       r"\b(?:un)?mute the (?:volume|sound|audio)\b", category='laptop', help=['mute'])
+       r"\b(?:un)?mute the (?:volume|sound|audio)\b",
+       rf"{_HI_LEAD}(?:(?:laptop|{_SOUND})\s+(?:ko\s+)?)?(?:un)?mute{_HI_DO}",           # "mute karo", "awaaz mute kar do"
+       rf"{_HI_LEAD}{_SOUND}\s+(?:band|bandh|bnd){_HI_DO}",                               # "awaaz band karo"
+       category='laptop', help=['mute', 'mute karo'])
 @windows_only
 def mute(ctx, command, match):
     press("volumemute")
@@ -106,6 +119,15 @@ def media(action, key):
        r"^(?:please\s+)?play(?:\s+it)?$", r"\bplay\s*pause\b", r"^(?:stop|pause) the (?:music|song|video)$",
        r"^(?:yaar\s+)?(?:gaana|gana|music|video)\s+(?:roko|rok do|band karo|band kar|band kar do|pause karo|pause kar)$",
        r"^(?:yaar\s+)?(?:gaana|gana|music|video)\s+(?:chalao|chala do|play karo|resume karo)$",
+       # "Chrome per YouTube chal raha hai use resume karo" (live): the playing/paused video, not a search
+       r"^(?=(?:\S+\s+){0,11}\S+$).*\b(?:youtube|video|gaana|gana|song|music)\b.*\b(?:resume|pause|rok)\s+"
+       r"(?:karo|kar\s+do|kar|do)$",
+       # "resume youtube" is the video that's paused, not a song called "resume" (seen live)
+       r"^(?:please\s+)?(?:pause|resume|unpause|continue)\s+(?:the\s+)?(?:youtube|spotify|netflix|prime|hotstar|vlc|"
+       r"chrome|browser)(?:\s+(?:video|song|music))?$",
+       r"^(?:yaar\s+|zara\s+)?(?:(?:chrome|browser|edge)\s+(?:pe|par|per|mein|me)\s+)?(?:(?:youtube|spotify|vlc|netflix)\s+)?"
+       r"(?:(?:pe|par|per|ka|ki|wala|wali)\s+)?(?:(?:video|gaana|gana|music|song)\s+)?(?:ko\s+)?"
+       r"(?:resume|pause|unpause|continue)\s+(?:karo|kar\s+do|kar\s+de|kar)$",
        category='laptop', help=['pause the music', 'resume', 'gaana rok do'], tool="media", also=("next track", "previous track"), params={"action": ["pause", "resume", "next", "previous"]}, command=lambda a: {"pause": "pause the music", "resume": "resume", "next": "next song", "previous": "previous song"}.get(a.get("action")), keywords=('gaana rok', 'music rok', 'pause kar', 'resume kar'))
 @windows_only
 def play_pause(ctx, command, match):
@@ -222,7 +244,9 @@ def system_status(ctx, command, match):
 
 
 # ---------------------------------------------------------------- lock, power, sleep
-@skill("lock", r"\block\s+(?:the\s+|my\s+)?(?:screen|laptop|pc|computer|system|windows)\b", r"^lock(?: it)?$", category='laptop', help=['lock the laptop'])
+@skill("lock", r"\block\s+(?:the\s+|my\s+)?(?:screen|laptop|pc|computer|system|windows)\b", r"^lock(?: it)?$",
+       rf"{_HI_LEAD}(?:laptop|pc|computer|screen|system)\s+(?:ko\s+)?lock{_HI_DO}",    # "laptop lock karo"
+       category='laptop', help=['lock the laptop', 'laptop lock karo'])
 @windows_only
 def lock(ctx, command, match):
     ctx.say("Locking your laptop.")
@@ -260,7 +284,11 @@ def power(ctx, command, match):
 
 
 @skill("sleep pc", r"\b(?:sleep|hibernate)\b.*\b(?:laptop|pc|computer|system|machine)\b",
-       r"\b(?:laptop|pc|computer|system|machine)\b.*\b(?:to\s+)?sleep\b", category='laptop', help=['put the laptop to sleep'])
+       r"\b(?:laptop|pc|computer|system|machine)\b.*\b(?:to\s+)?sleep\b",
+       # "laptop ko sula do" is sleep, never shut down (seen: the AI turned it into "shut down the laptop")
+       rf"{_HI_LEAD}(?:laptop|pc|computer|system)\s+(?:ko\s+)?(?:sula|sulao|sula\s+do|sula\s+de|so\s+jane\s+do|"
+       rf"sleep\s+(?:mode\s+)?(?:mein|me|pe|par)?\s*(?:daal|dal|daalo|dalo|kar|karo|bhej)\w*){_HI_DO}",
+       category='laptop', help=['put the laptop to sleep', 'laptop ko sula do'])
 @windows_only
 def sleep_pc(ctx, command, match):
     if not ctx.confirm("Put the laptop to sleep now?"):

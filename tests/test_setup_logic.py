@@ -184,7 +184,7 @@ def test_reset_everything(keyring, monkeypatch, tmp_path):
 def test_the_window_module_imports_and_lists_every_step():
     from jarvis.gui import setup_window
 
-    assert [s.title for s in setup_window.SECTIONS] == ["Profile", "Your assistant", "Microphone",
+    assert [s.title for s in setup_window.SECTIONS] == ["System check", "Profile", "Your assistant", "Microphone",
                                                         "Hey Jarvis", "What Jarvis learned", "AI brain (optional)", "Optional connections",
                                                         "Start with Windows"]
     assert len(setup_window.TAB_NAMES) == len(setup_window.SECTIONS) and setup_window.SAVED == 10

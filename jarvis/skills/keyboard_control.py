@@ -65,6 +65,7 @@ def insert_text(text):
 @skill("type text", r"^(?:please\s+)?(?:type|write out|dictate)(\s+(?:in|into|on)\s+(?:the\s+)?(?:terminal|command prompt|"
                     r"powershell|cmd|console))?\s*:?\s+(.+)$",
        rf"{hi.LEAD}(.+?)\s+type{hi.KAR}$",
+       rf"{hi.LEAD}(?:likho|likh\s+do|likh\s+de|type\s+karo|type\s+kar\s+do|type\s+kar)\s*:?\s+(.+)$",  # "likho hello"
        category="keyboard", help=["type hello, how are you", "type in terminal git status", 'type kar hello kaise ho'],
        params={"text": "exactly what to type"}, command="type {text}", risky=True, keywords=('type kar', 'type karo', 'likh de'))
 def type_text(ctx, command, match):
@@ -165,14 +166,14 @@ SPOKEN = {
     "undo": r"undo|ctrl z|control z",
     "redo": r"redo|ctrl y|control y",
     "save": r"save(?: (?:it|this|the file|my work|the document))?|ctrl s|control s|save kar\w*",
-    "new tab": r"(?:open )?(?:a )?new tab|naya tab(?: khol\w*)?",
-    "close tab": r"close (?:the |this |current )?tab|tab band kar\w*",
-    "reopen tab": r"(?:reopen|restore|bring back|undo close) (?:the )?(?:last |closed |last closed )?tab",
+    "new tab": r"(?:open )?(?:a )?new tab(?: (?:khol\w*|open kar\w*))?|(?:ek )?naya tab(?: khol\w*| open kar\w*)?",
+    "close tab": r"close (?:the |this |current )?tab|(?:ye |yeh |is )?tab (?:band|close) kar\w*(?: do| de)?",
+    "reopen tab": r"(?:reopen|restore|bring back|undo close) (?:the )?(?:last |closed |last closed )?tab|(?:band|bandh|close) (?:kiya|hua) (?:hua )?tab (?:wapas|vapas|phir se) (?:khol\w*|la\w*)(?: do| de)?",
     "next tab": r"(?:go to )?(?:the )?next tab",
     "previous tab": r"(?:go to )?(?:the )?previous tab",
-    "go back": r"go back(?: a page)?|back (?:a )?page|previous page|peeche jao|piche jao",
+    "go back": r"go back(?: a page)?|back (?:a )?page|previous page|peeche jao|piche jao|(?:pichle|pichhle) page (?:pe|par) jao",
     "go forward": r"go forward(?: a page)?|forward (?:a )?page|next page",
-    "refresh": r"refresh(?: (?:the |this )?(?:page|tab|window))?|reload(?: (?:the |this )?(?:page|tab))?",
+    "refresh": r"refresh(?: (?:the |this )?(?:page|tab|window))?|reload(?: (?:the |this )?(?:page|tab))?|(?:page )?refresh kar\w*(?: do| de)?",
     "zoom in": r"zoom in(?: (?:a bit|more))?|make (?:it|the text|text) bigger",
     "zoom out": r"zoom out(?: (?:a bit|more))?|make (?:it|the text|text) smaller",
     "reset zoom": r"reset (?:the )?zoom|zoom (?:to )?(?:100|normal|reset)",
@@ -203,19 +204,32 @@ def shortcut(ctx, command, match):
     return ""
 
 
-@skill("scroll", r"^(?:please\s+)?scroll\s+(up|down|left|right)(?:\s+(a lot|a little|a bit|more|to the (?:top|bottom)))?$",
+SCROLL_AMOUNTS = {"a lot": 15, "more": 10, "a little": 3, "a bit": 3, "thoda": 3, "thodi": 3, "thora": 3,
+                  "thoda sa": 3, "zyada": 15, "jyada": 15, "bahut": 15, "aur": 10}
+_HI_AMOUNT = r"(?:thoda\s+sa|thoda|thodi|thora|zyada|jyada|bahut|aur)"
+HINDI_SCROLL = (rf"{hi.LEAD}(?:({_HI_AMOUNT})\s+)?(?:page\s+(?:ko\s+)?)?(neeche|niche|upar|oopar|uppar)\s+"
+                rf"(?:({_HI_AMOUNT})\s+)?(?:scroll|jao|chalo|le\s+jao|karo|kar\s+do)(?:\s+(?:karo|kar\s+do|kar|do))?$")
+
+
+@skill("scroll", r"^(?:please\s+)?scroll\s+(up|down|left|right)(?:\s+(a lot|a little|a bit|more|to the (?:top|bottom)|"
+                 rf"{_HI_AMOUNT}))?$",
        r"^(?:please\s+)?(?:go|jump)\s+to\s+the\s+(top|bottom)(?:\s+of the page)?$",
-       rf"{hi.LEAD}(?:neeche|niche|upar|oopar)\s+(?:scroll|jao){hi.KAR}()$",
-       category="keyboard", help=["scroll down", "scroll up a lot"])
+       HINDI_SCROLL,
+       category="keyboard", help=["scroll down", "scroll up a lot", "thoda neeche scroll karo"])
 def scroll(ctx, command, match):
     if not system.IS_WINDOWS:
         return NOT_WINDOWS
-    word = (match.group(1) or "").lower() or ("down" if re.search(r"\b(?:neeche|niche)\b", command) else "up")
-    amount = (match.group(2) or "").lower() if match.re.groups >= 2 else ""
+    if match.re.pattern == HINDI_SCROLL:  # "thoda neeche scroll karo", "zyada upar jao"
+        word = "down" if match.group(2).lower() in ("neeche", "niche") else "up"
+        amount = (match.group(1) or match.group(3) or "").lower()
+    else:
+        word = (match.group(1) or "").lower()
+        amount = (match.group(2) or "").lower() if match.re.groups >= 2 else ""
+    amount = re.sub(r"\s+", " ", amount)
     if word in ("top", "bottom") or "top" in amount or "bottom" in amount:
         system.hotkey("ctrl", "home" if "top" in (word + amount) else "end")
         return ""
-    clicks = {"a lot": 15, "more": 10, "a little": 3, "a bit": 3}.get(amount, 6)
+    clicks = SCROLL_AMOUNTS.get(amount, 6)
     scroll_by(word, clicks)
     return ""
 

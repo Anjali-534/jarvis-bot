@@ -252,7 +252,7 @@ def test_routing_fails_over_to_gemini(backends, laptop):
     backends["groq"].append(Response(status=429, text=PER_MINUTE))
     backends["gemini"].append(gemini_tool("volume", direction="up"))
     ctx = make_ctx()
-    assert handle(ctx, "yaar thoda sound badha do") == "volume up"
+    assert handle(ctx, "sound bahut dheema hai yaar") == "volume up"
     assert laptop == [("volumeup", 5)]
     assert ctx.voice.said[0] == ai.BACKUP_SWITCH
     groq_call, gemini_call = backends["calls"]
@@ -283,7 +283,7 @@ def test_slow_backup_routing_says_one_sec(backends, laptop, monkeypatch):
     monkeypatch.setattr(http, "post_json",
                         lambda url, *a, **k: gemini_slowly() if "generativelanguage" in url else real(url, *a, **k))
     ctx = make_ctx()
-    assert handle(ctx, "yaar thoda sound badha do") == "volume up"
+    assert handle(ctx, "sound bahut dheema hai yaar") == "volume up"
     assert ctx.voice.said[:2] == ["One sec.", ai.BACKUP_SWITCH]
 
 
@@ -291,7 +291,7 @@ def test_routing_and_chat_both_down_one_message(backends, laptop):
     backends["groq"].append(Response(status=429, text=PER_MINUTE))
     backends["gemini"].append(Response(status=503, text="high demand"))
     ctx = make_ctx()
-    handle(ctx, "yaar thoda sound badha do")
+    handle(ctx, "sound bahut dheema hai yaar")
     assert ctx.voice.said == [ai.BOTH_DOWN]
     assert who_was_asked(backends) == ["groq", "gemini"]  # chat didn't try both again
     assert laptop == []
@@ -302,7 +302,7 @@ def test_routing_daily_limit_is_sticky_too(backends, laptop, monkeypatch):
     backends["groq"].append(Response(status=429, text=PER_DAY))
     backends["gemini"] += [gemini_tool("volume", direction="up"), gemini_tool("volume", direction="down")]
     ctx = make_ctx()
-    handle(ctx, "yaar thoda sound badha do")
+    handle(ctx, "sound bahut dheema hai yaar")
     handle(ctx, "ab thoda kam karo")
     assert who_was_asked(backends) == ["groq", "gemini", "gemini"]
     assert ai.backup_until() == ist(2026, 11, 24)
@@ -311,7 +311,7 @@ def test_routing_daily_limit_is_sticky_too(backends, laptop, monkeypatch):
 def test_routing_normal_answer_never_asks_gemini(backends, laptop):
     backends["groq"].append(groq_tool("volume", direction="up"))
     ctx = make_ctx()
-    handle(ctx, "yaar thoda sound badha do")
+    handle(ctx, "sound bahut dheema hai yaar")
     assert who_was_asked(backends) == ["groq"] and ai.BACKUP_SWITCH not in ctx.voice.said
 
 

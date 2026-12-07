@@ -205,6 +205,7 @@ def _float(name, default):
 
 FILE_INDEX_HOURS = _float("FILE_INDEX_HOURS", 6.0)    # how often the file-name index is rebuilt
 TYPE_CONFIRM_CHARS = _int("TYPE_CONFIRM_CHARS", 200)   # "type ..." longer than this asks first
+VISION_CLICK = _bool("VISION_CLICK", True)  # "click X" can ask the AI to find X on a screenshot (needs an AI key)
 
 NOTES_FILE = _path("NOTES_FILE", "data/notes.txt")
 SCREENSHOT_DIR = _path("SCREENSHOT_DIR", "~/Pictures/Jarvis Screenshots")

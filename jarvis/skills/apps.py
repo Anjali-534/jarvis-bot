@@ -126,6 +126,12 @@ def open_target(name, ctx=None):
         open_in_browser(WEBSITES[browser.group(1)], browser.group(2))
         actions.record(f"Opened {browser.group(1)} in {browser.group(2)}")
         return f"{browser.group(1)} in {browser.group(2)}"
+    if key == "whatsapp" and system.IS_WINDOWS:
+        from jarvis import wa_desktop
+
+        if wa_desktop._show_hidden():  # closed with X it hides in the tray, and launching it doesn't bring it back
+            actions.record("Opened whatsapp")
+            return key
     if key in APPS:
         launch(APPS[key])
         actions.record(f"Opened {key}")
@@ -155,11 +161,17 @@ def open_target(name, ctx=None):
     return f"{key} from the Start menu"
 
 
+START_APP = rf"{hi.LEAD}{hi.MY}(.+?)\s+(?:chalu|chaalu|start|shuru|launch){hi.KAR}$"  # "notepad chalu karo"
+
+
 @skill("open", r"^(?:please\s+)?(?:open|launch|start|run)\s+(?:up\s+)?(.+)$",
        rf"{hi.LEAD}{hi.MY}(.+?){hi.OPEN}$",
+       START_APP,
        category='apps', help=['open Chrome', 'open VS Code and Notepad', 'open GitHub', 'open Gmail in Chrome', 'Chrome khol'],
        params={"target": "app or website, e.g. chrome, notepad, github"}, command="open {target}", keywords=('khol', 'kholo', 'open kar'))
 def open_skill(ctx, command, match):
+    if match.re.pattern == START_APP and not is_known_target(match.group(1)):
+        return None  # "AC chalu karo", "music chalu karo": not an app we know
     opened = [o for o in (open_target(name, ctx) for name in split_targets(match.group(1))) if o]
     if not opened:
         return "Okay, I didn't open anything." if split_targets(match.group(1)) else None
@@ -198,6 +210,12 @@ def close_skill(ctx, command, match):
     for name in split_targets(target):
         key = re.sub(r"\s+(?:app|application)$", "", name.lower())
         result = app_index.close_app(ctx, key)
+        if result is None and app_index.running_process(key):  # just launched: its window may not be up yet
+            for _ in range(4):
+                time.sleep(0.5)
+                result = app_index.close_app(ctx, key)
+                if result is not None:
+                    break
         if result is None:  # no window: maybe it only lives in the tray
             image = PROCESSES.get(key) or (key.replace(" ", "") + ".exe")
             if app_index.running_process(key) and kill(image).returncode == 0:

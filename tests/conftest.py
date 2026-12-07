@@ -128,6 +128,21 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(wa_desktop, "_show_hidden", lambda: False)  # never show the real tray-hidden window
     for name in ("speak", "send_phone", "Sound", "Volume", "Window"):
         monkeypatch.setattr(alarm_runner, name, forbidden)
+    # Click anything, vision, system check fixes: no real click, mouse move, overlay, screenshot or UAC prompt
+    from jarvis import overlay, system_check, vision
+    from jarvis.skills import click_anything
+
+    for name in ("click_at", "drag", "move_cursor", "cursor", "focus_target_window", "_key"):
+        monkeypatch.setattr(click_anything, name, forbidden)
+    for name in ("collect", "painter", "foreground_hwnd", "window_rect", "monitor_rect_for"):
+        monkeypatch.setattr(overlay, name, forbidden)
+    overlay.STATE.mode, overlay.STATE.targets, overlay.STATE.grid = None, [], None
+    monkeypatch.setattr(vision, "screenshot", forbidden)
+    from jarvis import sysinfo
+
+    monkeypatch.setattr(sysinfo, "scaling", lambda *a, **k: 1.0)  # the real display is 125 %: tests use 100 %
+    monkeypatch.setattr(system_check, "open_uri", forbidden)
+    monkeypatch.setattr(system_check, "run_elevated", forbidden)
     monkeypatch.setattr(app_agent, "ask_ai", forbidden)
     monkeypatch.setattr(app_agent, "STEP_PAUSE", 0)
     monkeypatch.setattr(app_agent, "OPEN_TIMEOUT", 0)

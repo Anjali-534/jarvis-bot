@@ -188,35 +188,85 @@ def as_text(nodes):
     return "\n".join(node.line() for node in nodes)
 
 
-def _native_find_all(window, kind=None):
-    """UI Automation's own FindAll (one COM call): seconds faster than walking a WebView tree in Python, and
+@dataclass
+class Row:
+    """One element as read in a single cached UI Automation call: its type, name, automation id and box, plus a
+    way to get the full pywinauto wrapper (for clicking or reading live values)."""
+    kind: str
+    name: str
+    automation_id: str
+    rect: tuple
+    element: object = field(default=None, repr=False)
+    _wrapper: object = field(default=None, repr=False)
+
+    def wrapper(self):
+        if self._wrapper is None:
+            from pywinauto.controls.uiawrapper import UIAWrapper
+            from pywinauto.uia_element_info import UIAElementInfo
+
+            self._wrapper = UIAWrapper(UIAElementInfo(self.element))
+        return self._wrapper
+
+
+def _cached_rows(window, kind=None):
+    """Every descendant's type, name, id and box in ONE cross-process call (FindAllBuildCache). Reading them one
+    by one costs 4-5 calls per element: minutes on a big WhatsApp chat on a slow laptop (seen live: 7 minutes).
     WhatsApp's tree holds its web content twice, so copies at the same place with the same name are dropped."""
-    from pywinauto.controls.uiawrapper import UIAWrapper
     from pywinauto.uia_defines import IUIA
-    from pywinauto.uia_element_info import UIAElementInfo
 
     iuia = IUIA()
+    automation, dll = iuia.iuia, iuia.UIA_dll
     element = window.element_info.element
     if kind:
-        condition = iuia.iuia.CreatePropertyCondition(iuia.UIA_dll.UIA_ControlTypePropertyId,
-                                                      iuia.known_control_types[kind])
+        condition = automation.CreatePropertyCondition(dll.UIA_ControlTypePropertyId, iuia.known_control_types[kind])
     else:
         condition = iuia.true_condition
-    found = element.FindAll(iuia.tree_scope["descendants"], condition)
-    result, seen = [], set()
+    cache = automation.CreateCacheRequest()
+    for prop in (dll.UIA_ControlTypePropertyId, dll.UIA_NamePropertyId, dll.UIA_AutomationIdPropertyId,
+                 dll.UIA_BoundingRectanglePropertyId):
+        cache.AddProperty(prop)
+    found = element.FindAllBuildCache(iuia.tree_scope["descendants"], condition, cache)
+    types = iuia.known_control_type_ids
+    rows, seen = [], set()
     for index in range(found.Length):
-        wrapper = UIAWrapper(UIAElementInfo(found.GetElement(index)))
+        item = found.GetElement(index)
+        try:
+            r = item.CachedBoundingRectangle
+            row = Row(types.get(item.CachedControlType, ""), item.CachedName or "", item.CachedAutomationId or "",
+                      (r.left, r.top, r.right, r.bottom), item)
+        except Exception:
+            continue
+        key = (row.kind, row.name, row.automation_id, row.rect)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append(row)
+    return rows
+
+
+def rows(window, kind=None, limit=MAX_VISITED * 4):
+    """Fast read of a window's elements as Rows, in tree order (see _cached_rows). Falls back to walking wrappers
+    when the window isn't a live UI Automation element (tests' fakes)."""
+    try:
+        return _cached_rows(window, kind)[:limit]
+    except Exception:
+        pass
+    found = []
+    for wrapper in find(window, kind=kind, limit=limit):
         info = wrapper.element_info
         try:
             rect = info.rectangle
-            key = (info.control_type, info.name, info.automation_id, rect.left, rect.top, rect.right, rect.bottom)
+            box = (rect.left, rect.top, rect.right, rect.bottom)
         except Exception:
-            key = None
-        if key is not None and key in seen:
-            continue
-        seen.add(key)
-        result.append(wrapper)
-    return result
+            box = (0, 0, 0, 0)
+        found.append(Row(info.control_type or "", info.name or "", getattr(info, "automation_id", "") or "", box,
+                         None, wrapper))
+    return found
+
+
+def _native_find_all(window, kind=None):
+    """UI Automation's own FindAll in one cached call (see _cached_rows), as pywinauto wrappers."""
+    return [row.wrapper() for row in _cached_rows(window, kind)]
 
 
 def find(window, kind=None, name=None, class_part=None, limit=MAX_VISITED):

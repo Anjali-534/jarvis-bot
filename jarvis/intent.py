@@ -775,6 +775,7 @@ CATEGORY_SUMMARY = {
     "editing": "delete word/line/all, replace text, bold, save as, edit files",
     "files": "open/find/create/rename/move/zip/delete files",
     "windows": "switch/resize/snap/close windows",
+    "click": "click any button by its name or number (show numbers), screen grid, move the mouse, key combos",
     "settings": "any Windows setting: default browser, taskbar, wallpaper, dark mode, night light, notifications, "
                 "startup apps, mouse, timeouts, language, bluetooth, wifi, updates, storage",
     "laptop": "volume, media, brightness, screenshot, battery, lock, sleep, shutdown, undo",

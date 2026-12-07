@@ -38,3 +38,5 @@ winrt-Windows.Devices.Radios
 python-telegram-bot>=21
 keyring
 customtkinter
+# the capability audit (python -m jarvis.audit) reads its command matrix from YAML
+PyYAML
