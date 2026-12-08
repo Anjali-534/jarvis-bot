@@ -22,9 +22,15 @@ def find_youtube_video(query):
     return found.group(1) if found else None
 
 
-@skill("play youtube", r"^(?:please\s+)?play\s+(.+?)(?:\s+(?:on|in|from)\s+youtube)?$", category='web', help=['play Arijit Singh songs', 'play lofi beats on YouTube', 'Arijit ke gaane bajao'], tool="play", also=("spotify play", "spotify playlist", "spotify liked songs"), params={"query": "song, artist, genre or mood to play, e.g. chill lofi music", "platform?": ["youtube", "spotify"]}, command=lambda a: f"play {a['query']}" + (" on spotify" if a.get("platform") == "spotify" else ""), keywords=('gaana baja', 'gaane baja', 'gaane bajao', 'song chala', 'gaana chala'))
+@skill("play youtube", r"^(?:please\s+)?play\s+(.+?)(?:\s+(?:on|in|from)\s+youtube)?$",
+       # "lofi gaana chalao", "Arijit ke gaane bajao": YouTube unless Spotify is named (the AI picked Spotify live)
+       r"^(?:koi\s+|kuch\s+)?(?!.*\bspotify\b)(.+?)\s+(?:wala\s+|wale\s+|ke\s+|ka\s+|ki\s+)?(?:gaana|gaane|gana|gane|"
+       r"song|songs|music)\s+(?:chalao|chala\s+do|chala\s+de|bajao|baja\s+do|baja\s+de|lagao|laga\s+do|sunao)$",
+       category='web', help=['play Arijit Singh songs', 'play lofi beats on YouTube', 'Arijit ke gaane bajao'], tool="play", also=("spotify play", "spotify playlist", "spotify liked songs"), params={"query": "song, artist, genre or mood to play, e.g. chill lofi music", "platform?": ["youtube", "spotify"]}, command=lambda a: f"play {a['query']}" + (" on spotify" if a.get("platform") == "spotify" else ""), keywords=('gaana baja', 'gaane baja', 'gaane bajao', 'song chala', 'gaana chala'))
 def play_youtube(ctx, command, match):
     query = match.group(1).strip()
+    if not re.match(r"(?:please\s+)?play\b", command) and not re.search(r"\b(?:songs?|music)\b", query):
+        query += " music" if re.search(r"\bmusic\b", command) else " songs"  # "lofi gaana chalao" -> "lofi songs"
     try:
         video = find_youtube_video(query)
     except Exception as exc:

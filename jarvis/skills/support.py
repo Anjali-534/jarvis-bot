@@ -37,6 +37,7 @@ def report_problem(ctx, command, match):
 @skill("system check",
        r"^(?:please\s+)?(?:run\s+(?:a\s+)?|do\s+(?:a\s+)?)?(?:system|setup|pc|laptop)\s+check(?:up)?$",
        r"^(?:please\s+)?check\s+(?:if\s+)?(?:everything|my setup|the setup)\s+(?:is\s+)?(?:working|ok|okay|fine)$",
+       r"^(?:please\s+)?check\s+(?:my\s+|the\s+|this\s+)?(?:system|setup|pc|laptop|computer)$",
        rf"{hi.LEAD}(?:system|setup)\s+check\s+(?:karo|kar\s+do|kar){hi.KAR}$",
        category="general", help=["run a system check", "system check karo"])
 def system_check(ctx, command, match):

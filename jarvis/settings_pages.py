@@ -23,7 +23,7 @@ PAGES = [
     # ---------------------------------------------------------------- system
     _p("", "Settings", "settings", "main settings", "windows settings", "system settings"),
     _p("display", "Display", "display", "screen", "resolution", "scale", "brightness", "roshni", "screen ki roshni",
-       "multiple displays", "monitor", "refresh rate", "hdr", "orientation", "rotate screen"),
+       "multiple displays", "monitor", "orientation", "rotate screen"),
     _p("nightlight", "Night light", "night light", "blue light", "eye comfort", "raat ki roshni", "warm screen"),
     _p("display-advanced", "Advanced display", "advanced display", "refresh rate", "display information"),
     _p("display-advancedgraphics", "Graphics", "graphics", "gpu", "graphics preference", "graphics settings"),
@@ -37,8 +37,7 @@ PAGES = [
     _p("quiethours", "Focus", "focus", "focus assist", "do not disturb", "dnd", "quiet hours", "focus session"),
     _p("powersleep", "Power & battery", "power", "sleep", "power and battery", "screen timeout", "screen off",
        "sleep timer", "power mode", "lid", "power button"),
-    _p("batterysaver", "Battery saver", "battery", "battery saver", "energy saver", "battery bacha",
-       "battery usage"),
+    _p("batterysaver", "Battery saver", "battery", "battery saver", "energy saver", "battery bacha"),
     _p("batterysaver-usagedetails", "Battery usage", "battery usage", "battery by app", "battery details"),
     _p("storagesense", "Storage", "storage", "disk", "disk space", "space", "storage sense", "jagah", "kitni jagah",
        "storage kitna", "drive", "cleanup"),
@@ -200,8 +199,7 @@ PAGES = [
        "update check", "update kar"),
     _p("windowsupdate-history", "Update history", "update history", "installed updates"),
     _p("windowsupdate-restartoptions", "Restart options", "restart options", "active hours"),
-    _p("windowsupdate-options", "Advanced update options", "advanced update options", "delivery optimization",
-       "optional updates"),
+    _p("windowsupdate-options", "Advanced update options", "advanced update options", "optional updates"),
     _p("windowsinsider", "Windows Insider Program", "insider", "insider program", "preview builds"),
     _p("delivery-optimization", "Delivery Optimization", "delivery optimization"),
     # ---------------------------------------------------------------- mixed reality & others
@@ -217,14 +215,20 @@ def _norm(text):
 
 
 def find(query):
-    """The best page for what was said, or None. An exact keyword wins; then the keyword with the most words in
-    common (whole words), longer keywords first."""
+    """The best page for what was said, or None. A page's own name wins, then an exact keyword; then the keyword
+    with the most words in common (whole words), longer keywords first. On a tie, the page that covers more of what
+    was said ("microphone permissions": Microphone, not the general Privacy page that also has "permissions")."""
     said = _norm(query)
     if not said:
         return None
+    for page in PAGES:
+        if said == _norm(page.title):
+            return page
     best, best_score = None, 0.0
     words = set(said.split())
     for page in PAGES:
+        known = set(_norm(page.title).split()).union(*(k.split() for k in page.keywords))
+        coverage = 0.1 * len(words & known) / len(words)
         for keyword in page.keywords:
             if said == keyword:
                 return page
@@ -236,6 +240,7 @@ def find(query):
                 score = 2 + len(kw_words) * 0.5
             else:
                 score = common / max(len(kw_words), len(words))
+            score += coverage
             if score > best_score:
                 best, best_score = page, score
     return best if best_score >= 0.5 else None

@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime
 
 import config
@@ -25,10 +26,34 @@ def press(key, presses=1):
     pyautogui.press(key, presses=presses, interval=0.03)
 
 
+NAV_KEYS = {"home": 0x24, "end": 0x23, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "pageup": 0x21,
+            "pagedown": 0x22, "insert": 0x2D, "delete": 0x2E, "del": 0x2E}
+MODIFIERS = {"shift": 0x10, "ctrl": 0x11, "control": 0x11, "alt": 0x12, "win": 0x5B}
+
+
 def hotkey(*keys):
+    names = [str(k).lower() for k in keys]
+    if IS_WINDOWS and any(n in NAV_KEYS for n in names) and all(n in NAV_KEYS or n in MODIFIERS for n in names):
+        return _hotkey_extended(names)
     import pyautogui
 
     pyautogui.hotkey(*keys)
+
+
+def _hotkey_extended(names):
+    """Shift+Home, Ctrl+Shift+Left...: the arrows and Home/End are sent as EXTENDED keys. pyautogui sends them like
+    the number pad, and with Num Lock on Windows then lets go of Shift (live: "delete this line" selected nothing)."""
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    extended, keyup = 0x0001, 0x0002
+    codes = [(MODIFIERS.get(n) or NAV_KEYS[n], n in NAV_KEYS or n == "win") for n in names]
+    for vk, ext in codes:
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0), extended if ext else 0, 0)
+        time.sleep(0.01)
+    for vk, ext in reversed(codes):
+        user32.keybd_event(vk, user32.MapVirtualKeyW(vk, 0), (extended if ext else 0) | keyup, 0)
+        time.sleep(0.01)
 
 
 def run(args, timeout=20):
@@ -186,9 +211,9 @@ def brightness(ctx, command, match):
         current = get_brightness()
         if current is None:
             return "I couldn't read the brightness. It only works on a laptop's built-in screen."
-        if re.search(r"\b(?:up|increase|raise|brighter|more|higher)\b", command):
+        if re.search(r"\b(?:up|increase|raise|brighter|more|higher|badha\w*|badhao|zyada|jyada|tez)\b", command):
             target = current + step
-        elif re.search(r"\b(?:down|decrease|lower|reduce|dim|dimmer|less)\b", command):
+        elif re.search(r"\b(?:down|decrease|lower|reduce|dim|dimmer|less|kam|ghata\w*|ghatao)\b", command):
             target = current - step
         else:
             return f"Brightness is at {current} percent."

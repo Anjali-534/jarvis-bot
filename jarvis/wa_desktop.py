@@ -139,6 +139,67 @@ def _show_hidden():
     return shown
 
 
+def _window_up():
+    """True if WhatsApp has a visible main window."""
+    import win32gui
+    import win32process
+
+    from jarvis import desktop
+
+    found = []
+
+    def visit(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd) and re.fullmatch(APP_TITLE, win32gui.GetWindowText(hwnd) or "", re.I):
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if (desktop._process_name(pid) or "").lower() in APP_EXES:
+                found.append(hwnd)
+        return bool(not found)
+
+    try:
+        win32gui.EnumWindows(visit, None)
+    except Exception:  # pywin32 raises when the callback stops the walk early
+        pass
+    return bool(found)
+
+
+def _running():
+    import psutil
+
+    for proc in psutil.process_iter(["name"]):
+        if (proc.info.get("name") or "").lower() in APP_EXES:
+            return True
+    return False
+
+
+def reopen_if_lost(launch, within=10.0, poll=0.5, first=1.5):
+    """WhatsApp quits (instead of hiding) when it's closed with WM_CLOSE, and a "whatsapp:" launch that lands while
+    the old instance is still shutting down is swallowed: nothing opens. "Close whatsapp" then "open whatsapp" a
+    second later hit that. Watch in the background; if no window came up and the process is gone, launch again."""
+    if sys.platform != "win32":
+        return None
+    import threading
+
+    def watch():
+        end = time.monotonic() + within
+        time.sleep(first)  # a cold start may not have its process yet
+        while time.monotonic() < end:
+            try:
+                if _window_up():
+                    return
+                if not _running():
+                    log.info("[whatsapp] the launch was lost while the old WhatsApp was closing; launching it again")
+                    launch()
+                    return
+            except Exception as exc:
+                log.debug("[whatsapp] couldn't check the launch: %s", exc)
+                return
+            time.sleep(poll)
+
+    thread = threading.Thread(target=watch, name="whatsapp-reopen", daemon=True)
+    thread.start()
+    return thread
+
+
 def _name(wrapper):
     return (wrapper.element_info.name or "").replace("\n", " ").strip()
 

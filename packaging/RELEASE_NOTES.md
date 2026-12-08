@@ -1,14 +1,36 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English or Hinglish: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.2.0: Jarvis gets to know you
-- **A profile, like ChatGPT's and Claude's.** Settings > Profile: your photo, name, what Jarvis should call you, your work, "About you", and "How should Jarvis respond?" (for example "Hinglish, short answers, no emojis"). Language can now be English, Hinglish or Auto (matches how you talk). Your photo shows in Settings, and `/profile` sends it to your Telegram bot.
-- **It learns from you, on your PC only.** Things you mention (people, places, what you like, your work) are remembered on their own. Correct it once ("nahi, mera matlab tha Spotify") and the same words do the right thing next time. It learns your words ("mummy", "office folder"), your usual choices and times, and how you like replies. Passwords, numbers, health, money, religion, politics and sad moments are never learned on their own.
-- **You stay in control.** "What have you learned about me", "forget that", "pause learning", "reset everything you learned", and Settings > Learned to edit, delete or pin anything. Writing in your style is off unless you turn it on.
-- **"Hey Jarvis" that knows your voice.** Say "train my voice" (or Settings > Hey Jarvis): about 4 minutes of saying it different ways, and Jarvis builds a model of *your* voice. Plain "Jarvis" works too. Sensitivity: Low, Medium or High.
+### What's new in 1.3.0: click anything, and a full check-up
+- **Click anything, in any app.** Say "show numbers" and every button, link and box in the front window gets a number: "click 7", "double click 3", "type hello in 4". Or just name it: "click Save", "Settings pe click karo". For places without a button there's a grid ("show grid", "5", "click"), plus "move the mouse left", "scroll down", key combos ("press ctrl shift t") and holds. If it still can't find something and you have an AI key, it looks at the screen, and asks before clicking anything that sends, buys or deletes.
+- **Works on any Windows PC.** Sharp on high-DPI screens, a system check in the setup wizard and by voice ("check my system": mic, speakers, app control, internet, AI key; fixes that need admin use the normal Windows prompt, never your password), and **Report a problem** in the tray (a zip with personal details removed, and a ready-to-fill GitHub issue).
+- **Tested command by command.** A new capability audit (`python -m jarvis.audit`) tries 279 commands, in English and Hinglish, on a real laptop. The safe ones run for real with everything put back afterwards, and the rest are routed only (no messages sent, nothing deleted or bought). It also opens every Settings page by voice.
 
-### Also new since 1.1.0
-- **Jarvis never stops listening** (1.1.2): the microphone recovers by itself, and the tray shows *Listening...*, *Waiting for 'Hey Jarvis'* or *Mic problem*, with a soft tone when it goes back to waiting. "Baat karte raho" keeps it listening without the wake word.
-- **It does things instead of explaining them** (1.1.1): any Windows setting (default browser, taskbar, wallpaper, night light, startup apps...), installing apps ("install VLC"), and editing by voice ("delete last word", "replace hello with hi").
+  | | Before | After |
+  |---|---|---|
+  | Safe commands, run for real | 249 / 374 (67%) | 345 / 366 (94%) |
+  | All commands | 287 / 418 (69%) | 389 / 410 (95%) |
+
+  (Totals differ because commands blocked by something missing on the test laptop, like a second monitor, are left out.)
+
+- **Fixes the audit found:**
+  - Hinglish for volume, mute, lock, sleep, time and brightness ("brightness badhao").
+  - "Lofi gaana chalao" plays on YouTube.
+  - "Take a photo" / "photo khicho".
+  - Drives and named folders, VS Code folders.
+  - Browser tabs, scrolling, page titles.
+  - Keyboard combos with Shift and the arrow keys ("delete this line" selected nothing).
+  - Settings pages vs switches ("background settings" no longer changes your wallpaper).
+  - Every Settings page now opens by its own name ("microphone permissions" opened Privacy, "HDR" opened Display).
+  - WhatsApp opens even right after you closed it.
+  - "Maximize" now checks properly.
+  - Notes, routines and weather in Hinglish.
+  - Faster WhatsApp: reading its window takes one call instead of dozens.
+  - "What is the X" answered from memory.
+  - Leftover wake-word words no longer confuse commands.
+
+### Also new since 1.1.2 (in 1.2.0)
+- **A profile and learning from you**, on your PC only: Jarvis remembers people, places and your words, learns from corrections, and you can see, edit or forget all of it (Settings > Learned).
+- **"Hey Jarvis" that knows your voice**: say "train my voice" (about 4 minutes).
 
 Already have Jarvis? The next time Jarvis starts (it checks at most once a day), it shows **Update available** in the tray menu and a notification. Click it to download and run this installer; your settings and data are kept.
 
@@ -19,7 +41,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.2.0.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup-1.3.0.exe** below and run it. It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 

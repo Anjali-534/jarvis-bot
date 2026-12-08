@@ -129,9 +129,12 @@ def open_target(name, ctx=None):
     if key == "whatsapp" and system.IS_WINDOWS:
         from jarvis import wa_desktop
 
-        if wa_desktop._show_hidden():  # closed with X it hides in the tray, and launching it doesn't bring it back
-            actions.record("Opened whatsapp")
-            return key
+        shown = wa_desktop._show_hidden()  # closed with X it hides in the tray, and launching it doesn't bring it back
+        if not shown:
+            launch(APPS[key])
+        wa_desktop.reopen_if_lost(lambda: launch(APPS["whatsapp"]))  # it may have been on its way out
+        actions.record("Opened whatsapp")
+        return key
     if key in APPS:
         launch(APPS[key])
         actions.record(f"Opened {key}")

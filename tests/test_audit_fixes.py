@@ -28,6 +28,9 @@ def folders(tmp_path, monkeypatch):
     ("kitne baje hain", "time"),
     ("laptop lock karo", "lock"),
     ("laptop ko sula do", "sleep pc"),
+    ("check my system", "system check"),
+    ("check my laptop", "system check"),
+    ("check my laptop battery", "battery"),
     # browser
     ("open youtube.com", "open"),
     ("search best laptops on google", "google in browser"),
@@ -67,6 +70,11 @@ def folders(tmp_path, monkeypatch):
     ("mere notes padho", "read notes"),
     ("mere routines batao", "list routines"),
     ("aaj mausam kaisa hai", "weather"),
+    # the "after" run
+    ("lofi gaana chalao", "play youtube"),
+    ("arijit ke gaane bajao", "play youtube"),
+    ("click my picture", "take photo"),
+    ("meri photo khicho", "take photo"),
 ])
 def test_routes_to_the_right_skill(folders, said, skill):
     calls = audit.route(said)
@@ -194,3 +202,170 @@ def test_settings_table_has_no_duplicate_pages():
 
     uris = [p.uri for p in settings_pages.PAGES]
     assert len(uris) == len(set(uris))
+
+
+@pytest.mark.parametrize("said, step", [("screen ki brightness badhao", 20), ("brightness kam karo", -20),
+                                         ("brightness ghatao", -20), ("brightness up", 20)])
+def test_brightness_up_and_down_in_hinglish(monkeypatch, said, step):
+    from helpers import make_ctx
+
+    from jarvis.skills import system
+
+    monkeypatch.setattr(system, "IS_WINDOWS", True, raising=False)
+    monkeypatch.setattr(system, "get_brightness", lambda: 50)
+    seen = []
+    monkeypatch.setattr(system, "set_brightness", lambda level: seen.append(level) or True)
+    router.handle(make_ctx(), said)
+    assert seen == [50 + step]
+
+
+def test_shift_with_arrows_goes_out_as_extended_keys(monkeypatch):
+    from jarvis.skills import system
+
+    monkeypatch.setattr(system, "IS_WINDOWS", True)
+    sent = []
+    monkeypatch.setattr(system, "_hotkey_extended", sent.append)
+    system.hotkey("shift", "home")
+    system.hotkey("ctrl", "shift", "left")
+    assert sent == [["shift", "home"], ["ctrl", "shift", "left"]]
+
+
+def test_a_letter_shortcut_still_uses_pyautogui(monkeypatch):
+    import sys
+    import types
+
+    from jarvis.skills import system
+
+    pressed = []
+    monkeypatch.setitem(sys.modules, "pyautogui", types.SimpleNamespace(hotkey=lambda *k: pressed.append(k)))
+    monkeypatch.setattr(system, "_hotkey_extended", lambda names: pytest.fail("not a navigation combo"))
+    system.hotkey("ctrl", "a")
+    assert pressed == [("ctrl", "a")]
+
+
+def test_gaana_query_says_songs(monkeypatch):
+    from helpers import make_ctx
+
+    from jarvis.skills import web
+
+    opened = []
+    monkeypatch.setattr(web, "find_youtube_video", lambda q: opened.append(q) or None)
+    monkeypatch.setattr(web, "open_url", lambda url: None)
+    router.handle(make_ctx(), "lofi gaana chalao")
+    assert opened == ["lofi songs"]
+
+
+def test_the_maximized_check_reads_the_window_state():
+    import inspect
+
+    assert "IsZoomed" in inspect.getsource(audit.check_window) and "win32gui.IsZoomed" not in         inspect.getsource(audit.check_window)  # win32gui has no IsZoomed: every maximize case "failed"
+
+
+# ---------------------------------------------------------------- whatsapp: close, then open right away
+def _whatsapp_open(monkeypatch, shown):
+    from jarvis import wa_desktop
+    from jarvis.skills import apps, system
+
+    monkeypatch.setattr(system, "IS_WINDOWS", True)
+    launched, watched = [], []
+    monkeypatch.setattr(apps, "launch", launched.append)
+    monkeypatch.setattr(wa_desktop, "_show_hidden", lambda: shown)
+    monkeypatch.setattr(wa_desktop, "reopen_if_lost", watched.append)
+    assert apps.open_target("whatsapp") == "whatsapp"
+    return launched, watched
+
+
+def test_whatsapp_open_watches_the_launch(monkeypatch):
+    launched, watched = _whatsapp_open(monkeypatch, shown=False)
+    assert launched == ["whatsapp:"] and len(watched) == 1
+    watched[0]()  # what the watcher calls when the launch was lost: launch again
+    assert launched == ["whatsapp:", "whatsapp:"]
+
+
+def test_whatsapp_shown_from_the_tray_is_watched_too(monkeypatch):
+    launched, watched = _whatsapp_open(monkeypatch, shown=True)  # the hidden window may belong to a closing instance
+    assert launched == [] and len(watched) == 1
+
+
+@pytest.mark.parametrize("states, relaunched", [
+    ([(False, True), (False, True), (False, False)], 1),  # the old one was shutting down, then gone: launch again
+    ([(False, True), (True, True)], 0),                    # still starting, then its window came up
+])
+def test_reopen_if_lost(monkeypatch, states, relaunched):
+    import sys
+
+    from jarvis import wa_desktop
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    seq = iter(states + [states[-1]] * 50)
+    current = {}
+
+    def window_up():
+        current["s"] = next(seq)
+        return current["s"][0]
+
+    monkeypatch.setattr(wa_desktop, "_window_up", window_up)
+    monkeypatch.setattr(wa_desktop, "_running", lambda: current["s"][1])
+    calls = []
+    wa_desktop.reopen_if_lost(lambda: calls.append(1), within=2, poll=0.01, first=0).join(3)
+    assert len(calls) == relaunched
+
+
+def test_dry_run_keeps_the_numbers_shown(monkeypatch):
+    """The audit routes "click 19" dry before running it live; the dry run used to hide the numbers, so the live
+    command then found none and went to 'click name'."""
+    import time
+
+    import jarvis.skills  # noqa: F401
+    from jarvis import overlay
+
+    target = overlay.Target(19, "Seven", "Button", (0, 0, 10, 10))
+    monkeypatch.setattr(overlay.STATE, "mode", "numbers")
+    monkeypatch.setattr(overlay.STATE, "targets", [target])
+    monkeypatch.setattr(overlay.STATE, "last_used", time.monotonic())
+    calls = audit.route("click 19")
+    assert calls and calls[-1][0] == "click number"
+    assert overlay.STATE.mode == "numbers" and overlay.STATE.targets == [target]
+
+
+def test_every_settings_page_opens_by_its_own_name():
+    """The settings sweep: "open microphone permissions settings" opened Privacy & security, "open hdr settings"
+    opened Display (a broader page with the same word came first)."""
+    from jarvis import settings_pages
+
+    wrong = [(p.title, settings_pages.find(p.title)) for p in settings_pages.PAGES
+             if p.uri and settings_pages.find(p.title) is not p]  # (the home page has no name of its own)
+    assert wrong == []
+
+
+@pytest.mark.parametrize("said, uri", [
+    ("microphone permissions", "privacy-microphone"), ("hdr", "display-hdr"), ("refresh rate", "display-advanced"),
+    ("battery usage", "batterysaver-usagedetails"), ("delivery optimization", "delivery-optimization"),
+    ("privacy", "privacy"), ("sound", "sound"), ("screen ki roshni", "display"), ("camera permission", "privacy-webcam"),
+])
+def test_settings_page_lookup(said, uri):
+    from jarvis import settings_pages
+
+    assert settings_pages.find(said).uri == uri
+
+
+def test_closing_keys_need_the_page_they_close(monkeypatch):
+    """Ctrl+W after a web case closed whatever tab was in front, which could be one of the user's own."""
+    pressed = []
+    monkeypatch.setattr(__import__("jarvis.uia", fromlist=["x"]), "press", pressed.append)
+    with pytest.raises(ValueError):
+        audit.run_step(None, {"keys": "ctrl+w", "if_foreground": ["chrome.exe"]}, {})
+    front = __import__("types").SimpleNamespace(title="Iqtidar Episode 52 - YouTube - Google Chrome", exe="chrome.exe")
+    monkeypatch.setattr(audit, "foreground", lambda: front)
+    audit.run_step(None, {"keys": "ctrl+w", "if_foreground": ["chrome.exe"], "if_title": "lo-?fi"}, {})
+    assert pressed == []
+    front = __import__("types").SimpleNamespace(title="lofi hip hop radio - YouTube - Google Chrome", exe="chrome.exe")
+    audit.run_step(None, {"keys": "ctrl+w", "if_foreground": ["chrome.exe"], "if_title": "lo-?fi"}, {})
+    assert pressed == ["ctrl+w"]
+
+
+def test_every_closing_step_in_the_matrix_is_guarded():
+    for case in audit.load_matrix():
+        for step in case.setup + case.cleanup:
+            if isinstance(step, dict) and "keys" in step and "ctrl+w" in str(step["keys"]).lower():
+                assert step.get("if_foreground") and step.get("if_title"), case.id

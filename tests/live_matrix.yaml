@@ -157,7 +157,7 @@ commands:
     category: apps
     say: click my picture
     alt: [meri photo khicho]
-    expect: [app agent]
+    expect: [app agent, take photo]
     safe: false
     note: takes a real photo
 
@@ -378,7 +378,7 @@ commands:
     expect: [open in folder, open folder, open file]
     needs: ["path:{desktop}/ANJALI"]
     settle: 2
-    verify: [{window: {exe: explorer.exe, title: '^ANJALI$'}}]
+    verify: [{window: {exe: explorer.exe, title: '^ANJALI\b'}}]
 
   - id: files-create-folder
     category: files
@@ -675,7 +675,7 @@ commands:
     category: system
     say: turn off bluetooth
     alt: [Jarvis disconnect bluetooth]
-    expect: [bluetooth, bluetooth connect]
+    expect: [bluetooth, bluetooth connect, bluetooth disconnect]
     safe: false
     note: would disconnect earphones
 
@@ -748,7 +748,7 @@ commands:
     needs: [network]
     settle: 3
     verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'YouTube|Google', state: foreground}}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: '^YouTube - '}]
 
   - id: br-google-search
     category: browser
@@ -758,7 +758,7 @@ commands:
     needs: [network]
     settle: 3
     verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'best laptops'}}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: 'best laptops'}]
 
   - id: br-new-tab
     category: browser
@@ -768,8 +768,8 @@ commands:
     needs: [network]
     setup: [open google.com, {sleep: 3}]
     verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'New Tab', state: foreground}}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]},
-              {keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: '^New Tab'},
+              {keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: '^Google - '}]
 
   - id: br-close-tab
     category: browser
@@ -785,7 +785,7 @@ commands:
     expect: [shortcut]
     needs: [network]
     setup: [open google.com, {sleep: 3}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: '^(?:Google|New Tab) - '}]
 
   - id: br-scroll
     category: browser
@@ -794,7 +794,7 @@ commands:
     expect: [scroll]
     needs: [network]
     setup: [open en.wikipedia.org/wiki/India, {sleep: 4}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: 'India - Wikipedia'}]
 
   - id: br-reopen-tab
     category: browser
@@ -802,9 +802,9 @@ commands:
     alt: [press ctrl shift t]
     expect: [shortcut, press key, key combo]
     needs: [network]
-    setup: [open google.com, {sleep: 3}, {keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}, {sleep: 0.5}]
+    setup: [open google.com, {sleep: 3}, {keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: '^Google - '}, {sleep: 0.5}]
     verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'Google'}}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: '^Google - '}]
 
   - id: br-page-title
     category: browser
@@ -814,7 +814,7 @@ commands:
     needs: [network]
     setup: [open google.com, {sleep: 3}]
     verify: [{said: 'Google'}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: '^Google - '}]
 
   - id: br-address-bar
     category: browser
@@ -824,7 +824,7 @@ commands:
     needs: [network]
     setup: [open google.com, {sleep: 3}]
     verify: [{python: 'jarvis.audit:focused_is_address_bar'}]
-    cleanup: [{keys: esc}, {keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: esc}, {keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: '^Google - '}]
 
   - id: br-youtube-search
     category: browser
@@ -833,7 +833,7 @@ commands:
     needs: [network]
     settle: 3
     verify: [{window: {exe: [chrome.exe, msedge.exe, firefox.exe, brave.exe], title: 'YouTube'}}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: 'lo-?fi'}]
 
   # ------------------------------------------------------------------ media
   - id: media-play
@@ -844,7 +844,7 @@ commands:
     needs: [network, media_quiet]
     settle: 7
     verify: [{media: playing}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: 'lo-?fi'}]
 
   - id: media-pause
     category: media
@@ -854,7 +854,7 @@ commands:
     needs: [network, media_quiet]
     setup: [play lofi music on youtube, {sleep: 7}]
     verify: [{media: paused}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: 'lo-?fi'}]
 
   - id: media-resume
     category: media
@@ -864,7 +864,7 @@ commands:
     needs: [network, media_quiet]
     setup: [play lofi music on youtube, {sleep: 7}, pause, {sleep: 1}]
     verify: [{media: playing}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: 'lo-?fi'}]
 
   - id: media-now-playing
     category: media
@@ -873,7 +873,7 @@ commands:
     expect: [now playing, spotify now playing]
     needs: [network]
     setup: [play lofi music on youtube, {sleep: 7}]
-    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe]}]
+    cleanup: [{keys: ctrl+w, if_foreground: [chrome.exe, msedge.exe, firefox.exe, brave.exe], if_title: 'lo-?fi'}]
 
   - id: media-spotify
     category: media
@@ -1218,7 +1218,7 @@ commands:
     alt: ["{n} dabao"]
     expect: [click number]
     needs: ["notitle:^Calculator$"]
-    setup: [open calculator, {sleep: 2.5}, show numbers, {sleep: 0.5}, {number_for: Seven}]
+    setup: [open calculator, {sleep: 5}, show numbers, {sleep: 1}, {number_for: Seven}]
     verify: [{uia: {title_re: '^Calculator$', name: 'Display is 7'}}]
 
   - id: ck-click-name

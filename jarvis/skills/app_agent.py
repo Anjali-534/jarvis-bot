@@ -380,6 +380,16 @@ def app_agent(ctx, command, match):
     return run(ctx, app, task)
 
 
+@skill("take photo", r"^(?:please\s+)?(?:click|take|capture)\s+(?:a\s+|my\s+|one\s+)?(?:picture|photo|pic|selfie)"
+       r"(?:\s+of\s+me)?$",
+       r"^(?:meri\s+|ek\s+)?(?:photo|picture|selfie|pic)\s+(?:khicho|khiccho|kheecho|khinch\s+do|khich\s+do|le\s+lo|"
+       r"click\s+karo|click\s+kar\s+do)$",
+       category="apps", help=["click my picture", "meri photo khicho"])
+def take_photo(ctx, command, match):
+    """The Camera app takes one photo (the app agent drives it). Nothing is uploaded: it lands in Pictures."""
+    return run(ctx, "camera", "take a photo")
+
+
 def agent_args(ctx, args):
     """The app_agent tool with the AI's arguments. An app with its own skill (the AI once sent app="whatsapp",
     task="search for contact named ...") goes to that skill instead of being dropped."""

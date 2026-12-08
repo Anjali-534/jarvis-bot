@@ -82,6 +82,7 @@ Live Indian CPCB AQI for any area or pincode. Jarvis remembers your area for the
 - "Open GitHub" / "open Gmail" / "open github.com" / "open example dot com" / "open Gmail in Chrome"
 - "Open Figma" / "open snipping tool": any installed app, Store apps included. Speech slips are fine: "what's app", "spotfy", "calculater". If two or three apps are equally close ("open visual studio"), Jarvis asks which one. Typing into the Start menu is only the last resort.
 - "Close Chrome" / "quit Spotify" / "close this window" / "close this tab": closes like the X button. Apps that might have unsaved work (Notepad, Word, VS Code...) ask first.
+- "Take a photo" / "photo khicho": opens the Camera app and takes one (saved in Pictures > Camera Roll)
 - "Is Chrome open?" / "list open apps" / "what apps are open"
 - "Restart Spotify" / "close all apps" (asks first; terminals are left alone)
 - "Refresh apps" (rebuilds the installed-apps list; it also refreshes itself daily)
@@ -101,7 +102,7 @@ Jarvis reads the app's controls through Windows UI Automation and does **one ste
 - "Pause the music" / "resume" / "play" / "next song" / "previous song" (these go to whatever is playing: Spotify, YouTube in Chrome, VLC...; otherwise the media keys)
 - "What's playing" / "what song is this" (any app)
 - "What did you just do" / "undo that" (asks first)
-- "Brightness 70" / "brightness up" / "dim the screen"
+- "Brightness 70" / "brightness up" / "dim the screen" / "brightness badhao" / "brightness kam karo"
 - "Take a screenshot" (saved to Pictures\Jarvis Screenshots)
 - "Battery status" / "system status" / "CPU usage"
 - "Lock the laptop"
@@ -195,7 +196,7 @@ One phrase runs several commands. Say **"Hey Jarvis, ruk"** (or press Ctrl+Alt+J
 - "Every weekday at 9:30 start work mode" / "every day at 7 pm start movie mode" / "on weekends at 10 am start break time" / "cancel the work mode schedule". These run while Jarvis is running. A scheduled run never says yes for you, so a step that needs your yes is skipped and you're told.
 
 ## Web
-- "Play Arijit Singh songs" / "play lofi beats on YouTube"
+- "Play Arijit Singh songs" / "play lofi beats on YouTube" / "lofi gaana chalao" / "Arijit ke gaane bajao"
 - "Search lofi music on YouTube"
 - "News" / "news about cricket" / "tech news"
 

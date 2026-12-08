@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -310,6 +311,9 @@ def dry_run(ctx=None):
         stop_all(m["jarvis.skills.files"], ("open_path", "trash", "restore_from_bin"), "files")
         stop_all(m["jarvis.skills.click_anything"], ("click_at", "drag", "move_cursor", "_key"), "click")
         stop_all(m["jarvis.overlay"], ("show_numbers", "show_grid", "renumber"), "overlay")
+        overlay = m.get("jarvis.overlay")
+        if overlay is not None:  # "click 7" hides the numbers before clicking: the dry run mustn't take them away
+            patch(overlay, "hide", lambda: overlay.STATE.mode)
         stop_all(m["jarvis.skills.keyboard_control"], ("scroll_by", "insert_text"), "keyboard")
         voice = getattr(ctx, "voice", None)
         if voice is not None:
@@ -779,9 +783,10 @@ def check_window(run, spec):
         if state == "minimized":
             return (any(w.minimized for w in found), f"windows: {[(w.title, w.minimized) for w in found][:3]}")
         if state == "maximized":
-            import win32gui
+            import ctypes
 
-            return (any(win32gui.IsZoomed(w.hwnd) for w in found), f"not maximized: {[w.title for w in found][:2]}")
+            zoomed = ctypes.windll.user32.IsZoomed
+            return (any(zoomed(w.hwnd) for w in found), f"not maximized: {[w.title for w in found][:2]}")
         if state == "new":
             return (any(w.hwnd not in run.before.windows for w in found), "no new window")
         return (bool(found), f"no window like {spec}")
@@ -1147,9 +1152,10 @@ def run_step(ctx, step, fixtures):
         from jarvis import uia
 
         closing = re.search(r"ctrl\+(?:w|f4|q)|alt\+f4|ctrl\+shift\+w|delete", str(step["keys"]), re.IGNORECASE)
-        if closing and not step.get("if_foreground"):  # never close whatever the user has in front
-            raise ValueError(f"audit step {step['keys']!r} closes something: it needs if_foreground")
-        if step.get("if_foreground") and not _match_window(foreground(), {"exe": step["if_foreground"]}):
+        if closing and not (step.get("if_foreground") and step.get("if_title")):  # never close what the user has
+            raise ValueError(f"audit step {step['keys']!r} closes something: it needs if_foreground and if_title")
+        front = {"exe": step["if_foreground"], "title": step.get("if_title")} if step.get("if_foreground") else None
+        if front and not _match_window(foreground(), front):  # e.g. only the YouTube tab the case opened
             return
         uia.press(step["keys"])
     elif "sleep" in step:
@@ -1468,6 +1474,12 @@ def main(argv=None):
 
     logs.setup_logging(console=False)
     import jarvis.skills  # noqa: F401  registers the skills
+
+    for stream in (sys.stdout, sys.stderr):
+        try:  # a window title with a symbol must never stop a two-hour run
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
     cases = select(load_matrix(args.matrix), args.category, args.id)
     if args.list:
