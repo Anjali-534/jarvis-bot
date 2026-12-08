@@ -113,6 +113,7 @@ class MicStream:
         self.restarts = 0
         self.last_restart = None      # (wall-clock time, reason)
         self.broken = False
+        self.processor = None         # duplex.Processor: echo cancellation, run on every frame as it arrives
         self._devices = input_device_count()
         self._checked = clock()
         self._retry_at = 0.0
@@ -163,6 +164,13 @@ class MicStream:
                         self._cond.notify_all()
                 return
             frame = raw if rate == RATE else resample(raw, rate, RATE)
+            processor = self.processor
+            if processor is not None:
+                try:
+                    frame = processor(frame)
+                except Exception as exc:  # never lose the mic over the echo canceller
+                    log.warning("[audio] frame processing failed (%s); turning it off", exc)
+                    self.processor = None
             with self._cond:
                 if generation != self._generation:
                     return
@@ -249,6 +257,11 @@ class MicStream:
         self.restart(f"stream error: {error}" if error is not None else f"no audio for {STALL_SECONDS:.0f} s")
         return SILENCE
 
+    def pending(self):
+        """Frames waiting to be read."""
+        with self._cond:
+            return len(self._queue)
+
     def flush(self):
         """Throw away audio buffered while Jarvis was busy (e.g. its own voice)."""
         with self._cond:
@@ -327,38 +340,91 @@ class SpeechDetector:
         return True
 
 
+def is_hesitation(frames):
+    """Does this voiced stretch sound like "umm" / "hmm" (one steady hum), not words? Words change level and
+    sound every few tens of ms; a hum keeps both steady and has few zero crossings."""
+    import numpy as np
+
+    if len(frames) < 12:  # under 240 ms: too short to tell
+        return False
+    levels, crossings = [], []
+    for frame in frames:
+        samples = np.frombuffer(frame, dtype=np.int16).astype(np.float32)
+        levels.append(float(np.sqrt(np.mean(samples * samples))) + 1.0)
+        crossings.append(float(np.mean(np.abs(np.diff(np.signbit(samples).astype(np.int8))))))
+    levels = np.array(levels)
+    steady = float(np.std(np.log(levels))) < 0.25
+    return steady and float(np.mean(crossings)) < 0.06
+
+
+def end_of_turn_frames(voiced_frames, last_run, silence_ms, short_answer=False):
+    """How many quiet frames end the phrase: SHORT_END_SILENCE_MS after a one-word answer to a yes/no question
+    ("haan", "nahi"), HESITATION_SILENCE_MS after an "umm", else silence_ms (END_SILENCE_MS)."""
+    if short_answer and voiced_frames * FRAME_MS < 700:
+        ms = min(silence_ms, getattr(config, "SHORT_END_SILENCE_MS", silence_ms))
+    else:
+        ms = silence_ms
+    if is_hesitation(last_run[-20:]):  # how the last 400 ms sounded: "mujhe ek... ummm"
+        ms = max(ms, getattr(config, "HESITATION_SILENCE_MS", silence_ms))
+    return max(1, ms // FRAME_MS)
+
+
 def record_phrase(read, detector, timeout=None, phrase_limit=None, silence_ms=None, preroll_ms=300,
-                  should_stop=None):
+                  should_stop=None, carry=None, already_speaking=False, short_answer=False, abandon=None):
     """Record one phrase from read() (a 20 ms frame source). Returns PCM bytes, or b"" if nobody spoke.
 
-    Waits up to `timeout` seconds for speech, keeps `preroll_ms` from before it started, and stops after
-    `silence_ms` of silence or `phrase_limit` seconds of speech.
+    Waits up to `timeout` seconds for speech, keeps `preroll_ms` from before it started, and stops after the end of
+    turn: `silence_ms` of silence (adaptive when not given: shorter after one short word, longer after an "umm") or
+    `phrase_limit` seconds of speech.
+    carry: frames heard before this call (the end of what was said while Jarvis was still talking): read first.
+    already_speaking: the user is mid-sentence (an interruption): don't wait for speech to start.
+    short_answer: a yes/no question was asked: a short "haan" ends sooner.
+    abandon: checked every frame once speech started; True drops the phrase (returns b"").
     """
     timeout = config.LISTEN_TIMEOUT if timeout is None else timeout
     phrase_limit = config.PHRASE_LIMIT if phrase_limit is None else phrase_limit
+    adaptive = silence_ms is None
     silence_ms = config.END_SILENCE_MS if silence_ms is None else silence_ms
     preroll = collections.deque(maxlen=max(1, preroll_ms // FRAME_MS))
     wait_frames = int(timeout * 1000 / FRAME_MS)
     limit_frames = int(phrase_limit * 1000 / FRAME_MS)
     silence_frames = max(1, silence_ms // FRAME_MS)
+    carried = collections.deque(carry or ())
 
-    voiced_run = 0
-    for _ in range(wait_frames):  # wait for 2 voiced frames in a row (40 ms) so a click doesn't count
-        if should_stop and should_stop():
-            return b""
-        frame = read()
-        preroll.append(frame)
-        voiced_run = voiced_run + 1 if detector.is_speech(frame) else 0
-        if voiced_run >= 2:
-            break
+    def next_frame():
+        return carried.popleft() if carried else read()
+
+    if already_speaking:
+        frames = []
     else:
-        return b""
+        voiced_run = 0
+        for _ in range(wait_frames + len(carried)):  # 2 voiced frames in a row (40 ms) so a click doesn't count
+            if should_stop and should_stop():
+                return b""
+            frame = next_frame()
+            preroll.append(frame)
+            voiced_run = voiced_run + 1 if detector.is_speech(frame) else 0
+            if voiced_run >= 2:
+                break
+        else:
+            return b""
+        frames = list(preroll)
     timing.mark("speech")
-    frames, quiet = list(preroll), 0
+    quiet, voiced, run, last_run = 0, 2, [], []
     while len(frames) < limit_frames:
-        frame = read()
+        if abandon is not None and abandon():
+            return b""
+        frame = next_frame()
         frames.append(frame)
-        quiet = 0 if detector.is_speech(frame) else quiet + 1
+        if detector.is_speech(frame):
+            quiet, voiced = 0, voiced + 1
+            run.append(frame)
+            continue
+        if run:
+            last_run, run = run, []
+        quiet += 1
+        if adaptive and quiet in (1, 10):  # decide once the pause starts, look again after 200 ms
+            silence_frames = end_of_turn_frames(voiced, last_run, silence_ms, short_answer)
         if quiet >= silence_frames:
             frames = frames[:len(frames) - quiet + max(1, quiet // 3)]  # keep a little trailing silence
             break

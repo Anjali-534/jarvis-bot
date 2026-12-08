@@ -135,6 +135,28 @@ def tone_wav(notes, volume=0.18, rate=22050):
     return out.getvalue()
 
 
+def turn_tick(voice=None):
+    """'Your turn': one soft, short tick after a reply, when the next thing can be said without "Hey Jarvis".
+    Skipped if the user is already talking (their words are waiting in the mic buffer); the tick itself is dropped from the
+    mic afterwards so it's never taken for speech."""
+    if sys.platform != "win32":
+        return
+    mic = getattr(voice, "mic", None)
+    pending = getattr(mic, "pending", None)
+    if callable(pending) and pending() > 5:
+        return
+    try:
+        import winsound
+
+        sound = tone_wav([(1046, 45)], volume=0.07)
+        winsound.PlaySound(sound, winsound.SND_MEMORY | winsound.SND_NODEFAULT)  # 45 ms, waits for it
+        if mic is not None and callable(pending):
+            time.sleep(0.06)
+            mic.flush()
+    except Exception:
+        log.debug("couldn't play the turn tick", exc_info=True)
+
+
 def standby_tone():
     """Back to waiting for "Hey Jarvis": a soft, low two-note chime (falling), quieter than the wake beep."""
     if sys.platform != "win32":
@@ -161,7 +183,8 @@ def _warm_up():
 
 # "bas" / "stop listening" end conversation mode (said while it's on)
 END_CONVERSATION = re.compile(r"^(?:bas|bas karo|bas kar|bas ho gaya|stop listening|stop|chup|chup ho ja|chup raho|"
-                              r"conversation mode (?:off|band\w*)|baat band\w*|that'?s all|that is all)[.!]?$")
+                              r"(?:ok |okay |chalo |acha |accha |bas,? )?(?:bye|bye bye|bye jarvis|good ?bye)|"
+                              r"(?:conversation|chat) mode (?:off|band\w*)|baat band\w*|that'?s all|that is all)[.!]?$")
 HEARTBEAT_SECONDS = 60
 
 
@@ -169,6 +192,7 @@ HEARTBEAT_SECONDS = 60
 class Assistant:
     LISTENING, WAITING, SLEEPING, MUTED, MIC_PROBLEM = (
         "Listening...", "Waiting for 'Hey Jarvis'", "Sleeping", "Muted", "Mic problem")
+    IN_CONVERSATION = "In conversation"
 
     def __init__(self, voice, wake_enabled=True, on_status=None, on_exit=None):
         self.voice = voice
@@ -181,6 +205,8 @@ class Assistant:
         self._forced = threading.Event()   # hotkey/tray "wake up": accept the next phrase without the wake word
         self._last_reply = time.monotonic()
         self._last_heard = time.monotonic()
+        self._listen_started = None        # when the listen that's being handled started (the follow-up window)
+        self._tick_due = False             # a reply just ended: a soft "your turn" tick before the next listen
         self._misses = 0
         self._last_status = None
         self.conversation = bool(config.CONVERSATION_MODE) and self.wake_enabled
@@ -198,7 +224,9 @@ class Assistant:
             return self.MIC_PROBLEM
         if self.ctx.sleeping:
             return self.SLEEPING
-        return self.WAITING if self.needs_wake_word() else self.LISTENING
+        if self.needs_wake_word():
+            return self.WAITING
+        return self.IN_CONVERSATION if self.conversation else self.LISTENING
 
     def _notify_status(self):
         self._expire_conversation()
@@ -206,7 +234,7 @@ class Assistant:
         if status != self._last_status:
             before, self._last_status = self._last_status, status
             log.info("[status] ---- %s ----", status)
-            if status == self.WAITING and before == self.LISTENING:
+            if status == self.WAITING and before in (self.LISTENING, self.IN_CONVERSATION):
                 standby_tone()
             try:
                 self.on_status(status)
@@ -295,10 +323,21 @@ class Assistant:
         if wake_training.paused():  # "Hey Jarvis" clips are being recorded in Settings: don't wake on them
             time.sleep(0.5)
             return None
+        self._listen_started = time.monotonic()
         if self.needs_wake_word():
+            self._tick_due = False
             heard = self.voice.listen(wake=True)
             return self.step(heard, detected=bool(getattr(self.voice, "last_wake", False)))
+        if self._tick_due:
+            self._tick_due = False
+            turn_tick(self.voice)
         return self.step(self.voice.listen())
+
+    def _heard_from(self):
+        """When the listen that heard this started (its speech began inside the window even if transcribing ended
+        after it). Now, if step() wasn't called from a listen."""
+        started, self._listen_started = self._listen_started, None
+        return started if started is not None else time.monotonic()
 
     def step(self, heard, detected=False):
         """Process one thing heard. Returns the skill that handled it, or None if ignored.
@@ -333,8 +372,8 @@ class Assistant:
                 self._last_reply = time.monotonic()
                 return None
         elif (self.wake_enabled and not woke and not self.conversation
-              and time.monotonic() - self._last_reply > config.FOLLOW_UP_SECONDS):
-            return None
+              and self._heard_from() - self._last_reply > config.FOLLOW_UP_SECONDS):
+            return None  # (they started talking inside the follow-up window: that counts, however long it took)
         handled = None
         if not command:
             from jarvis.skills import wellbeing as friend  # a rare check-in after a low moment, else "haan?"
@@ -344,11 +383,21 @@ class Assistant:
             turn = timing.current()
             tts_before = turn.durations.get("tts", 0.0) if turn else 0.0
             started = time.perf_counter()
-            handled = handle(self.ctx, command)
+            begin, end = getattr(self.voice, "begin_reply", None), getattr(self.voice, "end_reply", None)
+            if begin is not None:
+                begin()  # the user can talk while Jarvis thinks, or over its reply
+            try:
+                handled = handle(self.ctx, command)
+            finally:
+                if end is not None:
+                    end()
             if turn:  # skill time without the time spent speaking the reply
                 turn.add("skill", time.perf_counter() - started - (turn.durations.get("tts", 0.0) - tts_before))
             timing.finish()
         self._last_reply = time.monotonic()
+        voice = self.voice
+        self._tick_due = bool(config.TURN_TICK and handled and not getattr(voice, "pending_command", None)
+                              and not getattr(voice, "interrupted", False) and not self.ctx.sleeping)
         self._notify_status()  # "go to sleep" may have changed it
         return handled
 

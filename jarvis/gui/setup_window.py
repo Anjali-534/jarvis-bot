@@ -250,6 +250,11 @@ class _Place:
 
 
 # ---------------------------------------------------------------- 2. the assistant
+BARGE_LEVELS = {"auto": "Automatic: Low on laptop speakers, Medium with headphones",
+                "low": "Low: only clear speech stops it (fewest accidental stops)", "medium": "Medium",
+                "high": "High: stops at the first word", "off": "Off: only Ctrl+Alt+J or the tray stop it"}
+
+
 class AssistantSection(Section):
     title = "Your assistant"
     hint = "Pick a name, a voice and a personality. Neural voices need internet; offline Windows voices always work."
@@ -275,6 +280,10 @@ class AssistantSection(Section):
         if str(v.get("CONVERSATION_MODE", False)).lower() in ("true", "1", "yes"):
             self.conversation.select()
         self.conversation.pack(anchor="w", padx=16, pady=8)
+        barge = ("off" if str(v.get("BARGE_IN", True)).lower() in ("false", "0", "no")
+                 else str(v.get("BARGE_IN_SENSITIVITY", "auto")).lower())
+        self.barge = self.choice("Talking over Jarvis (interrupt it by voice)", BARGE_LEVELS,
+                                 barge if barge in BARGE_LEVELS else "auto")
 
     def play(self):
         self.played.configure(text="Playing...")
@@ -289,6 +298,8 @@ class AssistantSection(Section):
                                                   "PERSONALITY": self.personality(),
                                                   "WAKE_WORD_ENABLED": bool(self.wake.get()),
                                                   "CONVERSATION_MODE": bool(self.conversation.get())})
+        barge = self.barge()
+        clean.update({"BARGE_IN": barge != "off", "BARGE_IN_SENSITIVITY": "auto" if barge == "off" else barge})
         self.show_errors(errors)
         return clean, errors
 

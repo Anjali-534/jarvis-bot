@@ -41,7 +41,7 @@ datas += [(str(docs / name), "googleapiclient/discovery_cache/documents")
 sr_dir = package_dir("speech_recognition")
 datas += [(str(p), "speech_recognition") for p in sr_dir.glob("flac-win32.exe")]
 for name in ("customtkinter", "trafilatura", "justext", "htmldate", "courlan", "certifi", "edge_tts", "pystray",
-             "win11toast", "dateparser"):
+             "win11toast", "dateparser", "livekit"):  # livekit: livekit_ffi.dll (echo cancellation)
     try:
         datas += collect_data_files(name)
     except Exception:

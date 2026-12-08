@@ -98,18 +98,98 @@ class EdgeTTS:
         return audio
 
 
+class Control:
+    """Shared between the voice and the player: pause/resume (a barge-in being checked) and the echo reference."""
+
+    def __init__(self, reference=None):
+        self.reference = reference     # duplex.Reference, or None
+        self.pause = threading.Event()  # set: hold the sentence where it is
+        self.paused_at = None           # when the speaker actually went quiet (monotonic), for the stop latency
+
+
 class Player:
-    """Plays mp3 bytes through pygame's mixer (no window)."""
+    """Plays speech through pygame's mixer (no window). Decoded to samples first, so the echo canceller knows exactly
+    what's coming out of the speaker and a sentence can pause and resume where it was."""
 
     def __init__(self):
         os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
         import pygame
 
         pygame.mixer.init(frequency=24000, channels=1)  # edge-tts sends 24 kHz mono mp3
+        self._pygame = pygame
         self._music = pygame.mixer.music
+        self.rate, _, self.channels = pygame.mixer.get_init()
 
-    def play(self, mp3, stop):
+    def play(self, mp3, stop, control=None, text=""):
         """Play to the end, or until `stop` is set. Returns False if it was stopped."""
+        if control is not None:
+            try:
+                sound = self._pygame.mixer.Sound(io.BytesIO(mp3))
+            except Exception as exc:  # an mp3 SDL can't decode as a Sound: the plain music player
+                log.debug("[voice] couldn't decode the sentence (%s); playing it without the echo reference", exc)
+            else:
+                return self.play_sound(sound, stop, control, text)
+        return self._play_music(mp3, stop)
+
+    def play_pcm(self, pcm, rate, stop, control=None, text=""):
+        """Play 16-bit mono samples at `rate` (the offline voice, rendered to memory)."""
+        import numpy as np
+
+        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32)
+        if rate != self.rate and len(samples):
+            count = int(len(samples) * self.rate / rate)
+            samples = np.interp(np.linspace(0, len(samples) - 1, count), np.arange(len(samples)), samples)
+        samples = samples.astype(np.int16)
+        if self.channels > 1:
+            samples = np.repeat(samples[:, None], self.channels, axis=1)
+        sound = self._pygame.sndarray.make_sound(np.ascontiguousarray(samples))
+        return self.play_sound(sound, stop, control, text)
+
+    def reference_samples(self, sound):
+        """What the sound will put out, as 16 kHz mono (the echo canceller's reference)."""
+        import numpy as np
+
+        samples = self._pygame.sndarray.array(sound).astype(np.float32)
+        if samples.ndim > 1:
+            samples = samples.mean(axis=1)
+        count = int(len(samples) * 16000 / self.rate)
+        if count <= 0:
+            return np.zeros(0, dtype=np.int16)
+        return np.interp(np.linspace(0, len(samples) - 1, count), np.arange(len(samples)), samples).astype(np.int16)
+
+    def play_sound(self, sound, stop, control=None, text=""):
+        reference = getattr(control, "reference", None)
+        if reference is not None:
+            reference.start(self.reference_samples(sound), text)
+        channel = sound.play()
+        paused = False
+        try:
+            while channel is not None and channel.get_busy():
+                if stop.is_set():
+                    channel.stop()
+                    if control is not None and control.paused_at is None:
+                        control.paused_at = time.monotonic()
+                    return False
+                want = control is not None and control.pause.is_set()
+                if want and not paused:
+                    channel.pause()
+                    if control is not None:
+                        control.paused_at = time.monotonic()
+                    if reference is not None:
+                        reference.pause()
+                    paused = True
+                elif paused and not want:
+                    channel.unpause()
+                    if reference is not None:
+                        reference.resume()
+                    paused = False
+                time.sleep(0.01)
+            return True
+        finally:
+            if reference is not None:
+                reference.stop()
+
+    def _play_music(self, mp3, stop):
         self._music.load(io.BytesIO(mp3), "mp3")
         self._music.play()
         try:

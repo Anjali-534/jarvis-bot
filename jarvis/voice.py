@@ -83,6 +83,19 @@ class Voice:
         self._spoke = True            # Jarvis said something since the last listen: drop that audio first
         self.rate_delta = 0           # speaking-rate change for the mood (jarvis.mood sets a callable)
         self.last_tone = None         # the voice-tone guess for the last thing heard (jarvis.prosody), or None
+        # full duplex (jarvis.duplex): the mic stays open while speaking, so the user can interrupt by voice
+        self.duplex = None            # duplex.Processor on the mic (echo cancellation), when barge-in is on
+        self.voice_level = None       # duplex.VoiceLevel: how loud the user usually is (others in the room are quieter)
+        self._control = None          # tts.Control: pause/resume + what's being played (the echo reference)
+        self._watcher = None          # duplex.Watcher while speaking
+        self._watched = False         # a watcher read the mic since the last listen (so no flush is needed)
+        self._in_reply = False        # a command is being handled (between begin_reply and end_reply)
+        self._playing = threading.Event()
+        self.pending_command = None   # what was said over the reply: the next listen() returns it
+        self.interrupted = False      # the reply being spoken was cut off by the user
+        self.last_interruption = None # duplex.Interruption (timings, for the log and the tests)
+        self._played = []             # sentences spoken in full since the last listen
+        self._current = ""            # the sentence playing now
 
         tts_ready = threading.Event()
         if not mute:
@@ -175,19 +188,26 @@ class Voice:
             try:
                 if self._stop_speech.is_set() or not text:  # "" is wait_idle()'s marker
                     continue
-                if audio is not None and self._play_neural(audio):
+                self._current = text
+                self._playing.set()
+                self._watch()
+                if audio is not None and self._play_neural(audio, text):
                     continue
                 if sapi is not None:
-                    self._speak_sapi(sapi, text)
+                    if not self._speak_sapi_rendered(sapi, text):
+                        self._speak_sapi(sapi, text)
                 elif engine is not None:  # not Windows SAPI: can't be interrupted mid-sentence
                     engine.say(text)
                     engine.runAndWait()
             except Exception as exc:
                 log.warning(f"[voice] TTS error: {exc}")
             finally:
+                self._playing.clear()
+                if text and not self._stop_speech.is_set():
+                    self._played.append(text)
                 done.set()
 
-    def _play_neural(self, audio):
+    def _play_neural(self, audio, text=""):
         """Play a sentence synthesised in the background. False if it failed (then the offline voice says it)."""
         try:
             mp3 = audio.result(timeout=config.TTS_TIMEOUT + 1)
@@ -198,8 +218,37 @@ class Voice:
         if self._stop_speech.is_set():
             return True
         started = time.perf_counter()
-        self._player.play(mp3, self._stop_speech)
+        if self._control is not None:
+            self._player.play(mp3, self._stop_speech, self._control, text)
+        else:
+            self._player.play(mp3, self._stop_speech)
         log.debug("[voice] played %.1f s of neural speech", time.perf_counter() - started)
+        return True
+
+    def _speak_sapi_rendered(self, sapi, text):
+        """The offline voice rendered to memory and played like the neural one, so it can be interrupted by voice and
+        its echo cancelled. False if that isn't possible (then SAPI speaks directly, as before)."""
+        if self._control is None or getattr(self, "_player", None) is None:
+            return False
+        try:
+            import comtypes.client
+
+            memory = comtypes.client.CreateObject("SAPI.SpMemoryStream")
+            memory.Format.Type = 26  # SAFT24kHz16BitMono
+            self._apply_sapi_rate(sapi)
+            previous = sapi.AudioOutputStream
+            sapi.AudioOutputStream = memory
+            try:
+                sapi.Speak(text, 0)
+            finally:
+                sapi.AudioOutputStream = previous
+            pcm = bytes(memory.GetData())
+        except Exception as exc:
+            log.debug("[voice] couldn't render the offline voice to memory: %s", exc)
+            return False
+        if not pcm:
+            return False
+        self._player.play_pcm(pcm, 24000, self._stop_speech, self._control, text)
         return True
 
     def _rate_delta(self):
@@ -227,7 +276,7 @@ class Voice:
         neural = getattr(self, "_neural", None)
         return neural is not None and neural.available and neural.voice.lower().startswith("hi-")
 
-    def _speak_sapi(self, sapi, text):
+    def _apply_sapi_rate(self, sapi):
         try:  # the mood's speaking rate: SAPI's Rate is -10..10, roughly 10 % per step
             base = getattr(self, "_sapi_rate", None)
             if base is None:
@@ -235,6 +284,9 @@ class Voice:
             sapi.Rate = max(-10, min(10, base + round(self._rate_delta() / 10)))
         except Exception:
             pass
+
+    def _speak_sapi(self, sapi, text):
+        self._apply_sapi_rate(sapi)
         sapi.Speak(text, 1)  # SVSFlagsAsync
         while not sapi.WaitUntilDone(30):
             if self._stop_speech.is_set():
@@ -279,10 +331,16 @@ class Voice:
         done.wait(timeout=120)
         timing.add("tts", time.perf_counter() - started)
 
-    def stop_speaking(self):
-        """Barge-in: stop talking now and skip whatever else this reply was going to say."""
+    def stop_speaking(self, interrupted=False):
+        """Barge-in: stop talking now and skip whatever else this reply was going to say.
+        interrupted: the user spoke over it (the chat history notes the reply was cut off)."""
         self._hushed = True
+        if interrupted:
+            self.interrupted = True
         self._stop_speech.set()
+        control = getattr(self, "_control", None)
+        if control is not None:
+            control.pause.clear()  # a paused sentence ends now instead of resuming
         while True:
             try:
                 _, done = self._queue.get_nowait()
@@ -294,6 +352,105 @@ class Voice:
     def cancel_wait(self):
         """Stop waiting for the wake word (hotkey pressed): the next listen() records straight away."""
         self._cancel_wait.set()
+
+    # ---------------------------------------------------------------- full duplex (jarvis.duplex)
+    def is_speaking(self):
+        return self._playing.is_set() or self._busy()
+
+    def pause_speaking(self):
+        """Hold the sentence where it is (a voice was heard: is it an interruption?)."""
+        if self._control is not None:
+            self._control.pause.set()
+
+    def resume_speaking(self):
+        if self._control is not None:
+            self._control.pause.clear()
+
+    def spoken_texts(self):
+        """What this reply has said so far, the current sentence included (the self-voice guard compares with it)."""
+        return self._played[-4:] + ([self._current] if self._current else [])
+
+    def reply_cut(self):
+        """(the sentences heard in full, the one cut off) for the reply just spoken."""
+        return list(self._played), (self._current if self.interrupted else "")
+
+    def transcribe(self, pcm):
+        """What was said over Jarvis (the barge-in watcher)."""
+        if not self.stt or not pcm:
+            return ""
+        text = (self.stt.transcribe(pcm, self.language) or "").strip()
+        if not text and not str(self.language or "").lower().startswith("hi"):
+            # live: a lone "ruk" came back empty from English recognition once in two. Ask again in Hindi, but only a
+            # stop word counts: anything else could be its own voice, written in Devanagari the echo guard can't match
+            from jarvis import duplex
+
+            again = (self.stt.transcribe(pcm, "hi-IN") or "").strip()
+            if duplex.is_stop(again):
+                return again
+        return text
+
+    def _setup_duplex(self):
+        """Barge-in: echo processing on the mic (the canceller loads in the background) and a controllable player."""
+        if not getattr(config, "BARGE_IN", True) or self.mic is None or self.mute:
+            return
+        from jarvis import duplex, tts
+
+        reference = duplex.Reference()
+        self.duplex = duplex.Processor(reference)
+        self._control = tts.Control(reference)
+        self.mic.processor = self.duplex
+        self.voice_level = duplex.VoiceLevel(config.DATA_DIR / "voice_level.json")
+
+        def load():
+            self.duplex.canceller = duplex.make_canceller()
+
+        threading.Thread(target=load, name="aec-load", daemon=True).start()
+
+    def begin_reply(self):
+        """A command was heard: from now until the next listen the user can talk over Jarvis, or while it thinks."""
+        self._in_reply = True
+        self._watch(hold=True)
+
+    def end_reply(self):
+        """The command has been handled (what it queued to say may still be playing)."""
+        self._in_reply = False
+
+    def reply_pending(self):
+        """Is Jarvis still working on, or saying, its reply?"""
+        return bool(getattr(self, "_in_reply", False)) or self.is_speaking()
+
+    def _watch(self, hold=False):
+        """Start the barge-in watcher (if it isn't running). hold: for the whole turn, not just while speaking."""
+        if self.duplex is None or self.detector is None or self.mic is None or self.text_mode:
+            return
+        from jarvis import duplex, stop_listener
+
+        if stop_listener.ACTIVE.is_set() and not hold:  # a long action's "Hey Jarvis, ruk" listener has the mic
+            return
+        old = self._watcher
+        if old is not None and old.is_alive():
+            old.hold = old.hold or hold
+            return
+        carry = old.stop() if old is not None else []
+        self._watcher = duplex.Watcher(self, self.mic, self.detector, self.duplex, hold=hold)
+        self._watcher.typeahead = carry
+        self._watched = True
+        self._watcher.start()
+
+    def _release_watcher(self):
+        """Stop watching (we're about to listen): the frames to start the next phrase with, and what an interruption
+        said, if there was one."""
+        watcher, self._watcher = self._watcher, None
+        if watcher is None:
+            return []
+        carry = watcher.stop()
+        hit = watcher.result
+        if hit is not None:
+            self.last_interruption = hit
+            if hit.kind == "command":
+                self.pending_command = hit.text
+            return []
+        return carry
 
     # ---------------------------------------------------------------- microphone setup
     def _init_audio(self):
@@ -314,6 +471,7 @@ class Voice:
                 self._wake_failed = True
             self.detector = audio.SpeechDetector()
             self.calibrate()
+            self._setup_duplex()
         self.stt = stt.make(language=self._language)
 
     def _on_mic_state(self, state):
@@ -374,7 +532,7 @@ class Voice:
         return self.mic is not None and not self._wake_failed
 
     # ---------------------------------------------------------------- listening
-    def listen(self, timeout=None, phrase_time_limit=None, wake=False):
+    def listen(self, timeout=None, phrase_time_limit=None, wake=False, short_answer=False):
         self.last_wake = False
         if self.text_mode:
             try:
@@ -384,15 +542,29 @@ class Voice:
             timing.begin()
             return text
         self._hushed = False
+        carry = self._release_watcher() if getattr(self, "_watcher", None) is not None else []
+        watched, self._watched = getattr(self, "_watched", False), False
+        self._played, self._current, self.interrupted = [], "", False
+        if getattr(self, "pending_command", None):  # the user talked over the reply: that's what comes next
+            text, self.pending_command = self.pending_command, None
+            self._spoke = False
+            log.info(f"You said: {text}")
+            timing.begin()
+            return text.strip().lower()
         if self.mic is None:
             return self._listen_legacy(timeout, phrase_time_limit)
 
         from jarvis import audio
 
-        if not wake or self._spoke:
-            # don't transcribe our own reply. Between wake polls nothing was said, so nothing is thrown away: live, a
-            # flush every second dropped whatever audio was waiting (49 -> 38 frames/s), "Hey Jarvis" included
+        if self._spoke and not watched:
+            # don't transcribe our own reply. When Jarvis hasn't spoken, nothing of its own is waiting, only the user:
+            # live, a flush every second dropped whatever audio was waiting (49 -> 38 frames/s), "Hey Jarvis"
+            # included, and in a conversation the start of a sentence said while the last one was being transcribed.
+            # With barge-in on, the watcher already took the audio played over (cleaned): nothing to throw away, and
+            # whatever was said while a skill was busy is still there to be heard.
             self.mic.flush()
+        if wake:
+            carry = []
         self._spoke = False
         if wake and self._wait_for_wake():
             self.last_wake = True
@@ -401,19 +573,35 @@ class Voice:
                 return text
         elif wake and not self._cancel_wait.is_set() and not self._wake_failed:
             return ""  # no wake word yet: let the main loop check its flags
+        forced = self._cancel_wait.is_set()  # the hotkey: certainly the user
         self._cancel_wait.clear()
         if not self.last_wake:
             timing.begin()
         pcm = audio.record_phrase(self.mic.read, self.detector, timeout=timeout, phrase_limit=phrase_time_limit,
-                                  should_stop=self._cancel_wait.is_set)
+                                  should_stop=self._cancel_wait.is_set, carry=carry, short_answer=short_answer)
+        if not pcm:
+            log.debug("[listen] nothing heard (%s)", "after the wake word" if self.last_wake else "no speech")
         if not pcm:
             return ""
+        level = getattr(self, "voice_level", None)
+        if level is not None and not self.last_wake and not forced:
+            from jarvis import duplex
+
+            if not level.phrase_near(pcm, self.detector.threshold, duplex.NEAR_MARGIN_DB[duplex.sensitivity()]):
+                # follow-up window: someone further away (another person, the TV), not the user. Nothing sent.
+                log.info("[listen] a voice much quieter than yours: not taken as a command")
+                return ""
         self.last_tone = self._tone(pcm)
         started = time.perf_counter()
         text = self.stt.transcribe(pcm, self.language) if self.stt else ""
         timing.add("stt", time.perf_counter() - started)
         if text:
             log.info(f"You said: {text}")
+            level = getattr(self, "voice_level", None)
+            if level is not None and self.last_wake:  # after "Hey Jarvis" it's certainly the user, at their usual spot
+                level.learn(pcm, self.detector.threshold)
+        else:  # diagnosis: these used to leave no trace at all
+            log.info("[listen] heard %.1f s of speech but couldn't make out words", len(pcm) / 32000)
         return text.strip().lower()
 
     @staticmethod
@@ -601,6 +789,12 @@ class Voice:
         return audio.record_phrase(self.mic.read, self.detector, timeout=8, phrase_limit=seconds_limit)
 
     def close(self):
+        watcher = getattr(self, "_watcher", None)
+        if watcher is not None:
+            watcher.stop(timeout=0.5)
+        if self.mic is not None and getattr(self, "duplex", None) is not None:
+            self.duplex.enabled = False  # no echo processing while shutting down (the canceller goes away first)
+            self.mic.processor = None
         if self._thread and self._tts_ok:
             self._queue.put(None)
             self._thread.join(timeout=5)

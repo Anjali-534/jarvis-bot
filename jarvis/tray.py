@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 ORANGE = (243, 146, 24, 255)
 STATUS_COLOURS = {
     "Listening...": (46, 204, 113, 255),               # green
+    "In conversation": (26, 188, 156, 255),            # teal: no wake word until "bas, bye"
     "Waiting for 'Hey Jarvis'": (52, 152, 219, 255),   # blue
     "Sleeping": (149, 165, 166, 255),                  # grey
     "Muted": (231, 76, 60, 255),                       # red
@@ -77,6 +78,7 @@ class TrayApp:
             item("Profile...", self.on_settings),
             menu.SEPARATOR,
             item("Wake up", self.on_wake, default=True),
+            item("Stop talking", self.on_stop_talking, visible=lambda _: self.speaking()),
             item("Sleep", self.on_sleep),
             item(lambda _: "Unmute mic" if self.assistant and self.assistant.mic_muted else "Mute mic", self.on_mute),
             menu.SEPARATOR,
@@ -163,6 +165,20 @@ class TrayApp:
     def on_wake(self, *_):
         if self.assistant:
             self.assistant.wake()
+
+    def speaking(self):
+        voice = getattr(self.assistant, "voice", None) if self.assistant else None
+        try:
+            return bool(voice is not None and voice.is_speaking())
+        except Exception:
+            return False
+
+    def on_stop_talking(self, *_):
+        """Like Ctrl+Alt+J for the voice only: stop the reply, don't start listening."""
+        voice = getattr(self.assistant, "voice", None) if self.assistant else None
+        stop = getattr(voice, "stop_speaking", None)
+        if stop:
+            stop()
 
     def on_sleep(self, *_):
         if self.assistant:

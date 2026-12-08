@@ -13,11 +13,19 @@
 | `python -m jarvis.benchmark` | Compare Google and Whisper speech-to-text on your recorded samples. |
 
 **Wake word:** say **"Hey Jarvis"**, wait for the **beep**, then say the command. The wake word is detected offline on your laptop. (If the offline detector can't load, it falls back to "Jarvis", "Hey Jarvis" or "OK Jarvis" at the start or end of the sentence.)
-**Interrupt:** press **Ctrl+Alt+J** while Jarvis is talking to stop it and give a new command. During a long action (the app agent, a routine, long typing), **"Hey Jarvis, ruk"** stops it: only the offline wake word listens all the time; the short "ruk" after it is checked with speech recognition (Google, or your offline engine if you chose one).
-**Microphone:** "recalibrate mic" if it struggles to hear you, or keeps hearing noise. "Record samples" saves 5 test phrases for `python -m jarvis.benchmark`.
-After Jarvis replies you have **45 seconds** to carry on without the wake word. When that ends, a soft low tone plays: Jarvis is now waiting for "Hey Jarvis" (the tray tooltip says *Waiting for 'Hey Jarvis'*; *Listening...* means just talk; *Mic problem* means the microphone can't be opened, and Jarvis keeps trying).
+**Talk over it:** just start talking while Jarvis is speaking, like you would with a person. It stops within a fraction of a second and listens.
+- **"ruk"**, "stop", "bas", "chup", "ek sec", "wait": it simply stops.
+- Anything else ("chhota bata", "nahi, kal ka batao") is your next command.
+- If it was only a cough or its own voice coming back, it carries on from where it paused.
+- Other people talking further away, or the TV, don't stop it: after a few "Hey Jarvis" commands it knows how loud you usually are.
 
-**Conversation mode:** "conversation mode on" / "baat karte raho": no wake word at all until you say "bas" / "stop listening", or after 2 minutes of quiet. Turn it on for every start in Settings.
+The microphone stays open while Jarvis talks, and its own voice is cancelled out of it (WebRTC echo cancellation, on the laptop). Sensitivity: Settings > Assistant > Talking over Jarvis (Low is the default on laptop speakers, Medium with headphones). **Ctrl+Alt+J** and the tray's **Stop talking** still stop it instantly.
+**Interrupt a long action:** during the app agent, a routine or long typing, **"Hey Jarvis, ruk"** stops it: only the offline wake word listens all the time; the short "ruk" after it is checked with speech recognition (Google, or your offline engine if you chose one).
+**Microphone:** "recalibrate mic" if it struggles to hear you, or keeps hearing noise. "Record samples" saves 5 test phrases for `python -m jarvis.benchmark`.
+After Jarvis replies, a soft **tick** means it's your turn: you have **45 seconds** to carry on without the wake word, and every reply starts the 45 seconds again. A short pause to think ("umm...") doesn't cut you off; about 0.7 s of quiet ends your turn, and you can talk for up to 15 seconds in one go. When the 45 seconds end, a soft low tone plays: Jarvis is now waiting for "Hey Jarvis" (the tray tooltip says *Waiting for 'Hey Jarvis'*; *Listening...* means just talk; *Mic problem* means the microphone can't be opened, and Jarvis keeps trying).
+
+**Chat mode:** "chat mode on" / "baat karte hain" / "baat karte raho": no wake word at all until you say "bas, bye" (or "bas" / "stop listening"), or after 2 minutes of quiet. The tray says *In conversation*. Command mode (wake word, then the 45-second follow-up) stays the default; turn chat mode on for every start in Settings.
+If a reply takes more than about a second, Jarvis says a quick "Hmm..." or "Acha..." first, so you know it heard you.
 
 **Teach it your voice:** "train my voice" / "meri awaaz seekh lo" (or Settings > Hey Jarvis > Train my voice): about 4 minutes. After each beep you say "Hey Jarvis" (20 times, in different ways) and plain "Jarvis" (4 times), then talk normally for a minute, say a few sound-alikes and stay quiet for half a minute. Jarvis learns your voice, sets its own threshold and tells you how much better it got. The recordings stay on this PC. Afterwards plain "Jarvis" works too. "Retrain my voice" does it again; Settings > Hey Jarvis > Sensitivity (Low / Medium / High) fine-tunes it.
 

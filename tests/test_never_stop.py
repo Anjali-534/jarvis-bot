@@ -391,7 +391,7 @@ def test_conversation_mode_by_voice_then_bas(clock, tones):
     assert handle(bot.ctx, "baat karte raho") == "conversation on"
     assert bot.conversation and not bot.needs_wake_word()
     clock.advance(100)                                   # no wake word needed, well past the follow-up window
-    assert not bot.needs_wake_word() and bot.status == Assistant.LISTENING
+    assert not bot.needs_wake_word() and bot.status == Assistant.IN_CONVERSATION  # the tray: "In conversation"
     assert bot.step("what time is it") == "time"         # no "Hey Jarvis" needed
     assert bot.step("bas") == "conversation"
     assert not bot.conversation and bot.needs_wake_word() and tones["standby"] == 1

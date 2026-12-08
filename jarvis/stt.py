@@ -10,6 +10,7 @@ import threading
 log = logging.getLogger(__name__)
 
 RATE = 16000
+GOOGLE_MIN_SECONDS = 3.5  # Google returns nothing for a lone short word in shorter audio (pad with silence)
 
 
 class GoogleSTT:
@@ -22,6 +23,9 @@ class GoogleSTT:
         self.recognizer = sr.Recognizer()
 
     def transcribe(self, pcm, language="en-IN"):
+        short = int(GOOGLE_MIN_SECONDS * RATE) * 2 - len(pcm)
+        if short > 0:  # measured: a lone "ruk" / "haan" in under ~3 s of audio comes back empty, padded it's heard
+            pcm = pcm + bytes(short + short % 2)
         audio = self._sr.AudioData(pcm, RATE, 2)
         try:
             return self.recognizer.recognize_google(audio, language=language)

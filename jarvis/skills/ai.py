@@ -752,6 +752,12 @@ def ai(ctx, command, match=None):
     if not spoken:
         return persona.line("no_reply")
     reply = " ".join(spoken)
+    if getattr(ctx.voice, "interrupted", False) is True:  # the user talked over it: remember only what they heard
+        from jarvis.voice import speakable
+
+        played, cut = ctx.voice.reply_cut()
+        heard = [s for s in spoken if s in played or speakable(s) in played or speakable(s, True) in played]
+        reply = " ".join(heard + ([cut + "..."] if cut else [])) + " [the user interrupted here]"
     history.extend([{"role": "user", "content": command}, {"role": "assistant", "content": reply}])
     del history[:-MAX_TURNS * 2]
     _after_reply(ctx)

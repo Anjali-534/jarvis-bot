@@ -212,6 +212,10 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(ai_skill, "_backup_pending", False)
     monkeypatch.setattr(config, "SAMPLES_DIR", tmp_path / "data" / "samples")
     monkeypatch.setattr(config, "ONE_SEC_AFTER", 0)   # tests that need "One sec." turn it on
+    monkeypatch.setattr(config, "TURN_TICK", False)   # no real "your turn" ticks from the speakers (tests turn it on)
+    from jarvis import duplex
+
+    monkeypatch.setattr(duplex, "_headphones", {"at": float("inf"), "value": False})  # never ask the real speaker
     monkeypatch.setattr(config, "CALENDAR_REMINDER_MINUTES", 10)
     monkeypatch.setattr(vscode, "_cache", None)
     geo._CACHE.clear()

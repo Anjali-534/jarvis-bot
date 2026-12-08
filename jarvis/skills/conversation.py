@@ -24,6 +24,9 @@ def _assistant(ctx):
        r"^(?:please\s+)?(?:turn\s+on|start|enable|switch\s+on)\s+(?:the\s+)?conversation\s+mode$",
        r"^(?:please\s+)?conversation\s+mode\s+(?:on|start|chalu|chaalu)(?:\s+(?:kar|karo|kar\s+do|kar\s+de))?$",
        r"^(?:please\s+)?(?:keep\s+listening|let'?s\s+talk|let'?s\s+chat)$",
+       r"^(?:please\s+)?(?:chat|talk)\s+mode\s+(?:on|start|chalu|chaalu)(?:\s+(?:kar|karo|kar\s+do|kar\s+de))?$",
+       r"^(?:please\s+)?(?:turn\s+on|start)\s+(?:the\s+)?chat\s+mode$",
+       rf"{hi.LEAD}(?:chalo\s+)?(?:chat|baat|baatein)\s+(?:karte|karti|karenge)\s+(?:hain|h)(?:\s+(?:na|yaar|thodi))*$",
        rf"{hi.LEAD}(?:baat|baatein)\s+(?:karte|karti)\s+(?:raho|rahte\s+hain|hain)(?:\s+(?:na|yaar))*$",
        category="general", help=["conversation mode on", "baat karte raho"])
 def conversation_on(ctx, command, match):

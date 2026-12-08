@@ -22,6 +22,7 @@ ddgs
 trafilatura
 tavily-python
 edge-tts
+livekit>=1.0  # its WebRTC audio processing (AEC3): echo cancellation, so you can talk over Jarvis
 pygame
 # laptop control (Windows): windows, typing, clipboard, audio, Recycle Bin, media sessions, radios
 pywin32

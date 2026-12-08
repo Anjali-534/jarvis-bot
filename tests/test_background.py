@@ -359,7 +359,7 @@ def test_tray_menu_and_status(fake_pystray, monkeypatch):
     app.assistant = Assistant(FakeVoice(), on_status=app.set_status)
     app.on_mute()
     assert app.icon.title == f"{config.ASSISTANT_NAME}: Muted"
-    assert [i.label() for i in app.menu.items if isinstance(i, FakeMenuItem)][4] == "Unmute mic"
+    assert "Unmute mic" in [i.label() for i in app.menu.items if isinstance(i, FakeMenuItem)]
     app.on_wake()
     assert app.icon.title == f"{config.ASSISTANT_NAME}: Listening..." and not app.assistant.mic_muted
     app.on_sleep()
