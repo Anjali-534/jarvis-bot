@@ -1,6 +1,14 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English or Hinglish: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.3.1: a friend who notices how you feel
+### What's new in 1.3.2: talk to Jarvis like a person
+- **Interrupt it by voice.** Just start talking while Jarvis is speaking. It stops about a third of a second after you start. "Ruk", "bas", "chup", "stop", "ek sec" or "wait" simply stop it; anything else ("chhota bata", "nahi, kal ka batao") becomes your next question. It remembers where you cut it off, so it doesn't repeat itself.
+- **Works on laptop speakers.** Jarvis removes its own voice from the microphone (echo cancellation, about 6-13% of one core on a Pentium laptop), so it doesn't interrupt itself. With headphones it's even quicker. A cough, the TV or someone across the room doesn't cut it off: only a voice about as loud as yours, which it learns from your "Hey Jarvis" commands.
+- **Keeps listening after it answers.** A soft tick means it's your turn: just reply, no "Hey Jarvis", for 45 seconds after every answer. A short "umm" doesn't cut you off, and a quick "haan" / "nahi" is heard faster.
+- **Chat mode.** "Chat mode on" or "baat karte hain": talk back and forth until "bas, bye" or 2 minutes of quiet. The tray shows *In conversation*.
+- **Feels faster.** If a reply takes more than a second, a quick "Hmm..." or "Acha..." first.
+- Settings > Assistant > *Talking over Jarvis*: Low, Medium, High or Off. **Ctrl+Alt+J** and the tray's new **Stop talking** still stop it instantly.
+
+### Also new in 1.3.1: a friend who notices how you feel
 - **It hears how you're doing.** Say "aaj bahut thak gayi hoon" or "I'm stressed" and Jarvis answers softer and slower, with short sentences and no jokes. A task still comes first, then one caring line. No extra AI call: the mood comes with the normal reply.
 - **Just listening.** "Bas sun le" / "just listen" / "mujhe vent karna hai": short reflections, no advice, until "bas ho gaya" or "ab tum batao kya karun". Asked for advice, it's honest, looks at both sides and ends with one or two small steps.
 - **Gentle check-ins**, at most once a day after a low moment, never after "I'm fine" or something you brushed off ("chhodo").
@@ -48,7 +56,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.3.1.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup-1.3.2.exe** below and run it. It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 
