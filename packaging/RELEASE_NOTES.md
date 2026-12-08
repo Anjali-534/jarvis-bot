@@ -1,6 +1,13 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English or Hinglish: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.3.0: click anything, and a full check-up
+### What's new in 1.3.1: a friend who notices how you feel
+- **It hears how you're doing.** Say "aaj bahut thak gayi hoon" or "I'm stressed" and Jarvis answers softer and slower, with short sentences and no jokes. A task still comes first, then one caring line. No extra AI call: the mood comes with the normal reply.
+- **Just listening.** "Bas sun le" / "just listen" / "mujhe vent karna hai": short reflections, no advice, until "bas ho gaya" or "ab tum batao kya karun". Asked for advice, it's honest, looks at both sides and ends with one or two small steps.
+- **Gentle check-ins**, at most once a day after a low moment, never after "I'm fine" or something you brushed off ("chhodo").
+- **Real help when it matters.** Crisis words in English or Hinglish always get Tele-MANAS (14416) and 112. Jarvis is a friend, not a therapist, and after several heavy days it nudges you towards real people (at most once a week).
+- **Your privacy.** The mood journal is off by default ("mood journal on"): only the date, one mood word and an optional note, on this PC. "Mera mood kaisa raha is hafte?" reads the week; "delete my mood history" wipes it. Nothing emotional is learned unless you say "yaad rakhna".
+
+### Also new in 1.3.0: click anything, and a full check-up
 - **Click anything, in any app.** Say "show numbers" and every button, link and box in the front window gets a number: "click 7", "double click 3", "type hello in 4". Or just name it: "click Save", "Settings pe click karo". For places without a button there's a grid ("show grid", "5", "click"), plus "move the mouse left", "scroll down", key combos ("press ctrl shift t") and holds. If it still can't find something and you have an AI key, it looks at the screen, and asks before clicking anything that sends, buys or deletes.
 - **Works on any Windows PC.** Sharp on high-DPI screens, a system check in the setup wizard and by voice ("check my system": mic, speakers, app control, internet, AI key; fixes that need admin use the normal Windows prompt, never your password), and **Report a problem** in the tray (a zip with personal details removed, and a ready-to-fill GitHub issue).
 - **Tested command by command.** A new capability audit (`python -m jarvis.audit`) tries 279 commands, in English and Hinglish, on a real laptop. The safe ones run for real with everything put back afterwards, and the rest are routed only (no messages sent, nothing deleted or bought). It also opens every Settings page by voice.
@@ -41,7 +48,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.3.0.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup-1.3.1.exe** below and run it. It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 
