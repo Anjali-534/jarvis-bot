@@ -1,6 +1,14 @@
-**Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English or Hinglish: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
+**Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.3.2: talk to Jarvis like a person
+### What's new in 1.3.3: proper Hindi
+- **Hindi in a Hindi voice.** Hindi sentences are now spoken by Microsoft's Hindi voice (Madhur, male, or Swara with a female voice), from Devanagari. They no longer come out in an English accent. English sentences keep the English voice, chosen sentence by sentence and never switched halfway through. Replies show in Devanagari on screen; *Display script* on the Profile page of Settings can switch that to English letters.
+- **Talk in the language you want.** "Hindi mein baat karo" (or "proper Hindi", "pure Hindi") gets natural spoken Hindi, the way friends talk, not textbook Hindi, until you say "English mein bolo" or "Hinglish mein baat karo". "Hamesha Hindi mein baat karna" makes it permanent. Time, date, "notepad kholo" and jokes come in Hindi too.
+- **"Is baat ko Hindi mein bata"** says the last answer again in Hindi, with the same meaning, not a summary.
+- **Better Hindi grammar.** Verb forms are right in Devanagari too ("तू कैसी है", "मैं कर दूँगा"), and a reply sticks to one way of saying "you" (tu, tum or aap) instead of mixing them.
+- **Fewer drops to the robot voice.** Each sentence gets 6 seconds and two quick retries before the offline voice takes over, the next sentence downloads while one plays, and common phrases are cached in both voices. If the internet voice is down, Hindi goes to a Windows Hindi voice if you have one. If you don't, Jarvis tells you once how to add one (Settings > Time & language > Speech > Add voices > Hindi) and shows Hindi on screen rather than reading it in an English accent.
+- **No false interruptions when the voice switches.** The offline voice now feeds the echo canceller too, at the same level as the online one, and Jarvis re-measures its own echo when the voice changes.
+
+### Also new in 1.3.2: talk to Jarvis like a person
 - **Interrupt it by voice.** Just start talking while Jarvis is speaking. It stops about a third of a second after you start. "Ruk", "bas", "chup", "stop", "ek sec" or "wait" simply stop it; anything else ("chhota bata", "nahi, kal ka batao") becomes your next question. It remembers where you cut it off, so it doesn't repeat itself.
 - **Works on laptop speakers.** Jarvis removes its own voice from the microphone (echo cancellation, about 6-13% of one core on a Pentium laptop), so it doesn't interrupt itself. With headphones it's even quicker. A cough, the TV or someone across the room doesn't cut it off: only a voice about as loud as yours, which it learns from your "Hey Jarvis" commands.
 - **Keeps listening after it answers.** A soft tick means it's your turn: just reply, no "Hey Jarvis", for 45 seconds after every answer. A short "umm" doesn't cut you off, and a quick "haan" / "nahi" is heard faster.
@@ -56,7 +64,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.3.2.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup-1.3.3.exe** below and run it. It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 
