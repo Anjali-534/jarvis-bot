@@ -23,7 +23,11 @@ GOOD = {"happy", "excited"}
 FRESH_SECONDS = 20 * 60          # a mood older than this no longer shapes replies
 STRONG = 0.5                     # intensity from which a mood changes how Jarvis talks
 
-TAG = re.compile(r"\s*\[\s*mood\s*[:=]\s*([a-z]+)\s*(?:[,/ ]\s*(\d+(?:\.\d+)?|\.\d+))?\s*\]\s*", re.IGNORECASE)
+TAG = re.compile(r"\s*\[\s*mood\s*[:=]\s*([a-z]+)\s*(?:[,/ ]\s*(\d+(?:\.\d+)?|\.\d+))?\s*(?:[,/ ]\s*([a-z_]+))?"
+                 r"\s*\]\s*", re.IGNORECASE)
+# How the user is talking to Jarvis, after the number: "[mood: angry 0.7 scold]" (jarvis.emotion)
+TONES = {"praise": "praise", "scold": "scold", "taunt": "taunt", "sarcasm": "taunt", "tease": "tease",
+         "teasing": "tease", "apology": "apology", "sorry": "apology"}
 
 # For the chat prompt (kept short: it's sent with every chat message)
 TAG_RULE = ("Start every reply with one tag for how the USER seems to feel from their words (English or Hinglish): "
@@ -37,6 +41,7 @@ class Mood:
     intensity: float
     source: str = "words"          # words | voice (a voice-only guess is a "maybe")
     at: float = field(default_factory=time.monotonic)
+    tone: str = ""                 # how they're talking to Jarvis: praise / scold / taunt / tease / apology
 
     @property
     def low(self):
@@ -58,15 +63,21 @@ def parse(text):
             intensity = 0.5
         if intensity > 1:  # "7": a 0-10 scale; anything bigger is noise
             intensity = intensity / 10 if intensity <= 10 else 0.5
-        found = Mood(tag if tag in MOODS else "neutral", max(0.0, min(1.0, intensity)))
+        found = Mood(tag if tag in MOODS else "neutral", max(0.0, min(1.0, intensity)),
+                     tone=TONES.get((match.group(3) or "").lower(), ""))
     return TAG.sub(" ", text or "").strip(), found
 
 
 def take_tag(ctx, text):
-    """Strip the mood tag from a sentence the AI wrote, remember the mood, and return what's left to speak."""
+    """Strip the mood tag from a sentence the AI wrote, remember the mood (and how the user is talking to Jarvis),
+    and return what's left to speak."""
     clean, found = parse(text)
     if found is not None and ctx is not None:
         remember(ctx, found)
+        if found.tone:
+            from jarvis import emotion
+
+            emotion.note(ctx, found.tone, max(found.intensity, 0.6), source="ai")
     return clean
 
 
@@ -84,6 +95,10 @@ def remember(ctx, mood):
     if mood.low and mood.strong and mood.source == "words":
         state["low_at"] = time.monotonic()           # for a check-in later (jarvis.skills.wellbeing)
         state.setdefault("low_today", set()).add(mood.tag)
+    if mood.tag == "excited" and mood.strong and mood.source == "words" and not mood.tone:
+        from jarvis import emotion  # good news: Jarvis is excited with them ("Arre!")
+
+        emotion.note(ctx, "good_news", mood.intensity, source="ai")
     from jarvis import wellbeing
 
     wellbeing.note_mood(mood)  # the journal, only if the user turned it on
@@ -184,10 +199,12 @@ ADVICE_ASKED = re.compile(r"\b(?:kya karun|kya karoon|kya karu|what should i do|
 
 
 # The unchanging part goes in the cached start of the chat and routing prompts
-STATIC_RULES = TAG_RULE + FRIEND_RULES
+from jarvis.emotion import REACT_RULES, TONE_RULE  # noqa: E402  (emotion imports nothing from here at load time)
+
+STATIC_RULES = TAG_RULE + TONE_RULE + FRIEND_RULES + REACT_RULES
 # the routing call goes out with every command, so it gets the short version
 ROUTING_RULES = ("start it with [mood: <happy|excited|calm|tired|stressed|anxious|sad|angry|lonely|neutral> <0-1>] "
-                 "for how the user feels (never spoken). Be a caring friend, never a therapist. ")
+                 "(+ scold/taunt/praise/sorry if aimed at you; never spoken). Caring friend, not therapist. ")
 
 
 def prompt_for(ctx, command=""):

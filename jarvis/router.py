@@ -184,6 +184,10 @@ def _start_one_sec(ctx, soft=False):
     def fire():
         if ctx._one_sec is timer:  # still waiting and nothing said yet
             ctx._one_sec = None
+            if soft:
+                from jarvis import emotion
+
+                emotion.used_sound(ctx)  # "Hmm..." is this reply's one human sound
             ctx.say(persona.line("thinking" if soft else "one_sec"), wait=False)
 
     timer = threading.Timer(delay, fire)
@@ -314,6 +318,20 @@ def _try_skills(ctx, command):
 
 def handle(ctx, command):
     """Route one command. Returns the name of the skill that handled it."""
+    top = not ctx.state.get("_handling")  # a skill may route another command (a correction, an offer)
+    if top:
+        from jarvis import emotion
+
+        emotion.new_turn(ctx)  # Jarvis's own emotion fades a step with each thing the user says
+        ctx.state["_handling"] = True
+    try:
+        return _handle(ctx, command)
+    finally:
+        if top:
+            ctx.state["_handling"] = False
+
+
+def _handle(ctx, command):
     from jarvis import translit
 
     original = re.sub(r"\s+", " ", (command or "").replace("﻿", "").strip())
@@ -345,6 +363,14 @@ def handle(ctx, command):
     corrected = learning.handle_correction(ctx, command)  # "nahi, mera matlab tha X" right after an action
     if corrected:
         return corrected
+    from jarvis import emotion
+
+    reacted = emotion.react(ctx, command)  # praise, a scolding, a taunt, "sorry yaar", "do you really feel?"
+    if reacted:
+        if reacted in ("reaction", "feelings"):  # else the task in it was routed (and remembered) on its own
+            remember_turn(ctx, command, reacted)
+            learning.observe(ctx, ctx.state.get("heard") or command, reacted)
+        return reacted
     command = learning.shortcut(command) or command  # a phrase you corrected before
     command = learning.apply_aliases(command)  # your words: "mummy" -> the contact you meant
     command = app_context(ctx, command)  # "now search X" right after opening WhatsApp -> WhatsApp

@@ -82,7 +82,10 @@ class Voice:
         self.clip_checks = {"day": "", "count": 0}  # wake-word checks sent to speech recognition today
         self._spoke = True            # Jarvis said something since the last listen: drop that audio first
         self.rate_delta = 0           # speaking-rate change for the mood (jarvis.mood sets a callable)
+        self.prosody = None           # Jarvis's own emotion: rate / pitch / volume (jarvis.emotion sets a callable)
         self.last_tone = None         # the voice-tone guess for the last thing heard (jarvis.prosody), or None
+        self.last_shout = False       # the last thing heard was shouted (jarvis.prosody)
+        self._clips = {}              # done event -> (samples, rate, level): a sound or a sung line to play in turn
         # full duplex (jarvis.duplex): the mic stays open while speaking, so the user can interrupt by voice
         self.duplex = None            # duplex.Processor on the mic (echo cancellation), when barge-in is on
         self.voice_level = None       # duplex.VoiceLevel: how loud the user usually is (others in the room are quieter)
@@ -196,6 +199,9 @@ class Voice:
                 self._current = text
                 self._playing.set()
                 self._watch()
+                if part.lang == "clip":  # a sound or a sung line, already rendered
+                    self._play_clip(done, part)
+                    continue
                 if audio is not None and self._play_neural(audio, part):
                     continue
                 self._speak_offline(engine, sapi, part)
@@ -203,7 +209,8 @@ class Voice:
                 log.warning(f"[voice] TTS error: {exc}")
             finally:
                 self._playing.clear()
-                if text and not self._stop_speech.is_set():
+                self._clips.pop(done, None)
+                if text and not self._stop_speech.is_set() and part is not None and part.lang != "clip":
                     self._played.append(text)
                 done.set()
 
@@ -327,12 +334,24 @@ class Voice:
         self._player.play_pcm(pcm, 24000, self._stop_speech, self._control, text, source=source)
         return True
 
+    def _prosody(self):
+        """Jarvis's emotion right now (jarvis.emotion.Prosody), or None."""
+        found = getattr(self, "prosody", None)
+        try:
+            found = found() if callable(found) else found
+        except Exception:
+            return None
+        return None if found is None or getattr(found, "plain", True) else found
+
     def _rate_delta(self):
+        """The mood's rate change plus the emotion's (percent)."""
         delta = getattr(self, "rate_delta", 0)
         try:
-            return int(delta() if callable(delta) else delta or 0)
+            delta = int(delta() if callable(delta) else delta or 0)
         except Exception:
-            return 0
+            delta = 0
+        feel = self._prosody()
+        return delta + (feel.rate if feel is not None else 0)
 
     def _synthesise(self, part):
         """Start downloading this sentence's audio now, so it's ready when its turn comes (None: offline voice)."""
@@ -345,6 +364,10 @@ class Voice:
         voice = tts.hindi_voice() if getattr(part, "lang", "en") == "hi" else neural.voice
         try:
             delta = self._rate_delta()
+            feel = self._prosody()
+            if feel is not None and (feel.pitch or feel.volume):  # the emotion's pitch and loudness (subtle)
+                return self._synth_pool.submit(neural.synth, text, None, delta, voice, pitch=feel.pitch,
+                                               volume=feel.volume)
             if voice != neural.voice:
                 return self._synth_pool.submit(neural.synth, text, None, delta, voice)
             if delta:
@@ -352,6 +375,47 @@ class Voice:
             return self._synth_pool.submit(neural.synth, text)
         except RuntimeError:  # pool shut down
             return None
+
+    # ---------------------------------------------------------------- sounds and songs
+    def sound(self, kind):
+        """A small human sound before a reply (jarvis.emotion): a soft sigh (made here), or a short laugh / "arre!"
+        in the voice of the reply's language."""
+        from jarvis import emotion, language, sounds
+
+        if kind == "sigh":
+            log.info(f"{config.ASSISTANT_NAME}: (sigh)")
+            return self.play_clip(sounds.sigh(), sounds.RATE, "(sigh)", wait=False)
+        texts = emotion.SOUND_TEXT.get(kind)
+        if texts:
+            self.speak(texts["hi" if language.lean() == "hi" else "en"], wait=False)
+            return True
+        return False
+
+    def play_clip(self, samples, rate=24000, text="", wait=True, level=False):
+        """Play 16-bit mono samples (a sound, a sung line) in turn with the speech, through the same player, so the
+        echo canceller knows it and the user can still interrupt ("ruk"). level: bring it to the voices' level.
+        False if there's no speaker output (text mode without audio, muted, or interrupted)."""
+        if self.mute or not self._tts_ok or self._hushed or getattr(self, "_player", None) is None:
+            return False
+        from jarvis.devanagari import Part
+
+        self._spoke = True
+        self._stop_speech.clear()
+        done = threading.Event()
+        self._clips[done] = (samples, rate, level)
+        self._queue.put((Part(text or "(sound)", "clip"), done))
+        if wait:
+            done.wait(timeout=10 + len(samples) / max(rate, 1) * 2)
+        return True
+
+    def _play_clip(self, done, part):
+        samples, rate, level = self._clips.pop(done, (None, 0, False))
+        if samples is None or self._stop_speech.is_set():
+            return
+        import numpy as np
+
+        pcm = np.asarray(samples, dtype=np.int16).tobytes()
+        self._player.play_pcm(pcm, rate, self._stop_speech, self._control, part.text, source="clip", even=level)
 
     def _apply_sapi_rate(self, sapi):
         try:  # the mood's speaking rate: SAPI's Rate is -10..10, roughly 10 % per step
@@ -403,7 +467,7 @@ class Voice:
             return
         self._stop_speech.clear()
         last = None
-        for part in devanagari.plan(text):
+        for part in devanagari.plan(text, language.lean()):
             done = threading.Event()
             audio = self._synthesise(part)
             if audio is not None:
@@ -417,9 +481,9 @@ class Voice:
 
     def was_played(self, text):
         """Was every sentence of `text` spoken in full (since the last listen)?"""
-        from jarvis import devanagari
+        from jarvis import devanagari, language
 
-        parts = [p.text for p in devanagari.plan(text)]
+        parts = [p.text for p in devanagari.plan(text, language.lean())]
         return bool(parts) and all(p in self._played for p in parts)
 
     def tts_stats(self):
@@ -709,6 +773,7 @@ class Voice:
                 log.info("[listen] a voice much quieter than yours: not taken as a command")
                 return ""
         self.last_tone = self._tone(pcm)
+        self.last_shout = self._shouted()
         started = time.perf_counter()
         text = self.stt.transcribe(pcm, self.language) if self.stt else ""
         timing.add("stt", time.perf_counter() - started)
@@ -733,6 +798,16 @@ class Voice:
             return prosody.from_audio(np.frombuffer(pcm, dtype=np.int16), 16000)
         except Exception:
             return None
+
+    @staticmethod
+    def _shouted():
+        """Was the clip just measured by _tone shouted (jarvis.prosody)?"""
+        try:
+            from jarvis import prosody
+
+            return bool(prosody.LAST.get("shout"))
+        except Exception:
+            return False
 
     def _wait_for_wake(self):
         """Feed the stream to the wake word model for up to WAKE_POLL_SECONDS. True when it fires."""

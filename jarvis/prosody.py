@@ -175,8 +175,21 @@ def hint(feats, baseline=None):
     return None
 
 
+LAST = {"shout": False}         # was the last command shouted? (jarvis.emotion: a scolding counts stronger)
+
+
+def shouting(feats, baseline=None):
+    """Much louder AND higher than the user's usual voice (both, so a close mic or a cold doesn't count)."""
+    base = baseline or load()
+    if feats is None or base.count < MIN_CLIPS:
+        return False
+    z = base.z(feats)
+    return z["energy"] >= 2.0 and z["pitch"] >= 1.5
+
+
 def from_audio(samples, rate=16000):
     """The whole step for one command: measure, learn (first week), hint. Errors never reach the user."""
+    LAST["shout"] = False
     if not getattr(config, "VOICE_MOOD_HINTS", True):
         return None
     try:
@@ -184,6 +197,7 @@ def from_audio(samples, rate=16000):
         if feats is None:
             return None
         base = load()
+        LAST["shout"] = shouting(feats, base)
         found = hint(feats, base)
         if base.learning():
             learn(feats, baseline=base)

@@ -129,7 +129,7 @@ _HINDI_TABLE = """
 थोड़ासा — | बहुत-बहुत — | मुबारक mubarak | जन्मदिन janamdin | ख़ुशी khushi | दुख dukh | दुखी dukhi | रोज़ाना rozana | होगे hoge
 होगी — | देखेंगे dekhenge | करेंगी karengi | चलें chalein | चलूँ chalun | मिलूँ milun | बैठो baitho | बैठा baitha | सोजा soja
 सो जा — | उठ जा — | खाया-पिया — | पिया piya | पीया — | पीता peeta | पीती peeti | खाता khaata khata | खाती khaati khati
-रखूँगा rakhunga | रखता rakhta | रखती rakhti | भूलता bhoolta | पूछता poochta | लगाता lagata | बाहर — | बैठना baithna | बैठे baithe | बैठी baithi | बैठा baitha | बैठकर baithkar | उठना uthna | उठे uthe | उठी uthi | उठा utha | उठकर uthkar | मीठा meetha mitha | झूठ jhooth jhoot | किताब kitaab kitab | पत्थर patthar pathar | पीठ peeth | घबरा ghabra ghabhra | घबराओ ghabrao | घबराना ghabrana | घबराहट ghabrahat | घूम ghoom | घूमने ghoomne | घूमना ghoomna | टहल tahal | पैदल paidal | ज़मीन zameen | आसमान aasmaan | पेड़ ped
+रखूँगा rakhunga | रखता rakhta | रखती rakhti | भूलता bhoolta | पूछता poochta | लगाता lagata | बाहर — | बैठना baithna | बैठे baithe | बैठी baithi | बैठा baitha | बैठकर baithkar | उठना uthna | उठे uthe | उठी uthi | उठा utha | उठकर uthkar | मीठा meetha mitha | झूठ jhooth jhoot | किताब kitaab kitab | पत्थर patthar pathar | पीठ peeth | घबरा ghabra ghabhra | घबराओ ghabrao | घबराना ghabrana | घबराहट ghabrahat | घूम ghoom | घूमने ghoomne | घूमना ghoomna | टहल tahal | पैदल paidal | ज़मीन zameen | आसमान aasmaan | पेड़ ped | आयेगी aayegi | बढ़ते badhte | बताऊँ bataun batau | बूँदों boondon | चादर chaadar chadar | चंदा chanda | छेड़ो chhedo chedo | छुपी chhupi chupi | चुपके chupke | ढंग dhang | धीमी dheemi | गाते gaate gate | घेरे ghere | हल्की halki | जागा jaaga | काफ़ी kaafi kafi | ख़ामोश khaamosh khamosh | ख़ुशियाँ khushiyan khushiyaan | मीठी meethi | मिलेंगे milenge | प्यारा pyaara pyara | रातें raatein raaten | रोशन roshan | रुकी ruki | सँभालें sambhalein | ताना taana | तारों taaron | तरह tarah | थामे thaame | यादें yaadein yaaden
 """
 
 # English words that stay in Latin letters (Madhur reads them as English inside a Hindi sentence)
@@ -143,7 +143,7 @@ to of in on at by for with about from into onto over under up down out off throu
 without within against around near next last first second third new old good bad great nice fine best better
 worse big small long short high low hot cold fast slow early late right wrong true false easy hard free busy ready
 sure sorry please thanks thank welcome hello hi hey bye goodbye wow oh oops hmm yeah yep nope cool awesome amazing
-perfect done sorted got get gets getting give gives gave make makes made take takes took go goes went gone come
+aww haha hahaha feel genius pressure respond perfect done sorted got get gets getting give gives gave make makes made take takes took go goes went gone come
 comes came see sees saw seen look looks looked find found keep kept let lets put say says said tell tells told ask
 asks asked know knows knew think thinks thought want wants wanted need needs needed like likes liked love try
 tried use used using call calls called open opens opened close closes closed send sends sent play plays played
@@ -489,15 +489,34 @@ def to_roman(text):
     return _DEV_WORD.sub(lambda m: roman_word(m.group(0)), text)
 
 
-def plan(text):
+# Sounds, not words: "Hmm...", "Mm-hmm", "Oh wow!" belong to no language, so they take the reply's voice
+_SOUNDS = set("hmm hm mm mhm uh um umm uhh oh ohh ah aah wow oops huh haha hahaha".split())
+
+
+def only_sounds(text):
+    """Is this sentence only "hmm"-type sounds ("Hmm...", "Mm-hmm", "Hmmmm")?"""
+    found = _words(text)
+    return (bool(found) and not has_devanagari(text)
+            and all(re.sub(r"(.)\1{2,}", r"\1\1", word.lower()) in _SOUNDS for _, _, word in found))
+
+
+def plan(text, lean="en"):
     """[Part] for a reply: each sentence in Devanagari for the Hindi voice if it's mostly Hindi, else for the English
-    voice (Devanagari words romanized: an English voice gives no audio for Devanagari). Unsayable bits are dropped."""
-    parts = []
+    voice (Devanagari words romanized: an English voice gives no audio for Devanagari). Unsayable bits are dropped.
+    A sentence of only sounds ("Hmm...") goes with the sentence after it (else the one before), or alone `lean`: the
+    reply language's voice ('hi' in Hindi or Hinglish), so a filler doesn't switch voices."""
+    said_list = []
     for sentence in sentences(text):
         said = clean(sentence)
-        if said is None:
-            continue
-        if is_hindi(said):
+        if said is not None:
+            said_list.append((said, sentence, None if only_sounds(said) else ("hi" if is_hindi(said) else "en")))
+    known = [lang for _, _, lang in said_list if lang]
+    parts = []
+    for i, (said, sentence, lang) in enumerate(said_list):
+        if lang is None:  # kept in Latin letters: both voices say "Hmm", "म्म" isn't a word
+            after = [lg for _, _, lg in said_list[i + 1:] if lg]
+            parts.append(Part(said, after[0] if after else (known[-1] if known else lean), sentence))
+        elif lang == "hi":
             parts.append(Part(_danda(to_devanagari(said)), "hi", sentence))
         else:
             parts.append(Part(to_roman(said), "en", sentence))

@@ -96,6 +96,7 @@ PHRASINGS = {
     "click": ["click the save button", "save pe click karo", "sign in par click kar"],
     "weather": ["what's the weather", "kal mumbai ka mausam kaisa hai", "weather in mumbai tomorrow"],
     "air_quality": ["what's the aqi", "noida ki hawa kaisi hai", "air quality in noida"],
+    "sing": ["sing me a song", "mere liye ek gaana gaa do", "ek lori suna", "monday pe gaana bana"],
 }
 
 

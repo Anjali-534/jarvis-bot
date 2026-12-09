@@ -83,6 +83,24 @@ Jarvis answers like a caring friend, not a therapist (`jarvis/mood.py`, `jarvis/
 * **Real people and real help:** after several heavy days, at most once a week, a nudge to talk to a friend or family. Crisis words, in English or Hinglish ("jeene ka mann nahi", "sab khatam kar dena chahti hoon"), always get Tele-MANAS (14416) and 112. Jarvis never claims to be the only one who understands you, makes no promises it can't keep and doesn't flatter.
 * **Mood journal (off by default):** Settings > Wellbeing or "mood journal on". Per day only the date, one mood word and an optional one-line note ("mood note: interview achha gaya"), on this PC. "Mera mood kaisa raha is hafte?" reads the week; "delete my mood history" wipes it.
 
+## Jarvis's own (acted) feelings
+
+How you talk *to* Jarvis changes how it answers (`jarvis/emotion.py`):
+
+* **It notices the tone,** in English and Hinglish, Roman letters or Devanagari: praise ("you're the best", "shabaash"), a scolding ("kya bakwas kar raha hai", "dimag kharab hai tera", "useless"), a taunt ("waah, kya kaam kiya hai", "haan haan, tu toh genius hai", "tumse na ho payega"), teasing, or "sorry yaar". The common phrases are caught on the laptop; for anything else the AI adds the tone to its mood tag (`[mood: angry 0.7 taunt]`) in the same reply, so there's no extra AI call. Shouting (much louder and higher than your usual voice) makes a scolding count for more.
+* **How it reacts:** scolded after a mistake, it sounds a little hurt, owns it ("Sorry yaar... galti ho gayi. Ruk, abhi theek karta hoon.") and asks what you wanted, then does it. If it did exactly what you said, it calmly says so and asks again. Taunted, it gets the sarcasm (never "thank you"), comes back with something light, then helps. Praised, it's happy. After "sorry", it's warm and straight back to normal. The feeling fades within three of your turns or five minutes.
+* **Healthy limits:** it never refuses or slows down a task because it's "hurt", never guilt-trips, sulks, asks you to apologise or insults you back. If you're angry because you're stressed, the reply is about you, not Jarvis. Ask "do you really feel sad?" and it says honestly that it's an AI and doesn't truly feel, but tries to respond like a friend.
+* **A scolding is feedback:** what it should have done is remembered as a correction, so the same words do the right thing next time.
+* **Its voice changes, subtly:** hurt is slower, lower and softer (-12% rate, -6 Hz, -10% volume); excited is quicker and brighter (+10%, +8 Hz); playful a little higher. At most one small sound per reply: a soft sigh before a hurt line, a short laugh when it's playful, "Arre!" at good news, or the thinking "Hmm...". Microsoft's free voices don't take speaking styles (edge-tts sends only rate, pitch and volume), so it's done with those.
+
+## Singing
+
+"Gaana suna", "sing me a song", "ek lori suna", "Monday pe gaana bana", "mere liye ek song bana jo mood theek kar de", "happy birthday gaa mere liye" (`jarvis/skills/songs.py`, `jarvis/singing.py`):
+
+* **Original songs only.** Jarvis writes short new lyrics (4 lines, in your reply language) about the topic or mood, and never sings an existing song, not even a line. Ask for one by name ("Kesariya gaa") and it offers to play it on YouTube instead. The traditional "Happy Birthday to You" (public domain) is the one exception, with your name.
+* **How it sings:** each word is said by the neural voice on a note of a simple melody (happy, fast, sad, lullaby or the birthday tune), nudged onto the note and held where the tune holds, over a backing tune made on your laptop (chords, bass and a soft beat; nothing recorded). The first line plays while the next is being made.
+* It says up front that it's no singer, and afterwards offers a real song on YouTube if it sounded too robotic. "Ek aur", "fast wala", "sad wala" and "slow wala" sing again; "ruk" stops it. Without the internet voice it just says the words.
+
 ## Where your data lives
 
 * **Installed app:** everything is in `%APPDATA%\Jarvis`: `settings.json`, memory, notes, contacts, routines, cache, logs and sign-in tokens.

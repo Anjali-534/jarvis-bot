@@ -45,7 +45,8 @@ HABIT_DAYS = 21
 HABIT_MIN_DAYS = 4
 CHAT_SKILLS = {"ai", "chat follow-up", "chat direct", "offer", "feeling", "crisis", None}
 NOT_CORRECTABLE = {"correction", "crisis", "what you learned", "forget learned", "pause learning",
-                   "resume learning", "reset learning", "export learning", "teach word", "forget memory"}
+                   "resume learning", "reset learning", "export learning", "teach word", "forget memory",
+                   "reaction", "feelings", "sing", "song again"}  # praise or a song isn't an action to correct
 _lock = threading.RLock()
 _state = {"since_extract": 0, "last_action": None, "last_learned": None}
 _recent = deque(maxlen=12)       # your recent messages for the next auto-memory pass (in memory only)

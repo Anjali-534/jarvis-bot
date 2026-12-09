@@ -54,5 +54,15 @@ def persona_lines(female_user=True):
     return out
 
 
+def emotion_lines():
+    """Jarvis's reactions (jarvis.emotion) and the songs' own Hinglish lyrics."""
+    from jarvis import emotion
+    from jarvis.skills import songs
+
+    out = [_FIELD.sub(" ", t.replace("{ta}", "ta")) for entry in emotion.LINES.values() for t in entry["hi"]]
+    return out + [line for style in songs.FALLBACK.values() for line in style["hi"]]
+
+
 def spoken_hinglish_lines():
-    return [_FIELD.sub(" ", line) for line in code_lines()] + persona_lines(True) + persona_lines(False)
+    return ([_FIELD.sub(" ", line) for line in code_lines()] + persona_lines(True) + persona_lines(False)
+            + emotion_lines())

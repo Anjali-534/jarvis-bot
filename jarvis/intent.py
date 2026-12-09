@@ -47,7 +47,7 @@ RULES = (
     "WhatsApp/email text in the user's words.\n"
     "2) Live data (news, prices, scores, people, places, 'is X still...', anything after your training data): "
     "web_search, never from memory.\n"
-    "3) Knowledge, advice, opinions, maths, code, chat: reply (spoken, no markdown).\n"
+    "3) Knowledge, advice, opinions, maths, code, chat: reply (spoken).\n"
     "4) No tool does it (order food, book a cab): reply kind=cant_do with the closest alternative ('open swiggy').\n"
     "5) Too unclear: reply kind=clarify, ONE short question ('Kaunsa match? India wala?')."
 )

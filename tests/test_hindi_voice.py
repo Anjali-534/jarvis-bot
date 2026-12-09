@@ -162,6 +162,58 @@ def test_cache_has_devanagari_phrases_for_the_hindi_voice(friend):
     assert parts == [("हो गया!", "hi-IN-MadhurNeural"), ("Done.", "en-IN-PrabhatNeural")]
 
 
+# ---------------------------------------------------------------- "Hmm..." in the reply's voice
+@pytest.mark.parametrize("said", ["Hmm...", "Mm-hmm...", "Hmmmm.", "Oh wow!", "Hm"])
+def test_sounds_are_no_language(said):
+    assert devanagari.only_sounds(said)
+
+
+@pytest.mark.parametrize("said", ["Hmm, haan...", "Acha...", "Oh no!", "Hmm, okay.", "हम्म", ""])
+def test_words_are_not_only_sounds(said):
+    assert not devanagari.only_sounds(said)
+
+
+def test_hmm_alone_takes_the_reply_language():
+    assert devanagari.plan("Hmm...", "hi") == [Part("Hmm...", "hi")]
+    assert devanagari.plan("Mm-hmm...", "hi") == [Part("Mm-hmm...", "hi")]
+    assert devanagari.plan("Hmm...") == [Part("Hmm...", "en")]
+
+
+def test_hmm_goes_with_the_sentence_next_to_it():
+    assert devanagari.plan("Hmm. Theek hai yaar, kal karte hain.")[0] == Part("Hmm.", "hi")
+    assert devanagari.plan("Hmm. That is a good point.", "hi")[0] == Part("Hmm.", "en")
+    assert devanagari.plan("Ho gaya! Hmm...", "en")[1] == Part("Hmm...", "hi")
+
+
+def test_lean_follows_the_language_mode(friend):
+    language.set_mode("hindi")
+    assert language.lean() == "hi"
+    language.set_mode("hinglish")
+    assert language.lean() == "hi"
+    language.set_mode("english")
+    assert language.lean() == "en"
+
+
+def test_thinking_filler_is_spoken_by_the_hindi_voice_in_hindi_mode(friend, monkeypatch):
+    from jarvis import persona
+
+    language.set_mode("hindi")
+    said = []
+    v = voice.Voice(text_mode=True)
+    monkeypatch.setattr(v, "_tts_ok", True, raising=False)
+    monkeypatch.setattr(v, "_hushed", False, raising=False)
+    monkeypatch.setattr(v, "_synthesise", lambda part: said.append(part) or None)
+    monkeypatch.setattr(v, "_queue", type("Q", (), {"put": lambda self, item: item[1].set()})())
+    for line in persona.PHRASES["thinking"][persona.FRIEND] + persona.PHRASES["thinking"][persona.PROFESSIONAL]:
+        v.speak(line)
+    assert said and all(part.lang == "hi" for part in said)
+
+
+def test_hmm_is_cached_for_both_voices(friend):
+    parts = tts.spoken_parts(["Hmm..."], "en-IN-PrabhatNeural")
+    assert parts == [("Hmm...", "en-IN-PrabhatNeural"), ("Hmm...", "hi-IN-MadhurNeural")]
+
+
 # ---------------------------------------------------------------- language modes
 @pytest.mark.parametrize("said, asked", [
     ("Hindi mein baat karo", ("mode", "hindi", False)),
@@ -330,12 +382,20 @@ def test_tts_gives_up_after_the_retries(monkeypatch, tmp_path):
     assert engine.stats.summary().startswith("3 requests, 3 timed out (100%)")
 
 
-def test_no_audio_is_the_texts_fault_not_the_services(monkeypatch, tmp_path):
-    engine = engine_with([NoAudioReceived()], monkeypatch, tmp_path)
+def test_no_audio_twice_is_the_texts_fault_not_the_services(monkeypatch, tmp_path):
+    monkeypatch.setattr(tts.time, "sleep", lambda s: None)
+    engine = engine_with([NoAudioReceived(), NoAudioReceived()], monkeypatch, tmp_path)
     with pytest.raises(tts.Unsayable):
         engine.synth("मैं ठीक हूँ", voice="hi-IN-MadhurNeural")
-    assert len(engine.calls) == 1 and engine.available  # no retry, not marked down
+    assert len(engine.calls) == 2 and engine.available  # asked once more, not marked down
     assert engine.calls[0][2] == "hi-IN-MadhurNeural"
+
+
+def test_no_audio_once_is_asked_again(monkeypatch, tmp_path):
+    """Live: the service sometimes sends nothing for a fine sentence, and the next try works."""
+    monkeypatch.setattr(tts.time, "sleep", lambda s: None)
+    engine = engine_with([NoAudioReceived(), b"mp3"], monkeypatch, tmp_path)
+    assert engine.synth("Sorry, that was my mistake.") == b"mp3" and len(engine.calls) == 2
 
 
 def test_hindi_and_english_are_cached_apart(monkeypatch, tmp_path):

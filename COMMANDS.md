@@ -333,6 +333,22 @@ Jarvis talks like a close friend by default (casual Hinglish: "Ho gaya!", "Kya b
 - "Delete my mood history": wipes the journal (asks first)
 - "I'm fine" / "main theek hoon": no check-in today; "chhodo" after a check-in: not brought up again for a week
 
+## Talking to Jarvis (its acted feelings)
+- "You're the best" / "shabaash": Jarvis is happy
+- "Kya bakwas kar raha hai" / "dimag kharab hai tera" / "useless": it owns a real mistake, asks what you wanted and does it (and remembers it); if it did what you said, it calmly says so
+- "Useless, notepad khol do": sorry, and done right away
+- "Waah, kya kaam kiya hai" / "haan haan, tu toh genius hai": it gets the sarcasm, jokes back, then helps
+- "Sorry yaar": "Koi baat nahi, chal kaam karte hain"
+- "Do you really feel sad?" / "tujhe bura laga?": an honest answer (it's an AI)
+
+## Songs
+- "Gaana suna" / "sing me a song" / "mere liye ek chhota sa gaana gaa": a short original song
+- "Monday pe gaana bana" / "sing a song about rain" / "song bana jo mood theek kar de": about that
+- "Ek lori suna": a lullaby; "sad song suna": a sad one
+- "Happy birthday gaa mere liye": the traditional birthday tune with your name
+- "Kesariya gaa": it won't sing an existing song, and offers to play it on YouTube
+- Right after a song: "ek aur", "fast wala", "sad wala", "slow wala"; "ruk" stops it
+
 ## General questions
 - "What is 25 times 4" / "what is 10 percent of 250" / "what is the square root of 144"
 - "Who is Sachin Tendulkar" / "tell me about the Taj Mahal"

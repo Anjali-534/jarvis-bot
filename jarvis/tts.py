@@ -124,9 +124,11 @@ def shift_rate(rate, delta):
     return f"{value:+d}%"
 
 
-def cache_path(text, voice=None, rate=None):
-    key = f"{voice or config.TTS_VOICE}|{rate or config.TTS_RATE}|{text}".encode("utf-8")
-    return config.TTS_CACHE_DIR / (hashlib.sha1(key).hexdigest()[:20] + ".mp3")
+def cache_path(text, voice=None, rate=None, pitch=0, volume=0):
+    key = f"{voice or config.TTS_VOICE}|{rate or config.TTS_RATE}|{text}"
+    if pitch or volume:  # an emotion's or a song note's voice (the plain key stays as it was: the cache is kept)
+        key += f"|{int(pitch):+d}Hz|{int(volume):+d}%"
+    return config.TTS_CACHE_DIR / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:20] + ".mp3")
 
 
 def _is_timeout(exc):
@@ -165,17 +167,27 @@ class EdgeTTS:
         if stats is not None:
             stats.note(kind)
 
-    def _download(self, text, timeout, rate=None, voice=None):
+    def _download(self, text, timeout, rate=None, voice=None, pitch=0, volume=0, marks=None):
+        """marks: a list to fill with (start s, length s, word) for each word (edge-tts word boundaries)."""
         loop = getattr(self, "_loop", None)
+        shades = {}  # edge-tts escapes the text (no SSML styles): rate, pitch and volume are what it can change
+        if pitch:
+            shades["pitch"] = f"{int(pitch):+d}Hz"
+        if volume:
+            shades["volume"] = f"{int(volume):+d}%"
+        if marks is not None:
+            shades["boundary"] = "WordBoundary"
 
         async def collect():
             audio = bytearray()
             communicate = self._edge.Communicate(text, voice or self.voice, rate=rate or self.rate,
                                                  connector=loop.connector if loop is not None else None,
-                                                 connect_timeout=max(1, int(timeout)))
+                                                 connect_timeout=max(1, int(timeout)), **shades)
             async for chunk in communicate.stream():
                 if chunk.get("type") == "audio":
                     audio += chunk["data"]
+                elif chunk.get("type") == "WordBoundary" and marks is not None:
+                    marks.append((chunk["offset"] / 1e7, chunk["duration"] / 1e7, chunk.get("text", "")))
             return bytes(audio)
 
         if loop is not None:
@@ -185,6 +197,29 @@ class EdgeTTS:
             return await asyncio.wait_for(collect(), timeout)
 
         return asyncio.run(bounded())
+
+    def words(self, text, voice=None, delta=0, pitch=0, timeout=None):
+        """(mp3, [(start s, length s, word)]): a line said once, with where each word is (for singing). One retry."""
+        if not self.available:
+            raise RuntimeError("neural voice is down")
+        rate = shift_rate(self.rate, delta)
+        for attempt in range(2):
+            marks = []
+            self._note("requests")
+            try:
+                audio = self._download(text, timeout or config.TTS_TIMEOUT + 4, rate, voice or self.voice, pitch,
+                                       marks=marks)
+            except Exception as exc:
+                self._note("timeouts" if _is_timeout(exc) else "errors")
+                if attempt == 0:
+                    time.sleep(BACKOFF)
+                    continue
+                raise
+            if not audio:
+                raise Unsayable(f"no audio for {text[:40]!r}")
+            self._last_contact = time.monotonic()
+            return audio, marks
+        raise RuntimeError("unreachable")
 
     def warm(self):
         """Open a connection to the voice service now (background), if it's been quiet: the reply's first sentence
@@ -210,29 +245,35 @@ class EdgeTTS:
         threading.Thread(target=run, name="tts-warm", daemon=True).start()
         return True
 
-    def synth(self, text, timeout=None, delta=0, voice=None):
+    def synth(self, text, timeout=None, delta=0, voice=None, pitch=0, volume=0):
         """mp3 bytes for `text` (from the cache for short phrases). Raises if edge-tts is down or fails.
         delta: percent added to the speaking rate (the mood: -10 = slower and softer). voice: another neural voice
-        (the Hindi one) instead of self.voice."""
+        (the Hindi one) instead of self.voice. pitch (Hz) / volume (%): Jarvis's emotion, or a sung note."""
         voice = voice or self.voice
         rate = shift_rate(self.rate, delta)
-        path = cache_path(text, voice, rate) if len(text) <= CACHE_MAX_CHARS else None
+        path = cache_path(text, voice, rate, pitch, volume) if len(text) <= CACHE_MAX_CHARS else None
         if path is not None and path.exists():
             return path.read_bytes()
         if not self.available:
             raise RuntimeError("neural voice is down")
         wait = timeout or config.TTS_TIMEOUT
         extra = {k: v for k, v in (("rate", rate if rate != self.rate else None),
-                                    ("voice", voice if voice != self.voice else None)) if v}
+                                    ("voice", voice if voice != self.voice else None),
+                                    ("pitch", int(pitch) or None), ("volume", int(volume) or None)) if v}
         attempts = 1 + max(0, int(getattr(config, "TTS_RETRIES", 2)))
         audio = None
+        asked_again = False
         for attempt in range(attempts):
             self._note("requests")  # each attempt: the timeout rate is per request sent
             try:
                 audio = self._download(text, wait, **extra)
             except Exception as exc:
-                if exc.__class__.__name__ == "NoAudioReceived":  # nothing sayable in it: retrying won't help
+                if exc.__class__.__name__ == "NoAudioReceived":
                     self._note("no_audio")
+                    if not asked_again:  # now and then the service sends nothing for a fine sentence (live,
+                        asked_again = True  # 2026-12-09: twice in one run, fine on the next try): ask once more
+                        time.sleep(0.2)
+                        continue
                     raise Unsayable(f"no audio for {text[:40]!r} ({voice})") from exc
                 timed_out = _is_timeout(exc)
                 self._note("timeouts" if timed_out else "errors")
@@ -251,6 +292,8 @@ class EdgeTTS:
             if attempt:
                 self._note("retried")
             break
+        if not audio:  # the last attempt was the second "no audio"
+            raise Unsayable(f"no audio for {text[:40]!r} ({voice})")
         self._last_contact = time.monotonic()
         if path is not None:
             try:
@@ -330,8 +373,9 @@ class Player:
                 return self.play_sound(sound, stop, control, text)
         return self._play_music(mp3, stop)
 
-    def play_pcm(self, pcm, rate, stop, control=None, text="", source=None):
-        """Play 16-bit mono samples at `rate` (the offline voice, rendered to memory), at the neural voices' level."""
+    def play_pcm(self, pcm, rate, stop, control=None, text="", source=None, even=True):
+        """Play 16-bit mono samples at `rate` (the offline voice, rendered to memory), at the neural voices' level.
+        even=False: as they are (a soft sigh, a song already mixed)."""
         import numpy as np
 
         if control is not None:
@@ -340,7 +384,7 @@ class Player:
         if rate != self.rate and len(samples):
             count = int(len(samples) * self.rate / rate)
             samples = np.interp(np.linspace(0, len(samples) - 1, count), np.arange(len(samples)), samples)
-        samples = even_level(samples)
+        samples = even_level(samples) if even else np.clip(samples, -32768, 32767).astype(np.int16)
         if self.channels > 1:
             samples = np.repeat(samples[:, None], self.channels, axis=1)
         sound = self._pygame.sndarray.make_sound(np.ascontiguousarray(samples))
@@ -423,21 +467,48 @@ def common_phrases():
                 continue
             if len(text) <= CACHE_MAX_CHARS:
                 phrases.append(text)
+    from jarvis import emotion  # the small human sounds ("Haha!", "Arre!"): ready before they're needed
+
+    phrases += [text for texts in emotion.SOUND_TEXT.values() for text in texts.values() if text not in phrases]
     return phrases
+
+
+def decode(mp3, rate=24000):
+    """mp3 bytes -> 16-bit mono samples at `rate` (numpy), through pygame's decoder (no window)."""
+    import numpy as np
+
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    import pygame
+
+    if not pygame.mixer.get_init():
+        pygame.mixer.init(frequency=rate, channels=1)
+    have_rate, _, _ = pygame.mixer.get_init()
+    samples = pygame.sndarray.array(pygame.mixer.Sound(io.BytesIO(mp3))).astype(np.float32)
+    if samples.ndim > 1:
+        samples = samples.mean(axis=1)
+    if have_rate != rate and len(samples):
+        count = int(len(samples) * rate / have_rate)
+        samples = np.interp(np.linspace(0, len(samples) - 1, count), np.arange(len(samples)), samples)
+    return np.clip(samples, -32768, 32767).astype(np.int16)
 
 
 def spoken_parts(phrases, english_voice):
     """(text, voice) for each sentence of the phrases, as Voice will say them: Hindi ones in Devanagari by the Hindi
-    voice ("Ho gaya!" -> "हो गया!", hi-IN-MadhurNeural)."""
+    voice ("Ho gaya!" -> "हो गया!", hi-IN-MadhurNeural). A sound like "Hmm..." is said by whichever voice the reply
+    language picks, so it gets both."""
     from jarvis import devanagari
 
     out, seen = [], set()
     for phrase in phrases:
         for part in devanagari.plan(phrase):
-            voice = hindi_voice() if part.lang == "hi" else english_voice
-            if (part.text, voice) not in seen and len(part.text) <= CACHE_MAX_CHARS:
-                seen.add((part.text, voice))
-                out.append((part.text, voice))
+            if devanagari.only_sounds(part.text):
+                voices = (english_voice, hindi_voice())
+            else:
+                voices = (hindi_voice() if part.lang == "hi" else english_voice,)
+            for voice in voices:
+                if (part.text, voice) not in seen and len(part.text) <= CACHE_MAX_CHARS:
+                    seen.add((part.text, voice))
+                    out.append((part.text, voice))
     return out
 
 

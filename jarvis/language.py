@@ -101,6 +101,14 @@ def reset():
     _session["mode"] = None
 
 
+def lean():
+    """The voice for a reply with no words of either language ("Hmm..."): 'hi' when the fixed lines are in Hindi or
+    Hinglish (spoken by the Hindi voice), else 'en'."""
+    from jarvis import persona
+
+    return "hi" if persona.hinglish() else "en"
+
+
 def display_script():
     script = (getattr(config, "DISPLAY_SCRIPT", "devanagari") or "devanagari").lower()
     return "roman" if script.startswith("rom") else "devanagari"
