@@ -134,7 +134,11 @@ PERSONALITY = _str("PERSONALITY", "friend").lower()
 NICKNAME = _str("NICKNAME", USER_NAME)  # what Jarvis calls you in friend mode
 # male / female / neutral: the Hindi verb forms Jarvis uses for you (aa gaya / aa gayi; neutral avoids them)
 USER_GENDER = _str("USER_GENDER", "neutral").lower()
-LANGUAGE = _str("LANGUAGE", "english").lower()  # english, hinglish (Roman letters), or auto (match the user)
+# english, hinglish, auto (match the user), or hindi (always natural spoken Hindi). "Hindi mein baat karo" sets a mode
+# for the session; "hamesha Hindi mein baat karna" saves it here (jarvis/language.py)
+LANGUAGE = _str("LANGUAGE", "english").lower()
+DISPLAY_SCRIPT = _str("DISPLAY_SCRIPT", "devanagari").lower()  # Hindi replies on screen: devanagari or roman
+ADDRESS = _str("ADDRESS", "auto").lower()  # how Jarvis says "you" in Hindi: tu, tum, aap, or auto (friend: tu)
 # Profile (Settings > Profile): what the AI knows about you, and how you want replies (jarvis/profile.py)
 WORK = _str("WORK").lower()                    # student, developer, founder, creative, teacher, ...
 WORK_DETAIL = _str("WORK_DETAIL")
@@ -168,8 +172,14 @@ VOICE_RATE = _int("VOICE_RATE", 185)
 # edge = Microsoft's free neural voices via edge-tts (needs internet; falls back to pyttsx3); pyttsx3 = offline only
 TTS_ENGINE = _str("TTS_ENGINE", "edge").lower()
 TTS_VOICE = _str("TTS_VOICE", "en-IN-PrabhatNeural")  # male; clearest male voice in the Hinglish tests
+# Mostly-Hindi sentences are spoken from Devanagari by a Hindi voice; empty = the one matching TTS_VOICE's gender
+# (hi-IN-MadhurNeural, male, or hi-IN-SwaraNeural)
+TTS_VOICE_HINDI = _str("TTS_VOICE_HINDI")
 TTS_RATE = _str("TTS_RATE", "+5%")                 # edge-tts speaking rate, e.g. -10%, +0%, +15%
-TTS_TIMEOUT = float(_str("TTS_TIMEOUT", "4"))      # seconds to wait for edge-tts before using pyttsx3
+# seconds per edge-tts attempt (live 2026-12-09: a short Hindi phrase took up to 5.5 s, so 4 s timed out often)
+TTS_TIMEOUT = float(_str("TTS_TIMEOUT", "6"))
+TTS_RETRIES = _int("TTS_RETRIES", 2)               # attempts after the first, 0.5 s then 1 s apart
+VOICE_NAME_HINDI = _str("VOICE_NAME_HINDI")        # offline Windows Hindi voice (e.g. "hemant"); empty = any, male first
 
 DEFAULT_LOCATION = _str("DEFAULT_LOCATION")  # your city or pincode (the setup wizard asks); empty = ask
 

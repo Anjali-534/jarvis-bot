@@ -728,8 +728,16 @@ INABILITY = re.compile(
     r"main (?:toh )?(?:sirf|bas) (?:bata|bol|baat)|button (?:main )?nahi?n? daba)", re.IGNORECASE)
 
 
+def _roman(text):
+    """Replies may have Hindi words in Devanagari ("मैं delete नहीं कर सकता"): the patterns are Roman."""
+    from jarvis import devanagari
+
+    return devanagari.to_roman(text or "")
+
+
 def says_cant_text(text):
-    return bool(CANT.search(text or "") or INABILITY.search(text or ""))
+    text = _roman(text)
+    return bool(CANT.search(text) or INABILITY.search(text))
 
 
 def says_cant(decision):
@@ -1002,7 +1010,7 @@ NO_INTERNET = re.compile(
 
 
 def says_no_internet(text):
-    return bool(NO_INTERNET.search(text or ""))
+    return bool(NO_INTERNET.search(_roman(text)))
 
 
 def reroute_to_web(ctx, command):

@@ -166,7 +166,18 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(persona, "AVOID_REPEAT", False)
     monkeypatch.setattr(config, "TTS_ENGINE", "pyttsx3")  # no neural voice downloads
     monkeypatch.setattr(config, "TTS_VOICE", "en-IN-PrabhatNeural")  # Jarvis is male, the user female
+    monkeypatch.setattr(config, "TTS_VOICE_HINDI", "")
+    monkeypatch.setattr(config, "TTS_RETRIES", 2)
+    monkeypatch.setattr(config, "TTS_TIMEOUT", 6.0)
     monkeypatch.setattr(config, "VOICE_NAME", "david")
+    monkeypatch.setattr(config, "VOICE_NAME_HINDI", "")
+    monkeypatch.setattr(config, "LANGUAGE", "english")
+    monkeypatch.setattr(config, "DISPLAY_SCRIPT", "devanagari")
+    monkeypatch.setattr(config, "ADDRESS", "auto")
+    from jarvis import language as reply_language, tts
+
+    reply_language.reset()  # no "Hindi mein baat karo" left over from another test
+    monkeypatch.setattr(tts, "BACKOFF", 0.01)  # retries without the real 0.5 s / 1 s waits
     monkeypatch.setattr(config, "USER_GENDER", "female")
     monkeypatch.setattr(config, "TTS_CACHE_DIR", tmp_path / "data" / "tts_cache")
     monkeypatch.setattr(config, "WAQI_TOKEN", "")

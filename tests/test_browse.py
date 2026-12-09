@@ -267,7 +267,7 @@ def test_hinglish_question_gets_hinglish_answer(web):
     ctx = make_ctx()
     assert handle(ctx, "aaj delhi mein petrol ka rate kya hai") == "web question"  # regex fast path
     prompt = prompt_text(web["prompts"][0])
-    assert "Reply in Hinglish (Hindi written ONLY in Roman letters" in prompt
+    assert "Reply in Hinglish (Hindi mixed with English). Write Hindi words in Devanagari" in prompt
     assert "Question: aaj delhi mein petrol ka rate kya hai" in prompt
     assert web["searches"] == [browse.search_query("today delhi petrol rate")]  # searched in English words
     assert web["searches"][0].startswith("delhi petrol rate ")  # + today's date

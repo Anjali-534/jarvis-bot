@@ -8,7 +8,7 @@ import re
 from datetime import datetime
 
 import config
-from jarvis import persona
+from jarvis import language as reply_lang, persona
 from jarvis.router import skill, speak_list
 from jarvis.timeparse import NUMBER_WORDS
 
@@ -182,7 +182,12 @@ _LANG = "|".join(sorted(LANGUAGE_WORDS, key=len, reverse=True))
        rf"({_LANG})\s*(?:में|मे)\s*(?:बात करो|बोलो|स्विच करो)",
        category="general", help=["switch to Hindi", "switch to English"])
 def language_skill(ctx, command, match):
-    key = LANGUAGE_WORDS[match.group(1)]
+    """Speech recognition in Hindi or English (session only), and replies in that language too."""
+    from jarvis import language
+
+    word = match.group(1)
+    key = LANGUAGE_WORDS[word]
+    language.set_mode(language.target(word) or ("hindi" if key == "hindi" else "english"))
     code, label = LANGUAGES[key]
     current = getattr(ctx.voice, "language", None) or config.SPEECH_LANGUAGE
     if current == code:
@@ -193,6 +198,86 @@ def language_skill(ctx, command, match):
         return ("Okay, switched to Hindi. Ab aap Hindi ya Hinglish mein bol sakte hain. "
                 "Say switch to English to go back.")
     return "Okay, switched back to English."
+
+
+# ---------------------------------------------------------------- reply language (jarvis.language)
+def _mode_reply(target, save):
+    female = persona.voice_is_female()
+    if target == "hindi":
+        will = "करूँगी" if female else "करूँगा"
+        return f"ठीक है, अब से {'हमेशा ' if save else ''}हिंदी में बात {will}।"
+    if target == "hinglish":
+        return f"Theek hai, ab se {'hamesha ' if save else ''}Hinglish mein baat {'karungi' if female else 'karunga'}."
+    return "Okay, I'll always reply in English." if save else "Okay, English from now on."
+
+
+@skill("reply language", *reply_lang.MODE_PATTERNS,
+       category="general", help=["Hindi mein baat karo", "English mein bolo", "hamesha Hindi mein baat karna"])
+def reply_language(ctx, command, match):
+    """"Hindi mein baat karo": replies in Hindi until told otherwise; "hamesha ..." saves it in the profile. Anything
+    else in the same breath ("... aur batao agar ...") is answered right away, in the new language. A one-off ("isko
+    Hindi mein bata") is left to "say again in"."""
+    asked = reply_lang.request(command)
+    if not asked or asked[0] != "mode":
+        return None
+    _, target, save = asked
+    reply_lang.set_mode(target, save=save)
+    rest = re.sub(reply_lang.ALWAYS, " ", command[:match.start()] + " " + command[match.end():], flags=re.IGNORECASE)
+    if len(re.findall(r"\w+", rest)) >= 4 and config.AI_API_KEY:
+        from jarvis.skills import ai
+
+        return ai.ai(ctx, command)
+    return _mode_reply(target, save)
+
+
+def last_answer(ctx):
+    """The whole of Jarvis's last answer: the chat reply (all its sentences) or a skill's reply."""
+    from jarvis.skills import ai
+
+    turns = ctx.state.get("turns") or []
+    history = ctx.state.get("ai_history") or []
+    if history and history[-1]["role"] == "assistant" and (not turns or turns[-1]["skill"] in ai.CHAT_SKILLS
+                                                            + ("say again in", "reply language")):
+        return history[-1]["content"].replace(" [the user interrupted here]", "").strip()
+    return (ctx.state.get("last_answer") or "").strip()
+
+
+@skill("say again in", *reply_lang.ONCE_PATTERNS,
+       category="general", help=["is baat ko Hindi mein bata", "say that in English"])
+def say_again_in(ctx, command, match):
+    """"Isko proper Hindi mein bata": the last answer again, translated (the same meaning, not a summary). The reply
+    language stays as it was."""
+    from jarvis import devanagari, grammar, language
+    from jarvis.skills import ai
+
+    asked = language.request(command)
+    target = asked[1] if asked else "hindi"
+    said = last_answer(ctx)
+    if not said:
+        return "Abhi tak maine kuch kaha hi nahi." if persona.hinglish() else "I haven't said anything yet."
+    text = ""
+    if config.AI_API_KEY:
+        try:
+            status, text = ai.complete(language.translate_prompt(target), [], said, max_tokens=500)
+            text = text if status < 400 else ""
+        except Exception as exc:
+            log.warning("[language] translation failed: %s", exc)
+            text = ""
+    if not text and target != "english" and devanagari.is_hindi(said):
+        text = devanagari.display(said, "devanagari")  # no AI: at least the Hindi in Hindi letters, for the Hindi voice
+    if not text:
+        return persona.line("ai_trouble")
+    text = grammar.fix(ai.strip_markdown(text))
+    for sentence in ai.sentences([text]):
+        ctx.say(sentence, wait=False)
+    wait = getattr(ctx.voice, "wait_idle", None)
+    if wait:
+        wait()
+    history = ctx.state.setdefault("ai_history", [])
+    history.extend([{"role": "user", "content": command}, {"role": "assistant", "content": text}])
+    del history[:-ai.MAX_TURNS * 2]
+    ctx.state["last_said"] = text
+    return ""
 
 
 @skill("ai model", r"\b(?:which|what)\b.*\b(?:ai|llm|language)?\s*models?\b.*\b(?:using|use|running|are you)\b",
@@ -464,8 +549,36 @@ _BACKUP_JOKES = [
 ]
 
 
+_HINDI_JOKES = [
+    "टीचर ने पूछा, बताओ सबसे ज़्यादा बर्फ़ कहाँ पाई जाती है? बच्चा बोला, सर, फ़्रिज में!",
+    "मैंने अपने phone से कहा, मुझे थोड़ा space चाहिए। उसने storage full दिखा दिया।",
+    "डॉक्टर बोले, रोज़ सुबह एक घंटा चलो। अब मैं रोज़ सुबह फ्रिज तक चलता हूँ, एक घंटा सोचता हूँ, और वापस आ जाता हूँ।",
+]
+
+
+def _hindi_joke():
+    """A short Hindi joke, from the AI (a new one each time), else one of a few kept here."""
+    if config.AI_API_KEY:
+        try:
+            from jarvis import language
+            from jarvis.skills import ai
+
+            status, text = ai.complete(
+                "Tell one short, clean joke (2 or 3 sentences) in " + language.NATURAL_HINDI + language.DEVANAGARI +
+                "No setup like 'here is a joke'; just the joke, as plain spoken text.", [], "ek joke sunao",
+                max_tokens=150)
+            text = ai.strip_markdown(text).strip() if status < 400 else ""
+            if text:
+                return text
+        except Exception as exc:
+            log.debug("[joke] Hindi joke from the AI failed: %s", exc)
+    return random.choice(_HINDI_JOKES)
+
+
 @skill("joke", r"\bjokes?\b", r"\bmake me laugh\b", r"\bsomething funny\b", category='general', help=['tell me a joke'])
 def joke(ctx, command, match):
+    if reply_lang.mode() == "hindi":
+        return _hindi_joke()
     try:
         import pyjokes
 

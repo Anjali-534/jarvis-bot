@@ -417,9 +417,11 @@ _HINGLISH = re.compile(r"\b(?:kya|kaun|kaunsa|kaunsi|kitn[aie]|kaise|kab|kahan|k
 
 
 def wants_hinglish(ctx, text):
-    from jarvis import translit
+    from jarvis import language as reply_language, translit
     from jarvis.skills.briefing import in_hindi_mode
 
+    if reply_language.mode() == "english":
+        return False
     return translit.has_devanagari(text) or in_hindi_mode(ctx) or len(_HINGLISH.findall(text or "")) >= 2
 
 
@@ -427,8 +429,16 @@ def answer_prompt(question, found, detail=False, hinglish=False, earlier=None):
     quick = not detail and not found.get("deep")
     length = ("5 to 7 short sentences with the useful details" if detail
               else "1 or 2 short sentences" if quick else "2 or 3 short sentences")
-    language = ("Reply in Hinglish (Hindi written ONLY in Roman letters, never Devanagari), except that sentence, "
-                "which stays in English. " if hinglish else "Reply in English. ")
+    from jarvis import language as reply_language
+
+    if not hinglish:
+        language = "Reply in English. "
+    elif reply_language.mode() == "hindi":
+        language = ("Reply in " + reply_language.NATURAL_HINDI + reply_language.DEVANAGARI + "That exact sentence "
+                    "stays in English. ")
+    else:
+        language = ("Reply in Hinglish (Hindi mixed with English). " + reply_language.DEVANAGARI + "That exact "
+                    "sentence stays in English. ")
     what = ("search results (titles and short snippets)" if quick else "web sources")
     system = (
         f"You are {config.ASSISTANT_NAME}, a voice assistant. Today is {datetime.now():%A %d %B %Y}. "

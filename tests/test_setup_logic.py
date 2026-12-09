@@ -48,7 +48,7 @@ def test_a_good_profile(monkeypatch):
     ({"USER_NAME": ""}, "USER_NAME", "type your name"),
     ({"USER_NAME": "x" * 50}, "USER_NAME", "up to 40"),
     ({"USER_NAME": "Sam", "USER_GENDER": "other"}, "USER_GENDER", "Pick one"),
-    ({"USER_NAME": "Sam", "LANGUAGE": "french"}, "LANGUAGE", "English, Hinglish or Auto"),
+    ({"USER_NAME": "Sam", "LANGUAGE": "french"}, "LANGUAGE", "English, Hinglish, Hindi or Auto"),
     ({"USER_NAME": "Sam", "DEFAULT_LOCATION": ""}, "DEFAULT_LOCATION", "city or pincode"),
     ({"USER_NAME": "Sam", "DEFAULT_LOCATION": "1100"}, "DEFAULT_LOCATION", "6 digits"),
     ({"USER_NAME": "Sam", "DEFAULT_LOCATION": "Atlantis"}, "DEFAULT_LOCATION", "couldn't find Atlantis"),

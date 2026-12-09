@@ -37,8 +37,46 @@ PERSON_STATES = {"bore", "free", "ready", "busy", "late", "bimaar", "beemar", "p
                  "udaas", "udas", "fit", "tired", "sick", "excited", "nervous", "khush", "upset"}
 ADJECTIVES = {"akel": "akel", "bhookh": "bhookh", "bhukh": "bhukh", "pyaas": "pyaas", "pyas": "pyas",  # roots + a/i/e
               "thak": "thak", "baith": "baith", "khad": "khad", "soy": "soy"}
-_WORD = re.compile(r"[A-Za-z]+|[^A-Za-z]+")
-_BOUNDARY = re.compile(r"[.,!?;:\n]")
+_LETTERS = "A-Za-zऀ-ॣॱ-ॿ"   # Latin and Devanagari letters (not । or Devanagari digits)
+_WORD = re.compile(rf"[A-Za-z]+|[ऀ-ॣॱ-ॿ]+|[^{_LETTERS}]+")
+_BOUNDARY = re.compile(r"[.,!?;:\n।]")
+
+
+# ---------------------------------------------------------------- Devanagari: the same rules, through Roman keys
+# The AI now writes Hindi words in Devanagari ("तू कैसा है?"). Each Devanagari word gets the Roman spelling the rules
+# below know ("कैसा" -> "kaisa"); a word that must change is written back in Devanagari ("kaisi" -> "कैसी").
+def _is_dev(token):
+    return "ऀ" <= token[:1] <= "ॿ"
+
+
+def key(token):
+    """The Roman spelling the rules use: 'Tu' -> 'tu', 'कैसा' -> 'kaisa'."""
+    if not _is_dev(token):
+        return token.lower()
+    from jarvis import devanagari
+
+    return devanagari.roman_word(token)
+
+
+_DEV_VOWEL = {"a": ("ा", "आ"), "i": ("ी", "ई"), "e": ("े", "ए")}
+
+
+def _write(original, new):
+    """`new` (Roman) in the script and case of `original`."""
+    if not _is_dev(original):
+        return _match_case(original, new)
+    from jarvis import devanagari
+
+    known = devanagari.HINDI.get(new)
+    if known:
+        return known
+    if new and new[-1] in _DEV_VOWEL:  # same word, another ending: swap the final vowel (थका -> थकी)
+        matra, indep = _DEV_VOWEL[new[-1]]
+        if original[-1] in "ाीे":
+            return original[:-1] + matra
+        if original[-1] in "आईए":
+            return original[:-1] + indep
+    return devanagari.spell(new)
 CONJUNCTIONS = {"aur", "lekin", "magar", "kyunki", "kyuki", "toh", "to", "jab", "agar", "warna", "ki", "but", "and",
                 "phir", "fir", "taaki", "jabki"}  # not "so": "so gaya" is "fell asleep"
 HINDI_MARKERS = {"hai", "hain", "hoon", "hun", "ho", "tha", "thi", "kya", "nahi", "nahin", "tu", "tum", "aap",
@@ -120,8 +158,9 @@ def _match_case(original, new):
 
 
 # ---------------------------------------------------------------- deciding who each word is about
-def _clauses(tokens):
+def _clauses(tokens, keys=None):
     """Split token indexes into clauses at punctuation and conjunctions."""
+    keys = keys or [t.lower() for t in tokens]
     clauses, current = [], []
     for i, tok in enumerate(tokens):
         if not tok[0].isalpha():
@@ -130,7 +169,7 @@ def _clauses(tokens):
                     clauses.append(current)
                 current = []
             continue
-        if tok.lower() in CONJUNCTIONS and current:
+        if keys[i] in CONJUNCTIONS and current:
             clauses.append(current)
             current = []
             continue
@@ -165,14 +204,16 @@ def fix(text, user_female=None, me_female=None):
     neutral_user = user_female is None and persona.user_is_neutral()  # neutral: leave words about the user alone
     user_female = persona.user_is_female() if user_female is None else user_female
     me_female = persona.voice_is_female() if me_female is None else me_female
+    text = fix_address(text)
     text = fix_imperatives(text)
     tokens = _WORD.findall(text)
-    words = [t.lower() for t in tokens if t[0].isalpha()]
+    keys = [key(t) if t[0].isalpha() else t for t in tokens]
+    words = [k for k, t in zip(keys, tokens) if t[0].isalpha()]
     if not _is_hinglish(words):
         return text
     changed = list(tokens)
-    for clause in _clauses(tokens):
-        lowered = [tokens[i].lower() for i in clause]
+    for clause in _clauses(tokens, keys):
+        lowered = [keys[i] for i in clause]
         if not _is_hinglish(lowered) and len(clause) > 3:
             continue
         is_question = "?" in "".join(tokens[clause[-1] + 1:clause[-1] + 2]) if clause else False
@@ -238,7 +279,7 @@ def fix(text, user_female=None, me_female=None):
             female = user_female if who == "you" else me_female
             new = _form(word, female, plural)
             if new and new != word:
-                changed[index] = _match_case(tokens[index], new)
+                changed[index] = _write(tokens[index], new)
     return "".join(changed)
 
 
@@ -255,12 +296,16 @@ TU_IMPERATIVE = {"karo": "kar", "dekho": "dekh", "likho": "likh", "suno": "sun",
                  "badlo": "badal", "pucho": "puchh", "poocho": "poochh", "samjho": "samajh", "bacho": "bach"}
 LIGHT_VERBS = {"lo": "le", "do": "de"}  # "kar lo" -> "kar le", "bata do" -> "bata de"
 _CLAUSE_END = {"aur", "toh", "to", "phir", "fir", "na", "yaar", "please", "bas"}
-_SENTENCE = re.compile(r"[^.!?\n]+[.!?\n]*")
+_SENTENCE = re.compile(r"[^.!?\n।]+[.!?\n।]*")
+
+
+def _keys(text):
+    return {key(t) for t in _WORD.findall(text) if t[0].isalpha()}
 
 
 def _tu_sentence(sentence):
     tokens = _WORD.findall(sentence)
-    lowered = [t.lower() for t in tokens]
+    lowered = [key(t) if t[0].isalpha() else t for t in tokens]
     words = [i for i, t in enumerate(tokens) if t[0].isalpha()]
     for pos, index in enumerate(words):
         word = lowered[index]
@@ -275,7 +320,7 @@ def _tu_sentence(sentence):
         elif len(word) >= 5 and word.endswith("ao") and at_end:
             new = word[:-1]                    # "dabao" -> "daba", "hatao" -> "hata"
         if new:
-            tokens[index] = _match_case(tokens[index], new)
+            tokens[index] = _write(tokens[index], new)
     return "".join(tokens)
 
 
@@ -284,14 +329,96 @@ def fix_imperatives(text):
     form ("Tu delete kar le"). Sentences that say tum/aap themselves are left alone."""
     if not text:
         return text
-    words = {w.lower() for w in re.findall(r"[A-Za-z]+", text)}
-    if not words & TU_WORDS:
+    if not _keys(text) & TU_WORDS:
         return text
     out = []
     for sentence in _SENTENCE.findall(text) or [text]:
-        own = {w.lower() for w in re.findall(r"[A-Za-z]+", sentence)}
-        out.append(sentence if own & TUM_WORDS else _tu_sentence(sentence))
+        out.append(sentence if _keys(sentence) & TUM_WORDS else _tu_sentence(sentence))
     return "".join(out)
+
+
+# ---------------------------------------------------------------- one "you" per reply: tu, tum or aap
+# Live: "Kya aapko is baare mein kuch sort out karna hai ya sirf vent karna chahti ho?" (aap, then tum's "ho").
+# A reply that mixes them is rewritten in the form the user's profile asks for (ADDRESS; friend mode: tu).
+ADDRESS = {
+    "tu": {"nom": "tu", "dat": "tujhe", "erg": "tune", "abl": "tujhse", "gen_a": "tera", "gen_i": "teri",
+           "gen_e": "tere"},
+    "tum": {"nom": "tum", "dat": "tumhe", "erg": "tumne", "abl": "tumse", "gen_a": "tumhara", "gen_i": "tumhari",
+            "gen_e": "tumhare"},
+    "aap": {"nom": "aap", "dat": "aapko", "erg": "aapne", "abl": "aapse", "gen_a": "aapka", "gen_i": "aapki",
+            "gen_e": "aapke"},
+}
+_PRONOUN = {word: (register, case) for register, forms in ADDRESS.items() for case, word in forms.items()}
+_PRONOUN.update({"too": ("tu", "nom"), "tujhko": ("tu", "dat"), "tumko": ("tum", "dat"), "tumhein": ("tum", "dat"),
+                 "ap": ("aap", "nom")})
+_AUX_OF = {"hai": "tu", "ho": "tum", "hain": "aap"}
+_AUX_FOR = {"tu": "hai", "tum": "ho", "aap": "hain"}
+# aap's polite imperatives -> the plain root (tu); tum adds "o" ("kar" -> "karo")
+_AAP_IMPERATIVE = {"kijiye": "kar", "kariye": "kar", "karein": "kar", "dijiye": "de", "dein": "de", "lijiye": "le",
+                   "lein": "le", "rakhein": "rakh", "rakhiye": "rakh", "bataiye": "bata", "batayein": "bata",
+                   "dekhiye": "dekh", "suniye": "sun", "boliye": "bol", "chaliye": "chal", "rukiye": "ruk",
+                   "jaiye": "ja", "aaiye": "aa", "baithiye": "baith", "sochiye": "soch", "padhiye": "padh",
+                   "likhiye": "likh"}
+_TUM_IMPERATIVE = {"kar": "karo", "de": "do", "le": "lo", "rakh": "rakho", "bata": "batao", "dekh": "dekho",
+                   "sun": "suno", "bol": "bolo", "chal": "chalo", "ruk": "ruko", "ja": "jao", "aa": "aao",
+                   "baith": "baitho", "soch": "socho", "padh": "padho", "likh": "likho"}
+
+
+def address_form():
+    """'tu' / 'tum' / 'aap' for talking to the user: ADDRESS, or in friend mode tu, otherwise aap."""
+    import config
+
+    chosen = (getattr(config, "ADDRESS", "auto") or "auto").lower()
+    if chosen in ADDRESS:
+        return chosen
+    return "tu" if persona.casual() else "aap"
+
+
+def _registers(tokens, keys):
+    """The forms of "you" this text uses, and the auxiliaries that go with them: [(token index, register, kind)]."""
+    found = []
+    for clause in _clauses(tokens, keys):
+        nominative = None
+        for i in clause:
+            pronoun = _PRONOUN.get(keys[i])
+            if pronoun:
+                found.append((i, pronoun[0], "pronoun"))
+                if pronoun[1] == "nom":
+                    nominative = pronoun[0]
+        last = clause[-1]
+        aux = keys[last]
+        before = keys[clause[-2]] if len(clause) > 1 else ""
+        if aux in _AUX_OF and (nominative or (aux == "ho" and _habitual(before))):
+            found.append((last, _AUX_OF[aux], "aux"))   # "aap ... mein ho", "vent karna chahti ho"
+    return found
+
+
+def fix_address(text, target=None):
+    """A reply that mixes tu, tum and aap is rewritten in one of them (`target`, default address_form()): pronouns,
+    the clause's last hai/ho/hain, and aap's polite imperatives. A reply that sticks to one form is left alone."""
+    if not text:
+        return text
+    tokens = _WORD.findall(text)
+    keys = [key(t) if t[0].isalpha() else t for t in tokens]
+    found = _registers(tokens, keys)
+    if len({register for _, register, _ in found}) < 2:
+        return text
+    target = target or address_form()
+    changed = list(tokens)
+    for i, register, kind in found:
+        if register == target:
+            continue
+        if kind == "pronoun":
+            new = ADDRESS[target][_PRONOUN[keys[i]][1]]
+        else:
+            new = _AUX_FOR[target]
+        changed[i] = _write(tokens[i], new)
+    if target in ("tu", "tum"):
+        for i, k in enumerate(keys):
+            root = _AAP_IMPERATIVE.get(k)
+            if root:
+                changed[i] = _write(tokens[i], root if target == "tu" else _TUM_IMPERATIVE.get(root, root + "o"))
+    return "".join(changed)
 
 
 def _about_user(word, prev, lowered, pos):

@@ -75,7 +75,10 @@ def is_stop(text):
 
 
 def _normal(text):
-    return " ".join(re.findall(r"[a-z0-9ऀ-ॿ']+", (text or "").lower()))
+    """Lower-case words, in Roman letters: Jarvis says Hindi from Devanagari, English recognition hears it in Roman."""
+    from jarvis import devanagari
+
+    return " ".join(re.findall(r"[a-z0-9ऀ-ॿ']+", devanagari.to_roman(text or "").lower()))
 
 
 def self_voice(heard, spoken, threshold=0.7):
@@ -457,6 +460,12 @@ class Processor:
 
     def cpu_percent(self):
         return 100.0 * self.busy / (self.frames * FRAME / RATE) if self.frames else 0.0
+
+    def voice_changed(self):
+        """Another voice is playing (neural <-> offline): its echo level is learned afresh. Until FLOOR_MIN_FRAMES of
+        it were heard (200 ms), nothing counts as an interruption over it."""
+        self.floor_raw = EchoFloor()
+        self.floor_out = EchoFloor()
 
 
 def make_canceller():

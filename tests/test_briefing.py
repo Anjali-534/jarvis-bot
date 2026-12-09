@@ -168,12 +168,16 @@ def test_hindi_mode_without_ai_key_stays_english(monkeypatch):
     assert voice.said[0].startswith("Good morning, Meera.")
 
 
-def test_hinglish_rejects_devanagari(monkeypatch):
+def test_hinglish_is_written_in_devanagari(monkeypatch):
     from jarvis.skills import ai
 
     monkeypatch.setattr(config, "AI_API_KEY", "test")
-    monkeypatch.setattr(ai, "complete", lambda *a, **k: (200, "सुप्रभात"))
-    assert briefing.to_hinglish("Good morning.") == "Good morning."
+    prompts = []
+    monkeypatch.setattr(ai, "complete", lambda system, *a, **k: prompts.append(system) or (200, "सुप्रभात"))
+    assert briefing.to_hinglish("Good morning.") == "सुप्रभात"  # Devanagari, for the Hindi voice
+    assert "Write Hindi words in Devanagari" in prompts[0]
+    monkeypatch.setattr(ai, "complete", lambda *a, **k: (500, ""))
+    assert briefing.to_hinglish("Good morning.") == "Good morning."  # no AI: the English text
 
 
 # ---------------------------------------------------------------- real section builders (APIs mocked)

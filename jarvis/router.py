@@ -268,7 +268,9 @@ def _deliver(ctx, sk, result):
     ctx.last_skill = sk.name
     if isinstance(result, str) and result:
         if sk is not FALLBACK:  # fixed skill replies get the friend's openers; the AI already has the style
-            result = persona.restyle(result)
+            from jarvis import language
+
+            result = persona.restyle(language.localize(result))
         ctx.say(result)
     if sk is not FALLBACK and sk.category not in NO_CARING and result is not None:
         from jarvis import mood  # a task done while the user is low: the task first, then one caring line

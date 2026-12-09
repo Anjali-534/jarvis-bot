@@ -212,7 +212,7 @@ One phrase runs several commands. Say **"Hey Jarvis, ruk"** (or press Ctrl+Alt+J
 Jarvis says "Checking online", searches, and answers in 1 or 2 sentences from the search results, with the date for prices, scores and news (usually 2 to 5 seconds). It reads the top pages only if the results don't answer it. The full answer and the numbered sources are printed in the terminal. If the pages don't clearly answer either, it says "I couldn't find a reliable answer" instead of guessing.
 - "Search the web for the latest iPhone" / "look up petrol price in Delhi today" / "google Python decorators"
 - "Who won the match yesterday" / "who is the current CEO of Twitter" / "latest iPhone" / "gold rate today" (no "search" needed; these skip the AI routing step)
-- "Sensex internet pe dekho" / "aaj Delhi mein petrol ka rate kya hai" (answers in Hinglish)
+- "Sensex internet pe dekho" / "aaj Delhi mein petrol ka rate kya hai" (answers in Hinglish, Hindi words in Devanagari)
 - Then: "tell me more" (reads the pages for a longer answer), "which website said that" / "source?", "open the first source" / "open that in Chrome", "search more about its battery life"
 - "Open best laptops under 60000 in browser" / "show me in Chrome": opens Google results instead
 
@@ -345,7 +345,9 @@ Jarvis talks like a close friend by default (casual Hinglish: "Ho gaya!", "Kya b
 - Unclear questions get one short question back ("Kaunsa match? India wala?")
 - "Forget our conversation" (clears the AI's memory)
 - "Which AI model are you using" (if a model is retired, Jarvis switches to a newer one by itself and tells you once; it also says whether the Gemini backup is in use)
-- **Hindi / Hinglish:** talk to the AI in Hinglish and it replies in Hinglish, written in English letters.
+- **Hindi / Hinglish:** talk to the AI in Hinglish and it replies in Hinglish. Hindi words are written in Devanagari and spoken by the Hindi voice (hi-IN-MadhurNeural); English sentences keep the English voice.
+- **Reply language:** "Hindi mein baat karo" / "proper Hindi mein bolo" / "pure Hindi" -> natural spoken Hindi (like a friend from Delhi, not textbook Hindi) until you change it. "English mein bolo" and "Hinglish mein baat karo" switch back. "Hamesha Hindi mein baat karna" also saves it in your profile.
+- **Just this answer:** "is baat ko Hindi mein bata" / "say that in English" says the last answer again in that language, with the same meaning (a translation, not a summary).
 - "Switch to Hindi" makes Jarvis listen for Hindi. "Switch to English" switches back. This lasts for the current session only.
 
 ## Say it your way

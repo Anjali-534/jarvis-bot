@@ -16,7 +16,7 @@ from jarvis import settings_store, vault
 log = logging.getLogger(__name__)
 
 GENDERS = {"female": "Female", "male": "Male", "neutral": "Prefer not to say (neutral)"}
-LANGUAGES = {"english": "English", "hinglish": "Hinglish (Hindi + English, in English letters)",
+LANGUAGES = {"english": "English", "hinglish": "Hinglish (Hindi + English)", "hindi": "Hindi (natural spoken Hindi)",
              "auto": "Auto (match how I talk)"}
 PERSONALITIES = {"friend": "Friend (casual, warm)", "professional": "Professional (polite assistant)"}
 
@@ -90,7 +90,7 @@ def validate_profile(values, geocode=None):
         clean["USER_GENDER"] = gender
     language = (values.get("LANGUAGE") or "english").strip().lower()
     if language not in LANGUAGES:
-        errors["LANGUAGE"] = "Pick English, Hinglish or Auto."
+        errors["LANGUAGE"] = "Pick English, Hinglish, Hindi or Auto."
     else:
         clean["LANGUAGE"] = language
     place_text = (values.get("DEFAULT_LOCATION") or "").strip()

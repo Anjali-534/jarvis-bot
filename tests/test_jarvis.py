@@ -464,7 +464,7 @@ def test_ai_error_messages(monkeypatch, status, body, expected):
     assert ctx.state["ai_history"] == []  # failed turns are not remembered
 
 
-def test_ai_prompt_asks_for_roman_hinglish(monkeypatch):
+def test_ai_prompt_asks_for_devanagari_hinglish(monkeypatch):
     monkeypatch.setattr(config, "AI_API_KEY", "sk-test")
     sent = []
 
@@ -473,7 +473,7 @@ def test_ai_prompt_asks_for_roman_hinglish(monkeypatch):
     ctx = make_ctx()
     handle(ctx, "kya tum hindi samajh sakte ho")
     system_prompt = sent[0]["messages"][0]["content"]
-    assert "Hinglish" in system_prompt and "Roman" in system_prompt and "Devanagari" in system_prompt
+    assert "Hinglish" in system_prompt and "Write Hindi words in Devanagari" in system_prompt
     assert ctx.voice.last == "Haan, bilkul!"
 
 
@@ -500,7 +500,7 @@ def test_every_skill_has_category_and_examples():
 def test_spoken_general_help_skips_housekeeping():
     ctx = make_ctx()
     handle(ctx, "help with general questions")
-    assert ctx.voice.said[0].startswith("For general questions, you can say: Switch to Hindi. Which AI model are you using.")
+    assert ctx.voice.said[0].startswith("For general questions, you can say: Switch to Hindi. Hindi mein baat karo.")
     assert "Goodbye" not in ctx.voice.said[0]
 
 

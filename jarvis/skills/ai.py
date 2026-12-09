@@ -48,9 +48,12 @@ _static = {}
 def _static_prompt():
     """Everything in the chat prompt that doesn't change from call to call, built once per settings. It goes FIRST,
     so Groq's prompt cache can reuse it; the date and time go last."""
+    from jarvis import language
+
     key = (config.ASSISTANT_NAME, persona.nickname(), persona.is_friend(), getattr(config, "PERSONALITY", ""),
            getattr(config, "USER_GENDER", ""), getattr(config, "LANGUAGE", ""), getattr(config, "TTS_VOICE", ""),
-           getattr(config, "VOICE_NAME", ""), getattr(config, "TTS_ENGINE", ""), _profile())
+           getattr(config, "VOICE_NAME", ""), getattr(config, "TTS_ENGINE", ""), language.mode(),
+           getattr(config, "ADDRESS", ""), _profile())
     if _static.get("key") != key:
         length = ("" if persona.is_friend() else
                   "Answer in 1 or 2 short sentences of plain speech, unless the user asks you to explain in detail. ")
@@ -756,7 +759,9 @@ def ai(ctx, command, match=None):
         from jarvis.voice import speakable
 
         played, cut = ctx.voice.reply_cut()
-        heard = [s for s in spoken if s in played or speakable(s) in played or speakable(s, True) in played]
+        was_played = getattr(ctx.voice, "was_played", None)
+        heard = [s for s in spoken if (was_played(s) if callable(was_played) else False) or s in played
+                 or speakable(s) in played or speakable(s, True) in played]
         reply = " ".join(heard + ([cut + "..."] if cut else [])) + " [the user interrupted here]"
     history.extend([{"role": "user", "content": command}, {"role": "assistant", "content": reply}])
     del history[:-MAX_TURNS * 2]

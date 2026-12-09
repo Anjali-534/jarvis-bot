@@ -209,23 +209,32 @@ def fit_budget(parts, max_words=MAX_WORDS):
 
 # ---------------------------------------------------------------- Hinglish
 def in_hindi_mode(ctx):
+    from jarvis import language as reply_language
+
+    if reply_language.mode() in ("hindi", "hinglish"):
+        return True
+    if reply_language.mode() == "english":
+        return False
     language = getattr(ctx.voice, "language", None) or ctx.state.get("speech_language") or config.SPEECH_LANGUAGE
     return str(language).lower().startswith("hi")
 
 
 def to_hinglish(text):
-    """Rewrite the briefing in Roman-script Hinglish with the AI; the English text if that isn't possible."""
+    """Rewrite the briefing in Hinglish (Hindi in Devanagari, for the Hindi voice) or, in Hindi mode, natural spoken
+    Hindi, with the AI; the English text if that isn't possible."""
     if not config.AI_API_KEY:
         return text
     try:
+        from jarvis import language as reply_language
         from jarvis.skills import ai
 
+        how = ("natural " + reply_language.NATURAL_HINDI if reply_language.mode() == "hindi"
+               else "natural Hinglish (Hindi-English mix). ")
         status, reply = ai.complete(
-            "Rewrite this spoken assistant briefing in natural Hinglish (Hindi-English mix) written ONLY in Roman "
-            "letters, never Devanagari. Keep every fact, number and name. Keep it about as short. Plain text only.",
-            [], text, max_tokens=300)
-        reply = ai.strip_markdown(reply) if status < 400 else ""
-        if reply and not re.search(r"[ऀ-ॿ]", reply):
+            "Rewrite this spoken assistant briefing in " + how + reply_language.DEVANAGARI + "Keep every fact, "
+            "number and name. Keep it about as short. Plain text only.", [], text, max_tokens=300)
+        reply = ai.strip_markdown(reply).strip() if status < 400 else ""
+        if reply:
             return reply
     except Exception as exc:
         log.debug("[briefing] Hinglish rewrite failed: %s", exc)

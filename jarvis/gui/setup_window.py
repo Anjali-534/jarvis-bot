@@ -145,6 +145,9 @@ class ProfileSection(Section):
         self.found = self.status()
         self.buttons(("Check on the map", self.check_city))
         self.language = self.choice("Language", logic.LANGUAGES, v.get("LANGUAGE", "english"))
+        from jarvis import profile
+
+        self.script = self.choice("Display script", profile.DISPLAY_SCRIPTS, v.get("DISPLAY_SCRIPT", "devanagari"))
         self.label("What Jarvis learns from you (and the switches for it) is in the Learned tab.")
         self.checked = {}
 
@@ -209,7 +212,7 @@ class ProfileSection(Section):
     def profile_fields(self):
         return {"WORK": self.work(), "WORK_DETAIL": self.work_detail.get(),
                 "ABOUT_ME": self.about.get("1.0", "end").strip(),
-                "CUSTOM_INSTRUCTIONS": self.instructions.get("1.0", "end").strip()}
+                "CUSTOM_INSTRUCTIONS": self.instructions.get("1.0", "end").strip(), "DISPLAY_SCRIPT": self.script()}
 
     def check_city(self):
         self.found.configure(text="Checking...")

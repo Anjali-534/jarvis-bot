@@ -496,8 +496,10 @@ STYLE_RULES = [
                 re.IGNORECASE), "length", "detailed"),
     (re.compile(r"\benglish\s+(?:mein|me)\s+(?:bol\w*|bata\w*|baat\w*|reply)\b|\b(?:speak|reply|talk) in english\b",
                 re.IGNORECASE), "language", "english"),
-    (re.compile(r"\b(?:hinglish|hindi)\s+(?:mein|me)\s+(?:bol\w*|bata\w*|baat\w*|reply)\b|"
-                r"\b(?:speak|reply|talk) in (?:hinglish|hindi)\b", re.IGNORECASE), "language", "hinglish"),
+    (re.compile(r"\bhinglish\s+(?:mein|me)\s+(?:bol\w*|bata\w*|baat\w*|reply)\b|"
+                r"\b(?:speak|reply|talk) in hinglish\b", re.IGNORECASE), "language", "hinglish"),
+    (re.compile(r"\bhindi\s+(?:mein|me)\s+(?:bol\w*|bata\w*|baat\w*|reply|jawab)\b|"
+                r"\b(?:speak|reply|talk) in hindi\b", re.IGNORECASE), "language", "hindi"),
 ]
 
 
@@ -510,6 +512,11 @@ def learn_style(command):
     if len(words) >= 3:
         pending["hinglish" if grammar._is_hinglish(words) else "english"] += 1
     rules = [(key, value) for pattern, key, value in STYLE_RULES if pattern.search(command or "")]
+    from jarvis import language
+
+    asked = language.request(command)
+    if asked and asked[0] == "once":  # "isko Hindi mein bata": this answer only, not a preference
+        rules = [(key, value) for key, value in rules if key != "language"]
     if not rules and sum(pending.values()) < 20:
         return  # how you talk is saved every 20 messages, not every time (disk writes are slow)
     data = load()

@@ -232,11 +232,12 @@ class FakeNeural:
     voice = "en-IN-NeerjaNeural"
 
     def __init__(self, audio=b"mp3", fail=False):
-        self.audio, self.fail, self.down, self.calls = audio, fail, [], []
+        self.audio, self.fail, self.down, self.calls, self.voices = audio, fail, [], [], []
         self.available = True
 
-    def synth(self, text):
+    def synth(self, text, timeout=None, delta=0, voice=None):
         self.calls.append(text)
+        self.voices.append(voice or self.voice)
         if self.fail:
             raise ConnectionError("offline")
         return self.audio
@@ -308,18 +309,19 @@ def test_neural_voice_plays_each_sentence(monkeypatch):
     v.speak("Ho gaya!")
     v.speak("Second sentence.")
     assert player.played == [b"mp3", b"mp3"] and sapi.spoken == []
-    assert neural.calls == ["Ho gaya!", "Second sentence."]
+    assert neural.calls == ["हो गया!", "Second sentence."]  # Hindi: Devanagari, by the Hindi voice
+    assert neural.voices == ["hi-IN-MadhurNeural", "en-IN-NeerjaNeural"]
     v.close()
 
 
 def test_falls_back_to_pyttsx3_when_edge_tts_fails(monkeypatch):
     neural = FakeNeural(fail=True)
     v, sapi, player = start_voice(monkeypatch, neural)
-    v.speak("Internet nahi hai.")
-    assert sapi.spoken == ["Internet nahi hai."] and player.played == []
+    v.speak("No internet right now.")
+    assert sapi.spoken == ["No internet right now."] and player.played == []
     assert neural.down  # marked down: the next sentences go straight to the offline voice
     v.speak("Next one.")
-    assert sapi.spoken[-1] == "Next one." and neural.calls == ["Internet nahi hai."]
+    assert sapi.spoken[-1] == "Next one." and neural.calls == ["No internet right now."]
     v.close()
 
 
@@ -370,15 +372,16 @@ def test_pregenerate_common_phrases(friend, monkeypatch):
     engine = FakeNeural()
     engine.rate = "+5%"
 
-    def synth(text):
-        engine.calls.append(text)
-        tts.cache_path(text, engine.voice, engine.rate).parent.mkdir(parents=True, exist_ok=True)
-        tts.cache_path(text, engine.voice, engine.rate).write_bytes(b"x")
+    def synth(text, voice=None):
+        engine.calls.append((text, voice or engine.voice))
+        tts.cache_path(text, voice or engine.voice, engine.rate).parent.mkdir(parents=True, exist_ok=True)
+        tts.cache_path(text, voice or engine.voice, engine.rate).write_bytes(b"x")
         return b"x"
 
     engine.synth = synth
     made = tts.pregenerate(engine)
-    assert made == len(engine.calls) > 10 and "Ho gaya!" in engine.calls and "Haan, bolo?" in engine.calls
+    assert made == len(engine.calls) > 10  # the Hindi ones in Devanagari, by the Hindi voice
+    assert ("हो गया!", "hi-IN-MadhurNeural") in engine.calls and ("हाँ, बोलो?", "hi-IN-MadhurNeural") in engine.calls
     assert tts.pregenerate(engine) == 0  # already cached
 
 

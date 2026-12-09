@@ -183,22 +183,22 @@ class Voice:
             item = self._queue.get()
             if item is None:
                 break
-            text, done = item
+            part, done = item
+            if isinstance(part, str):  # wait_idle()'s "" marker, or a plain sentence
+                from jarvis.devanagari import Part
+
+                part = Part(part, "en") if part else None
+            text = part.text if part is not None else ""
             audio = self._pending.pop(done, None)
             try:
-                if self._stop_speech.is_set() or not text:  # "" is wait_idle()'s marker
+                if self._stop_speech.is_set() or not text:
                     continue
                 self._current = text
                 self._playing.set()
                 self._watch()
-                if audio is not None and self._play_neural(audio, text):
+                if audio is not None and self._play_neural(audio, part):
                     continue
-                if sapi is not None:
-                    if not self._speak_sapi_rendered(sapi, text):
-                        self._speak_sapi(sapi, text)
-                elif engine is not None:  # not Windows SAPI: can't be interrupted mid-sentence
-                    engine.say(text)
-                    engine.runAndWait()
+                self._speak_offline(engine, sapi, part)
             except Exception as exc:
                 log.warning(f"[voice] TTS error: {exc}")
             finally:
@@ -207,10 +207,80 @@ class Voice:
                     self._played.append(text)
                 done.set()
 
-    def _play_neural(self, audio, text=""):
+    def _speak_offline(self, engine, sapi, part):
+        """The offline voice: English sentences by the English Windows voice; Hindi ones only by a Windows Hindi voice
+        (never in an English accent). Without one, a Hindi sentence is only shown, and the user is told once how to
+        install a Hindi voice."""
+        if part.lang == "hi":
+            hindi = self._offline_hindi()
+            if hindi is None:
+                self._hint_hindi_voice(engine, sapi)
+                log.info("[voice] (shown, not spoken: no Hindi voice right now) %s", part.text)
+                return
+            if sapi is None:
+                return
+            if not self._speak_sapi_rendered(sapi, part.text, hindi.token, "offline-hi"):
+                previous = sapi.Voice
+                sapi.Voice = hindi.token
+                try:
+                    self._speak_sapi(sapi, part.text)
+                finally:
+                    sapi.Voice = previous
+            return
+        if sapi is not None:
+            if not self._speak_sapi_rendered(sapi, part.text):
+                self._speak_sapi(sapi, part.text)
+        elif engine is not None:  # not Windows SAPI: can't be interrupted mid-sentence
+            engine.say(part.text)
+            engine.runAndWait()
+
+    def _offline_hindi(self):
+        """The installed Windows Hindi voice (sapi_voices.Voice), looked up once per session on this thread."""
+        if not hasattr(self, "_hindi_sapi"):
+            from jarvis import persona, sapi_voices
+
+            try:
+                self._hindi_sapi = sapi_voices.find("hi", male=not persona.voice_is_female(),
+                                                    wanted=getattr(config, "VOICE_NAME_HINDI", ""))
+            except Exception as exc:
+                log.debug("[voice] couldn't look for a Hindi voice: %s", exc)
+                self._hindi_sapi = None
+            log.info("[voice] offline Hindi voice: %s", self._hindi_sapi.name if self._hindi_sapi else "none installed")
+        return self._hindi_sapi
+
+    HINT_KEY = "voice:hindi-install-hint"
+
+    def _hint_hindi_voice(self, engine, sapi):
+        """Once (ever): how to install a Windows Hindi voice, in the English offline voice."""
+        from jarvis import cache, sapi_voices
+
+        if getattr(self, "_hinted", False) or cache.get(self.HINT_KEY, 10 * 365 * 86400):
+            return
+        self._hinted = True
+        cache.put(self.HINT_KEY, True)
+        log.info("[voice] %s", sapi_voices.INSTALL_HINT)
+        from jarvis.devanagari import Part
+
+        self._speak_offline(engine, sapi, Part(sapi_voices.INSTALL_HINT, "en"))
+
+    def _wait_for(self):
+        """How long a sentence may take to come back from the neural voice, retries included."""
+        from jarvis import tts
+
+        tries = 1 + max(0, int(getattr(config, "TTS_RETRIES", 2)))
+        backoff = sum(tts.BACKOFF * 2 ** i for i in range(tries - 1))
+        return tries * (config.TTS_TIMEOUT + 1) + backoff + 1
+
+    def _play_neural(self, audio, part=None):
         """Play a sentence synthesised in the background. False if it failed (then the offline voice says it)."""
+        from jarvis import tts
+
+        text = getattr(part, "text", part) or ""
         try:
-            mp3 = audio.result(timeout=config.TTS_TIMEOUT + 1)
+            mp3 = audio.result(timeout=self._wait_for())
+        except tts.Unsayable as exc:  # this text, not the service: the offline voice tries it
+            log.info("[voice] %s", exc)
+            return False
         except Exception as exc:
             if self._neural is not None:
                 self._neural.mark_down(str(exc)[:80] or exc.__class__.__name__)
@@ -219,15 +289,17 @@ class Voice:
             return True
         started = time.perf_counter()
         if self._control is not None:
-            self._player.play(mp3, self._stop_speech, self._control, text)
+            self._player.play(mp3, self._stop_speech, self._control, text,
+                              source=f"neural-{getattr(part, 'lang', 'en')}")
         else:
             self._player.play(mp3, self._stop_speech)
         log.debug("[voice] played %.1f s of neural speech", time.perf_counter() - started)
         return True
 
-    def _speak_sapi_rendered(self, sapi, text):
+    def _speak_sapi_rendered(self, sapi, text, voice_token=None, source="offline-en"):
         """The offline voice rendered to memory and played like the neural one, so it can be interrupted by voice and
-        its echo cancelled. False if that isn't possible (then SAPI speaks directly, as before)."""
+        its echo cancelled. False if that isn't possible (then SAPI speaks directly, as before).
+        voice_token: another installed voice for this sentence (the Hindi one)."""
         if self._control is None or getattr(self, "_player", None) is None:
             return False
         try:
@@ -236,19 +308,23 @@ class Voice:
             memory = comtypes.client.CreateObject("SAPI.SpMemoryStream")
             memory.Format.Type = 26  # SAFT24kHz16BitMono
             self._apply_sapi_rate(sapi)
-            previous = sapi.AudioOutputStream
+            previous, previous_voice = sapi.AudioOutputStream, sapi.Voice if voice_token is not None else None
             sapi.AudioOutputStream = memory
+            if voice_token is not None:
+                sapi.Voice = voice_token
             try:
                 sapi.Speak(text, 0)
             finally:
                 sapi.AudioOutputStream = previous
+                if voice_token is not None:
+                    sapi.Voice = previous_voice
             pcm = bytes(memory.GetData())
         except Exception as exc:
             log.debug("[voice] couldn't render the offline voice to memory: %s", exc)
             return False
         if not pcm:
             return False
-        self._player.play_pcm(pcm, 24000, self._stop_speech, self._control, text)
+        self._player.play_pcm(pcm, 24000, self._stop_speech, self._control, text, source=source)
         return True
 
     def _rate_delta(self):
@@ -258,23 +334,24 @@ class Voice:
         except Exception:
             return 0
 
-    def _synthesise(self, text):
+    def _synthesise(self, part):
         """Start downloading this sentence's audio now, so it's ready when its turn comes (None: offline voice)."""
+        from jarvis import tts
+
         neural = getattr(self, "_neural", None)
         if neural is None or not neural.available:
             return None
+        text = getattr(part, "text", part)
+        voice = tts.hindi_voice() if getattr(part, "lang", "en") == "hi" else neural.voice
         try:
             delta = self._rate_delta()
+            if voice != neural.voice:
+                return self._synth_pool.submit(neural.synth, text, None, delta, voice)
             if delta:
                 return self._synth_pool.submit(neural.synth, text, None, delta)
             return self._synth_pool.submit(neural.synth, text)
         except RuntimeError:  # pool shut down
             return None
-
-    @property
-    def _hindi_voice(self):
-        neural = getattr(self, "_neural", None)
-        return neural is not None and neural.available and neural.voice.lower().startswith("hi-")
 
     def _apply_sapi_rate(self, sapi):
         try:  # the mood's speaking rate: SAPI's Rate is -10..10, roughly 10 % per step
@@ -295,31 +372,60 @@ class Voice:
 
     @staticmethod
     def _select_voice(engine):
+        """VOICE_NAME if installed, else a voice of the assistant's gender (Jarvis is male: David, not Zira)."""
+        from jarvis import persona
+
         voices = engine.getProperty("voices") or []
         if not voices:
             return
         wanted = config.VOICE_NAME.lower()
         chosen = next((v for v in voices if wanted and wanted in (v.name or "").lower()), None)
         if chosen is None:
-            chosen = voices[1] if len(voices) > 1 else voices[0]
+            female = persona.voice_is_female()
+
+            def is_male(v):
+                gender = str(getattr(v, "gender", "") or "").lower()
+                if gender in ("male", "female"):
+                    return gender == "male"
+                return any(name in (v.name or "").lower() for name in persona.MALE_VOICES)
+
+            chosen = next((v for v in voices if is_male(v) != female), voices[0])
         engine.setProperty("voice", chosen.id)
 
     def speak(self, text, wait=True):
-        log.info(f"{config.ASSISTANT_NAME}: {text}")
+        """Say `text`: each sentence by the voice for its language (mostly Hindi: the Hindi voice, from Devanagari;
+        mostly English: the English voice). The screen shows Hindi in Devanagari, or Roman (DISPLAY_SCRIPT)."""
+        from jarvis import devanagari, language
+
+        log.info(f"{config.ASSISTANT_NAME}: {devanagari.display(text, language.display_script())}")
         self._spoke = True
         if not self._tts_ok or self._hushed:
             return
         self._stop_speech.clear()
-        done = threading.Event()
-        spoken = speakable(text, self._hindi_voice)
-        audio = self._synthesise(spoken)
-        if audio is not None:
-            self._pending[done] = audio
-        self._queue.put((spoken, done))
-        if wait:
+        last = None
+        for part in devanagari.plan(text):
+            done = threading.Event()
+            audio = self._synthesise(part)
+            if audio is not None:
+                self._pending[done] = audio
+            self._queue.put((part, done))
+            last = done
+        if wait and last is not None:
             started = time.perf_counter()
-            done.wait(timeout=120)
+            last.wait(timeout=120)
             timing.add("tts", time.perf_counter() - started)
+
+    def was_played(self, text):
+        """Was every sentence of `text` spoken in full (since the last listen)?"""
+        from jarvis import devanagari
+
+        parts = [p.text for p in devanagari.plan(text)]
+        return bool(parts) and all(p in self._played for p in parts)
+
+    def tts_stats(self):
+        """'12 requests, 1 timed out (8%), ...' for the neural voice this hour, or ''."""
+        stats = getattr(getattr(self, "_neural", None), "stats", None)
+        return stats.summary() if stats is not None else ""
 
     def wait_idle(self):
         """Wait until everything queued with speak(wait=False) has been spoken."""
@@ -397,7 +503,7 @@ class Voice:
 
         reference = duplex.Reference()
         self.duplex = duplex.Processor(reference)
-        self._control = tts.Control(reference)
+        self._control = tts.Control(reference, on_switch=self._voice_switched)
         self.mic.processor = self.duplex
         self.voice_level = duplex.VoiceLevel(config.DATA_DIR / "voice_level.json")
 
@@ -406,10 +512,21 @@ class Voice:
 
         threading.Thread(target=load, name="aec-load", daemon=True).start()
 
+    def _voice_switched(self, previous, new):
+        """The neural voice gave way to the offline one, or came back: how loud its echo is must be measured again
+        before a voice counts as the user's (live 2026-12-09: a false barge-in right after the fallback)."""
+        if self.duplex is not None and previous.split("-")[0] != new.split("-")[0]:
+            log.info("[duplex] %s -> %s: measuring the echo level again", previous, new)
+            self.duplex.voice_changed()
+
     def begin_reply(self):
         """A command was heard: from now until the next listen the user can talk over Jarvis, or while it thinks."""
         self._in_reply = True
         self._watch(hold=True)
+        neural = getattr(self, "_neural", None)
+        warm = getattr(neural, "warm", None)
+        if warm is not None:
+            warm()  # the reply's first sentence shouldn't wait for a fresh connection
 
     def end_reply(self):
         """The command has been handled (what it queued to say may still be playing)."""

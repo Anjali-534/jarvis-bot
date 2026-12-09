@@ -1,10 +1,15 @@
 """Natural speech: Microsoft's free neural voices (edge-tts), played with pygame's mixer.
 
-* EdgeTTS.synth(text) -> mp3 bytes. Needs internet; raises on failure or after TTS_TIMEOUT seconds, and then
-  stays "down" for a minute so every sentence doesn't wait for the timeout again (Voice falls back to pyttsx3).
-* Short phrases (up to CACHE_MAX_CHARS) are cached as mp3 in data/tts_cache/, so "Ho gaya!" or "Haan, bolo?"
-  play instantly the second time. pregenerate() fills the cache with the common ones in the background.
+* EdgeTTS.synth(text, voice=...) -> mp3 bytes. Needs internet. Each attempt may take TTS_TIMEOUT seconds; a timeout
+  or a network error is tried again TTS_RETRIES times (0.5 s, then 1 s later). If all fail it stays "down" for a minute
+  so every sentence doesn't wait again (Voice then uses the offline voice). Text the voice can't say ("✓", a
+  Devanagari sentence sent to an English voice) raises Unsayable and doesn't take the voice down.
+* edge-tts runs on one event loop kept for the session, with a connector that keeps DNS answers; warm() opens a
+  connection while the user is still talking, so the first sentence of the reply doesn't pay for the handshake.
+* Short phrases (up to CACHE_MAX_CHARS) are cached as mp3 in data/tts_cache/, so "Ho gaya!" or "हो गया!" play
+  instantly the second time. pregenerate() fills the cache with the common ones in the background.
 * Player.play(mp3, stop) plays and returns early if `stop` (a threading.Event) is set: barge-in.
+* Stats counts requests and timeouts per hour (logged when the hour ends; in the heartbeat).
 """
 import asyncio
 import hashlib
@@ -20,6 +25,92 @@ log = logging.getLogger(__name__)
 
 CACHE_MAX_CHARS = 60
 DOWN_FOR = 60.0  # seconds to skip edge-tts after it failed
+BACKOFF = 0.5    # seconds before the first retry, doubled for each one after
+WARM_AFTER = 20.0  # seconds without talking to the service before warm() opens a connection again
+HINDI_VOICES = {"male": "hi-IN-MadhurNeural", "female": "hi-IN-SwaraNeural"}
+
+
+class Unsayable(RuntimeError):
+    """edge-tts sent no audio for this text (only symbols, or a script the voice can't read)."""
+
+
+def hindi_voice():
+    """The neural voice for Hindi sentences: TTS_VOICE_HINDI, TTS_VOICE if it's already Hindi, else the Hindi voice of
+    the same gender."""
+    chosen = getattr(config, "TTS_VOICE_HINDI", "")
+    if chosen:
+        return chosen
+    if (config.TTS_VOICE or "").lower().startswith("hi-"):
+        return config.TTS_VOICE
+    from jarvis import persona
+
+    return HINDI_VOICES["female" if persona.voice_is_female() else "male"]
+
+
+class Stats:
+    """Neural-voice requests and timeouts, per clock hour. The finished hour is logged when the next one starts."""
+
+    KINDS = ("requests", "timeouts", "errors", "retried", "fell_back", "no_audio")
+
+    def __init__(self, clock=time.time):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self.hour = None
+        self.counts = dict.fromkeys(self.KINDS, 0)
+
+    def note(self, kind):
+        with self._lock:
+            hour = int(self._clock() // 3600)
+            if self.hour is not None and hour != self.hour and self.counts["requests"]:
+                log.info("[voice] neural voice, %s: %s", time.strftime("%H:00", time.localtime(self.hour * 3600)),
+                         self._text())
+                self.counts = dict.fromkeys(self.KINDS, 0)
+            self.hour = hour
+            self.counts[kind] += 1
+
+    def timeout_rate(self):
+        requests = self.counts["requests"]
+        return self.counts["timeouts"] / requests if requests else 0.0
+
+    def _text(self):
+        c = self.counts
+        return (f"{c['requests']} requests, {c['timeouts']} timed out ({100 * self.timeout_rate():.0f}%), "
+                f"{c['retried']} saved by a retry, {c['fell_back']} fell back to the offline voice")
+
+    def summary(self):
+        with self._lock:
+            return self._text() if self.counts["requests"] else ""
+
+
+class _Loop:
+    """One asyncio loop on its own thread for every edge-tts call (asyncio.run per sentence built a new loop, session
+    and DNS lookup each time), with a connector that edge-tts can't close."""
+
+    def __init__(self):
+        self.loop = asyncio.new_event_loop()
+        threading.Thread(target=self.loop.run_forever, name="tts-loop", daemon=True).start()
+        self.connector = self.run(self._connector(), 10)
+
+    @staticmethod
+    async def _connector():
+        import aiohttp
+
+        class Kept(aiohttp.TCPConnector):
+            def close(self, *args, **kwargs):  # edge-tts closes its session's connector after every sentence
+                async def nothing():
+                    return None
+
+                return nothing()
+
+        return Kept(ttl_dns_cache=600, keepalive_timeout=30)
+
+    def run(self, coro, timeout):
+        future = asyncio.run_coroutine_threadsafe(asyncio.wait_for(coro, timeout), self.loop)
+        try:
+            return future.result(timeout + 1)
+        except BaseException:
+            future.cancel()
+            raise
 
 
 def shift_rate(rate, delta):
@@ -38,6 +129,10 @@ def cache_path(text, voice=None, rate=None):
     return config.TTS_CACHE_DIR / (hashlib.sha1(key).hexdigest()[:20] + ".mp3")
 
 
+def _is_timeout(exc):
+    return isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or "timeout" in exc.__class__.__name__.lower()
+
+
 class EdgeTTS:
     def __init__(self, voice=None, rate=None):
         import edge_tts  # ImportError: the caller uses pyttsx3
@@ -47,6 +142,13 @@ class EdgeTTS:
         self.rate = rate or config.TTS_RATE
         self._down_until = 0.0
         self._lock = threading.Lock()
+        self.stats = Stats()
+        self._last_contact = 0.0
+        try:
+            self._loop = _Loop()
+        except Exception as exc:  # no aiohttp connector: one asyncio.run per sentence, as before
+            log.debug("[voice] no shared event loop for edge-tts: %s", exc)
+            self._loop = None
 
     @property
     def available(self):
@@ -58,37 +160,98 @@ class EdgeTTS:
                 log.warning("[voice] Neural voice unavailable (%s); using the offline voice for a minute.", reason)
             self._down_until = time.monotonic() + DOWN_FOR
 
-    def _download(self, text, timeout, rate=None):
+    def _note(self, kind):
+        stats = getattr(self, "stats", None)
+        if stats is not None:
+            stats.note(kind)
+
+    def _download(self, text, timeout, rate=None, voice=None):
+        loop = getattr(self, "_loop", None)
+
         async def collect():
             audio = bytearray()
-            communicate = self._edge.Communicate(text, self.voice, rate=rate or self.rate)
+            communicate = self._edge.Communicate(text, voice or self.voice, rate=rate or self.rate,
+                                                 connector=loop.connector if loop is not None else None,
+                                                 connect_timeout=max(1, int(timeout)))
             async for chunk in communicate.stream():
                 if chunk.get("type") == "audio":
                     audio += chunk["data"]
             return bytes(audio)
+
+        if loop is not None:
+            return loop.run(collect(), timeout)
 
         async def bounded():
             return await asyncio.wait_for(collect(), timeout)
 
         return asyncio.run(bounded())
 
-    def synth(self, text, timeout=None, delta=0):
+    def warm(self):
+        """Open a connection to the voice service now (background), if it's been quiet: the reply's first sentence
+        then skips the DNS lookup and TLS handshake."""
+        loop = getattr(self, "_loop", None)
+        if loop is None or not self.available or time.monotonic() - self._last_contact < WARM_AFTER:
+            return False
+        self._last_contact = time.monotonic()
+
+        async def touch():
+            import aiohttp
+
+            async with aiohttp.ClientSession(connector=loop.connector) as session:
+                async with session.head("https://speech.platform.bing.com/", allow_redirects=False) as response:
+                    return response.status
+
+        def run():
+            try:
+                loop.run(touch(), 5)
+            except Exception as exc:
+                log.debug("[voice] warm-up failed: %s", exc)
+
+        threading.Thread(target=run, name="tts-warm", daemon=True).start()
+        return True
+
+    def synth(self, text, timeout=None, delta=0, voice=None):
         """mp3 bytes for `text` (from the cache for short phrases). Raises if edge-tts is down or fails.
-        delta: percent added to the speaking rate (the mood: -10 = slower and softer)."""
+        delta: percent added to the speaking rate (the mood: -10 = slower and softer). voice: another neural voice
+        (the Hindi one) instead of self.voice."""
+        voice = voice or self.voice
         rate = shift_rate(self.rate, delta)
-        path = cache_path(text, self.voice, rate) if len(text) <= CACHE_MAX_CHARS else None
+        path = cache_path(text, voice, rate) if len(text) <= CACHE_MAX_CHARS else None
         if path is not None and path.exists():
             return path.read_bytes()
         if not self.available:
             raise RuntimeError("neural voice is down")
-        try:
-            wait = timeout or config.TTS_TIMEOUT
-            audio = self._download(text, wait, rate) if rate != self.rate else self._download(text, wait)
+        wait = timeout or config.TTS_TIMEOUT
+        extra = {k: v for k, v in (("rate", rate if rate != self.rate else None),
+                                    ("voice", voice if voice != self.voice else None)) if v}
+        attempts = 1 + max(0, int(getattr(config, "TTS_RETRIES", 2)))
+        audio = None
+        for attempt in range(attempts):
+            self._note("requests")  # each attempt: the timeout rate is per request sent
+            try:
+                audio = self._download(text, wait, **extra)
+            except Exception as exc:
+                if exc.__class__.__name__ == "NoAudioReceived":  # nothing sayable in it: retrying won't help
+                    self._note("no_audio")
+                    raise Unsayable(f"no audio for {text[:40]!r} ({voice})") from exc
+                timed_out = _is_timeout(exc)
+                self._note("timeouts" if timed_out else "errors")
+                reason = "TimeoutError" if timed_out else (str(exc)[:80] or exc.__class__.__name__)
+                if attempt + 1 < attempts and self.available:
+                    log.info("[voice] neural voice %s (attempt %d of %d); trying again", reason, attempt + 1,
+                             attempts)
+                    time.sleep(BACKOFF * 2 ** attempt)
+                    continue
+                self._note("fell_back")
+                self.mark_down(reason)
+                raise
             if not audio:
-                raise RuntimeError("no audio came back")
-        except Exception as exc:
-            self.mark_down(exc.__class__.__name__ if not str(exc) else str(exc)[:80])
-            raise
+                self._note("no_audio")
+                raise Unsayable(f"no audio for {text[:40]!r} ({voice})")
+            if attempt:
+                self._note("retried")
+            break
+        self._last_contact = time.monotonic()
         if path is not None:
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -99,12 +262,47 @@ class EdgeTTS:
 
 
 class Control:
-    """Shared between the voice and the player: pause/resume (a barge-in being checked) and the echo reference."""
+    """Shared between the voice and the player: pause/resume (a barge-in being checked), the echo reference, and which
+    voice is playing (on_switch is called when that changes: the echo floor learned on one voice doesn't fit another)."""
 
-    def __init__(self, reference=None):
+    def __init__(self, reference=None, on_switch=None):
         self.reference = reference     # duplex.Reference, or None
         self.pause = threading.Event()  # set: hold the sentence where it is
         self.paused_at = None           # when the speaker actually went quiet (monotonic), for the stop latency
+        self.source = None              # "neural-en", "neural-hi", "offline-en", "offline-hi"
+        self.on_switch = on_switch
+
+    def use(self, source):
+        if not source or source == self.source:
+            return
+        previous, self.source = self.source, source
+        if previous is not None and self.on_switch is not None:
+            try:
+                self.on_switch(previous, source)
+            except Exception as exc:
+                log.debug("[voice] voice-switch hook failed: %s", exc)
+
+
+PEAK = 20000     # offline voices peak near full scale (David: 31640); the neural ones at 14-20k
+LEVEL = 3000     # ... their voiced level, measured on both (offline 2860-3050, neural 2530-3260)
+
+
+def even_level(samples):
+    """The offline voice at the neural voices' level, its peaks kept clear of clipping (laptop speakers distort there,
+    and the echo canceller, being linear, can't remove distortion)."""
+    import numpy as np
+
+    samples = np.asarray(samples, dtype=np.float32)
+    if not len(samples):
+        return samples.astype(np.int16)
+    frames = samples[: len(samples) // 480 * 480].reshape(-1, 480) if len(samples) >= 480 else samples[None, :]
+    rms = np.sqrt((frames ** 2).mean(axis=1))
+    voiced = rms[rms > 300]
+    gain = LEVEL / float(np.median(voiced)) if len(voiced) else 1.0
+    peak = float(np.abs(samples).max()) * gain
+    if peak > PEAK:
+        gain *= PEAK / peak
+    return np.clip(samples * gain, -32768, 32767).astype(np.int16)
 
 
 class Player:
@@ -120,9 +318,10 @@ class Player:
         self._music = pygame.mixer.music
         self.rate, _, self.channels = pygame.mixer.get_init()
 
-    def play(self, mp3, stop, control=None, text=""):
+    def play(self, mp3, stop, control=None, text="", source=None):
         """Play to the end, or until `stop` is set. Returns False if it was stopped."""
         if control is not None:
+            control.use(source)
             try:
                 sound = self._pygame.mixer.Sound(io.BytesIO(mp3))
             except Exception as exc:  # an mp3 SDL can't decode as a Sound: the plain music player
@@ -131,15 +330,17 @@ class Player:
                 return self.play_sound(sound, stop, control, text)
         return self._play_music(mp3, stop)
 
-    def play_pcm(self, pcm, rate, stop, control=None, text=""):
-        """Play 16-bit mono samples at `rate` (the offline voice, rendered to memory)."""
+    def play_pcm(self, pcm, rate, stop, control=None, text="", source=None):
+        """Play 16-bit mono samples at `rate` (the offline voice, rendered to memory), at the neural voices' level."""
         import numpy as np
 
+        if control is not None:
+            control.use(source)
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32)
         if rate != self.rate and len(samples):
             count = int(len(samples) * self.rate / rate)
             samples = np.interp(np.linspace(0, len(samples) - 1, count), np.arange(len(samples)), samples)
-        samples = samples.astype(np.int16)
+        samples = even_level(samples)
         if self.channels > 1:
             samples = np.repeat(samples[:, None], self.channels, axis=1)
         sound = self._pygame.sndarray.make_sound(np.ascontiguousarray(samples))
@@ -225,20 +426,37 @@ def common_phrases():
     return phrases
 
 
+def spoken_parts(phrases, english_voice):
+    """(text, voice) for each sentence of the phrases, as Voice will say them: Hindi ones in Devanagari by the Hindi
+    voice ("Ho gaya!" -> "हो गया!", hi-IN-MadhurNeural)."""
+    from jarvis import devanagari
+
+    out, seen = [], set()
+    for phrase in phrases:
+        for part in devanagari.plan(phrase):
+            voice = hindi_voice() if part.lang == "hi" else english_voice
+            if (part.text, voice) not in seen and len(part.text) <= CACHE_MAX_CHARS:
+                seen.add((part.text, voice))
+                out.append((part.text, voice))
+    return out
+
+
 def pregenerate(engine, phrases=None, busy=lambda: False):
     """Download the common phrases that aren't cached yet (background thread at startup). Waits while Jarvis is
     speaking (`busy`), so live sentences don't queue behind it. Returns how many were downloaded."""
     made = 0
-    for text in phrases if phrases is not None else common_phrases():
+    for text, voice in spoken_parts(phrases if phrases is not None else common_phrases(), engine.voice):
         while busy():
             time.sleep(0.2)
         if not engine.available:
             break
-        if cache_path(text, engine.voice, engine.rate).exists():
+        if cache_path(text, voice, engine.rate).exists():
             continue
         try:
-            engine.synth(text)
+            engine.synth(text) if voice == engine.voice else engine.synth(text, voice=voice)
             made += 1
+        except Unsayable:
+            continue
         except Exception:
             break
     if made:

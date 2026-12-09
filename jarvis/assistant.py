@@ -420,6 +420,13 @@ class Assistant:
         mic = getattr(self.voice, "mic", None)
         return getattr(mic, "frames", 0) if mic is not None else 0
 
+    def _tts_stats(self):
+        stats = getattr(self.voice, "tts_stats", None)
+        try:
+            return stats() if callable(stats) else ""
+        except Exception:
+            return ""
+
     def heartbeat(self, force=False):
         """Every HEARTBEAT_SECONDS while idle: what it's waiting for, how much audio is arriving, mic restarts."""
         now = time.monotonic()
@@ -436,7 +443,8 @@ class Assistant:
                 + (f" (last {last[0]:%H:%M:%S}: {last[1]})" if last else "")
                 + (" | conversation mode" if self.conversation else "")
                 + (f" | wake checks sent today {checks['count']}" if (checks := getattr(self.voice, "clip_checks", None))
-                   and checks.get("count") else ""))
+                   and checks.get("count") else "")
+                + (f" | neural voice this hour: {stats}" if (stats := self._tts_stats()) else ""))
         log.info(line)
         return line
 

@@ -208,11 +208,11 @@ def test_chat_remembers_10_turns(chat, friend):
 
 # ---------------------------------------------------------------- language matching
 def test_language_rule_in_every_prompt(ai_router, friend):  # noqa: F811
-    rule = "English question -> English answer; Hinglish -> Hinglish; Hindi (Devanagari) -> Hinglish"
+    rule = "English question -> English answer; Hinglish or Hindi -> Hinglish. In Hinglish: Write Hindi words in Devanagari"
     assert rule in ai.system_prompt() and rule in persona.ai_style()
     ai_router.append(tool_call("reply", text="Sure! Recursion is a function calling itself."))
     handle(make_ctx(), "what's a good name for a cat")
-    assert "match their language (English, or Hinglish in Roman letters)" in routing_prompt(ai_router)
+    assert "atch their language (English, or Hinglish: Hindi words in Devanagari)" in routing_prompt(ai_router)
     from jarvis.skills import browse as b
 
     system, _ = b.answer_prompt("aaj sona kitne ka hai", {"query": "q", "at": "now", "provider": "ddgs",

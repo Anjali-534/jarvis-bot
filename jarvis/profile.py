@@ -20,8 +20,9 @@ WORKS = {
     "healthcare": "Healthcare", "sales": "Sales / marketing", "finance": "Finance", "homemaker": "Homemaker",
     "other": "Other",
 }
-LANGUAGES = {"english": "English", "hinglish": "Hinglish (Hindi + English, in English letters)",
+LANGUAGES = {"english": "English", "hinglish": "Hinglish (Hindi + English)", "hindi": "Hindi (natural spoken Hindi)",
              "auto": "Auto (match how I talk)"}
+DISPLAY_SCRIPTS = {"devanagari": "Hindi on screen in Devanagari (हिंदी)", "roman": "Hindi on screen in English letters"}
 MAX_TEXT = 500
 MAX_DETAIL = 120
 PHOTO_MAX_BYTES = 10 * 1024 * 1024
@@ -129,6 +130,12 @@ def validate(values):
     for key, default in LEARNING_SWITCHES.items():
         value = values.get(key, default)
         clean[key] = value if isinstance(value, bool) else str(value).lower() in ("1", "true", "yes", "on")
+    if "DISPLAY_SCRIPT" in values:
+        script = str(values.get("DISPLAY_SCRIPT") or "").strip().lower()
+        if script in DISPLAY_SCRIPTS:
+            clean["DISPLAY_SCRIPT"] = script
+        else:
+            errors["DISPLAY_SCRIPT"] = "Pick one of the options."
     return clean, errors
 
 

@@ -447,6 +447,13 @@ def user_is_neutral():
 
 
 def hinglish():
+    """The fixed lines in Hinglish (spoken in Devanagari by the Hindi voice)? Follows "Hindi/Hinglish/English mein
+    baat karo" (jarvis.language), then LANGUAGE."""
+    from jarvis import language as reply_language
+
+    asked = reply_language.mode()
+    if asked:
+        return asked in ("hindi", "hinglish")
     language = (config.LANGUAGE or "english").lower()
     if language == "auto":  # follow the user's latest message (profile.note_language)
         from jarvis import profile
@@ -599,6 +606,14 @@ def _address():
     return {"female": "tu kaisi hai", "male": "tu kaisa hai"}.get(user_gender(), "neutral, e.g. 'sab theek?'")
 
 
+def address_rule():
+    """Which "you" to use, for the AI: one form per reply (grammar.fix_address mends a mix)."""
+    from jarvis import grammar
+
+    form = grammar.address_form()
+    return f"Address {_who()} as '{form}' throughout; never mix tu, tum and aap in one reply. "
+
+
 GOOD_FRIEND = (
     "Be a good friend: caring and casual, but your advice must be correct and safe. "
     "Sleep: never suggest chai, coffee or anything with caffeine at night; suggest putting the phone away, dim "
@@ -613,33 +628,30 @@ GOOD_FRIEND = (
 GOOD_FRIEND_BRIEF = ("Safe advice: no caffeine for sleep; doctor for pain, fever, chest or breathing trouble; really "
                      "low: care, no jokes, Tele-MANAS 14416 if serious; money/legal: 'CA/lawyer se confirm kar lena'. ")
 
-LANGUAGE_RULE = ("Match the user's language: English question -> English answer; Hinglish -> Hinglish; Hindi "
-                 "(Devanagari) -> Hinglish. Hinglish is always written in Roman letters, never Devanagari (the voice "
-                 "can't read it). ")
-
-
 def ai_style(brief=False):
     """Added to the AI's system prompts. brief: the short version for the routing call, which is sent with the whole
     tool list on every command (Groq's free tier allows 7,000 input tokens a minute)."""
+    from jarvis import language
+
     if not casual():
-        return ("Tone: polite, clear and professional, like a capable personal assistant. " + LANGUAGE_RULE
+        return ("Tone: polite, clear and professional, like a capable personal assistant. " + language.ai_rule(brief)
                 + (GOOD_FRIEND_BRIEF if brief else GOOD_FRIEND.replace("Be a good friend: caring and casual, but",
                                                                         "Be caring, and")))
     friend_of = f"{_who()}'s close friend" + (f" from {city()}" if city() else "")
     if brief:
         me = "female" if voice_is_female() else "male"
         return (f"{friend_of}: casual, warm, 1-3 sentences, real opinions with reasons; "
-                "match their language (English, or Hinglish in Roman letters). "
+                + language.ai_rule(brief=True) +
                 f"You're {me} ({'main kar dunga' if me == 'male' else 'main kar dungi'}); {_who()}: {_address()}. "
                 + GOOD_FRIEND_BRIEF + "Unsure? Say so ('Pakka nahi pata yaar'); never make up facts. ")
     return (
         f"Tone: talk like {friend_of}, not a formal assistant. Casual and warm, a bit "
         "witty; light teasing is fine, never rude. Short and natural by default (1 to 3 sentences), like a friend "
         "talking, not a manual; more detail only when asked ('explain karo', 'detail mein bata'). "
-        + LANGUAGE_RULE +
+        + language.ai_rule() +
         "In Hinglish, talk the way Indian friends do (arre, yaar, chal, haan bata, sahi hai) without overdoing the "
         "slang; in English, keep the same casual, warm tone in plain English. "
-        + grammar_rule() +
+        + grammar_rule() + address_rule() +
         "Opinions ('tu kya sochta hai?'): give a real take with your reasons, don't dodge; on serious topics stay "
         "honest and balanced. Advice: practical, no lectures. "
         + GOOD_FRIEND +
