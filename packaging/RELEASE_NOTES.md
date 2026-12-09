@@ -1,6 +1,13 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.3.3: proper Hindi
+### What's new in 1.3.4: feelings, a livelier voice, and songs
+- **It gets your tone.** Praise, a scolding ("kya bakwas kar raha hai", "useless"), a taunt ("waah, kya kaam kiya hai", "haan haan, tu toh genius hai"), teasing or "sorry yaar", in English or Hinglish, typed or spoken in Hindi. Taunts are taken as taunts, never with a "thank you".
+- **It reacts like a friend, within limits.** Scolded after a mistake, it owns it and fixes it right away, and remembers the fix for next time. If it did what you asked, it calmly says so. Taunted, it jokes back and helps. Praised, it's happy; after "sorry", it's straight back to normal. The feeling fades within a few turns. It never refuses or slows a task, never guilt-trips, sulks or insults you, and when you're stressed it looks after you instead. Asked "do you really feel?", it says honestly that it's an AI.
+- **Its voice follows the feeling**, subtly: softer and slower when hurt, quicker and brighter when excited. At most one small sound per reply: a soft sigh, a short laugh, an "Arre!".
+- **It sings.** "Gaana suna", "ek lori suna", "Monday pe gaana bana", "happy birthday gaa mere liye": short original songs on a melody, over a backing tune made on your laptop. It never sings existing songs ("Kesariya gaa" gets an offer to play it on YouTube instead). "Ek aur", "fast wala", "sad wala"; "ruk" stops it. It's honest that it's no singer.
+- "Hmm..." now uses the Hindi voice when Jarvis is talking Hindi or Hinglish, and a sentence the online voice occasionally sends back silent is asked for once more instead of switching to the robot voice.
+
+### Also new in 1.3.3: proper Hindi
 - **Hindi in a Hindi voice.** Hindi sentences are now spoken by Microsoft's Hindi voice (Madhur, male, or Swara with a female voice), from Devanagari. They no longer come out in an English accent. English sentences keep the English voice, chosen sentence by sentence and never switched halfway through. Replies show in Devanagari on screen; *Display script* on the Profile page of Settings can switch that to English letters.
 - **Talk in the language you want.** "Hindi mein baat karo" (or "proper Hindi", "pure Hindi") gets natural spoken Hindi, the way friends talk, not textbook Hindi, until you say "English mein bolo" or "Hinglish mein baat karo". "Hamesha Hindi mein baat karna" makes it permanent. Time, date, "notepad kholo" and jokes come in Hindi too.
 - **"Is baat ko Hindi mein bata"** says the last answer again in Hindi, with the same meaning, not a summary.
@@ -64,7 +71,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.3.3.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup-1.3.4.exe** below and run it. It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 
