@@ -1,6 +1,15 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.3.4: feelings, a livelier voice, and songs
+### What's new in 1.4.0: a chat window that reads photos and documents
+- **Type to Jarvis.** Open the chat window from the tray (**Open chat**), with **Ctrl+Alt+Space**, or with `Jarvis.exe --chat`. It's the same Jarvis: typing and talking share one conversation, the same memory, mood and jokes, and what you say out loud shows up in the chat too. Replies appear sentence by sentence as he speaks them. A mic button listens like "Hey Jarvis", a speaker button mutes him, and the top bar shows Listening, Thinking or Speaking. Past chats are in the sidebar. Light and dark mode; it fits a small laptop window too.
+- **Show him a photo.** Attach, drag in or paste (Ctrl+V) a png, jpg or webp and ask "what's in this?", "read the text", "explain this diagram" or "solve this".
+- **Hand him a document.** pdf, docx, pptx, xlsx, csv, txt or md: "summarise this", "key points", or any question. Long files are read in pieces, and he tells you when he only read part ("I only read pages 1 to 40 of 95"). Scanned pages are read by the AI, or by Windows' own offline text recognition (Hindi too, once you add Windows' Hindi OCR; the window tells you how).
+- **Your files stay yours.** The window only works on this laptop. Files are read on your PC and kept in Jarvis's data folder, deleted after 7 days or whenever you click *Delete all*. Before anything from a file goes to Groq or Gemini, a card asks: *Send this time*, *Always send*, or *Keep it local*.
+- **Settings in the window:** roasts on/off, serious mode, Hinglish or English, friend or professional, voice on/off, speak replies to typed messages, open the window when Jarvis starts.
+- **A personality you can edit.** Friend mode's personality lives in one file (`jarvis/personality.txt`): answer first and completely, short spoken sentences, polite. Now and then a light roast (about one reply in four), never about anything serious, never when you're low, and never about anything inside your files. "Roast off", "roast on", "serious mode", "roast me".
+- **Steadier answers.** If the connection drops or the AI is busy, Jarvis tries again once, then the other AI. If a reply breaks off half-way, the other AI finishes it from where it stopped, so the end of the answer isn't lost. Replies start with the answer itself, not "Sure, let me summarise that". When he isn't sure about something online, he offers to look it up by voice.
+
+### Also new in 1.3.4: feelings, a livelier voice, and songs
 - **It gets your tone.** Praise, a scolding ("kya bakwas kar raha hai", "useless"), a taunt ("waah, kya kaam kiya hai", "haan haan, tu toh genius hai"), teasing or "sorry yaar", in English or Hinglish, typed or spoken in Hindi. Taunts are taken as taunts, never with a "thank you".
 - **It reacts like a friend, within limits.** Scolded after a mistake, it owns it and fixes it right away, and remembers the fix for next time. If it did what you asked, it calmly says so. Taunted, it jokes back and helps. Praised, it's happy; after "sorry", it's straight back to normal. The feeling fades within a few turns. It never refuses or slows a task, never guilt-trips, sulks or insults you, and when you're stressed it looks after you instead. Asked "do you really feel?", it says honestly that it's an AI.
 - **Its voice follows the feeling**, subtly: softer and slower when hurt, quicker and brighter when excited. At most one small sound per reply: a soft sigh, a short laugh, an "Arre!".
@@ -71,7 +80,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.3.4.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup-1.4.0.exe** below and run it. It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 
