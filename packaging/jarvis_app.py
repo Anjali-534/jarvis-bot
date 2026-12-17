@@ -1,6 +1,7 @@
 """Jarvis.exe: the entry point of the installed app (PyInstaller builds this file).
 
     Jarvis.exe                 the tray app (the setup wizard first, the first time)
+    Jarvis.exe --chat          the tray app, and the chat window (or just the window, if Jarvis is running)
     Jarvis.exe --settings      the Settings window
     Jarvis.exe --setup         the setup wizard
     Jarvis.exe --selftest OUT  check the bundle works (no Python needed) and write a JSON report to OUT
@@ -101,6 +102,16 @@ def selftest(out):
     check("send2trash", lambda: __import__("send2trash").__name__)
     check("win11toast", lambda: __import__("win11toast").__name__)
     check("pystray", lambda: __import__("pystray").__name__)
+    # the chat window: its page, and reading documents and pictures
+    check("chat_page", lambda: (config.BASE_DIR / "jarvis" / "frontend" / "static" / "index.html").stat().st_size)
+    check("chat_font", lambda: (config.BASE_DIR / "jarvis" / "frontend" / "static" / "fonts" /
+                                "PlusJakartaSans.ttf").stat().st_size)
+    check("pypdf", lambda: __import__("pypdf").__version__)
+    check("pypdfium2", lambda: __import__("pypdfium2").PdfDocument.__name__)
+    check("docx", lambda: __import__("docx").Document(None).core_properties is not None)  # needs its template
+    check("pptx", lambda: len(__import__("pptx").Presentation().slide_layouts))            # ...and its template
+    check("openpyxl", lambda: __import__("openpyxl").__version__)
+    check("ocr", lambda: __import__("jarvis.frontend.ocr", fromlist=["x"]).available())
     check("faster_whisper_absent", lambda: __import__("importlib.util").util.find_spec("faster_whisper") is None)
     check("tts_cache_seeded", lambda: (seed_data(), len(list(config.TTS_CACHE_DIR.glob("*.mp3"))))[1])
 

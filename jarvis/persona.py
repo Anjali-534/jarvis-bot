@@ -335,6 +335,31 @@ PHRASES = {
         PROFESSIONAL: ["Give me a second, I'm a little busy. Please ask me again."],
         FRIEND: ["Ek second yaar, thoda busy hoon, dobara bolna", "Ek sec yaar, abhi thoda busy hoon. Phir se bolna?"],
     },
+    # ---------------------------------------------------------------- files shared in the chat window
+    "partial_read": {  # a long document: said after the answer, so it's never missed
+        PROFESSIONAL: ["Note: I only read {read} of {total}."],
+        FRIEND: ["Waise maine sirf {read} padha, poora {total} nahi.", "Bata doon, maine bas {read} padha, {total} mein se."],
+    },
+    "local_only": {  # sending files to the AI is off (or declined): read out what local reading found
+        PROFESSIONAL: ["Without sending it to the AI I can only read out its text: {text}"],
+        FRIEND: ["AI ko bheje bina main bas iska text padh sak{ta} hoon: {text}"],
+    },
+    "ocr_fallback": {  # the vision model couldn't answer: Windows OCR read the text instead
+        PROFESSIONAL: ["The AI couldn't look at it right now, but I read the text myself: {text}"],
+        FRIEND: ["AI abhi busy hai, par maine khud padha: {text}"],
+    },
+    "local_only_empty": {
+        PROFESSIONAL: ["Without sending it to the AI, I couldn't read any text in it on my own."],
+        FRIEND: ["AI ko bheje bina isme se koi text nahi mila yaar."],
+    },
+    "file_gone": {
+        PROFESSIONAL: ["That file isn't here any more. Please upload it again."],
+        FRIEND: ["Wo file ab nahi hai yaar, ek baar phir upload kar de."],
+    },
+    "file_unreadable": {
+        PROFESSIONAL: ["I couldn't read that file. It may be damaged or protected with a password."],
+        FRIEND: ["Ye file nahi khuli yaar. Shayad kharab hai ya password lock hai."],
+    },
     "ai_trouble": {  # 5xx
         PROFESSIONAL: ["The AI service is having problems right now. Please try again in a bit."],
         FRIEND: ["AI service mein abhi kuch gadbad hai yaar. Thodi der mein try karein?",

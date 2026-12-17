@@ -189,6 +189,7 @@ python main.py --no-wake  # voice, every phrase is a command
 python main.py --text     # type commands (wake word not needed)
 python main.py --mute     # print replies instead of speaking
 python main.py --timing   # print how long each step of every turn took
+python main.py --chat     # also open the chat window: type, photos, documents (see COMMANDS.md)
 python -m jarvis.benchmark  # compare Google vs Whisper speech-to-text on your recorded samples
 python -m pytest -q       # run the offline tests
 ```

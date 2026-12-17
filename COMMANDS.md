@@ -35,6 +35,17 @@ If a reply takes more than about a second, Jarvis says a quick "Hmm..." or "Acha
 
 **Stop:** "goodbye", "exit", "turn off Jarvis", or press **Ctrl+C**.
 
+## Chat window (type, photos, documents)
+Open it from the tray menu (**Open chat**), or start Jarvis with `python main.py --chat` / `Jarvis.exe --chat` (if Jarvis is already running, that just opens the window). It opens as its own app window (Edge or Chrome, no tabs), or in your browser if neither is found. The address works only on this laptop and only while this Jarvis runs.
+
+- **Same Jarvis:** typing and talking share one conversation, the same roasts, mood and memory. What you say out loud shows up in the chat too. Replies appear sentence by sentence as he speaks them.
+- **Mic button:** listens right away, like saying "Hey Jarvis". **Speaker button:** mutes his voice (replies still show). The status under the title says Listening, Thinking or Speaking.
+- **Photos** (png, jpg, webp, up to 10 MB): attach, drag in, or paste (Ctrl+V). Ask "what's in this?", "read the text", "explain this diagram", "solve this".
+- **Documents** (pdf, docx, pptx, xlsx, csv, txt, md, up to 25 MB): "summarise this", "key points", or any question. Long files are read in pieces; he tells you when he only read part ("I only read pages 1 to 40 of 95"). Scanned PDFs and photos of text are read by the vision model, or by Windows' offline OCR.
+- **Before anything is sent** to Groq or Gemini, a card asks: *Send this time*, *Always send*, or *Keep it local* (then he can only read the text out). Change it in Settings, Files, or with `UPLOAD_SEND=ask|always|never`.
+- **Settings:** roasts, serious mode, Hinglish or English, friend or professional, voice, dark mode, clear history, delete uploads. Past chats are in the sidebar.
+- Files stay in the data folder's `uploads` (deleted after `UPLOAD_KEEP_DAYS`, 7 by default, or with Settings, Delete all). Chats are in `chats`. Turn the window off with `FRONTEND=false`; the port is `FRONTEND_PORT` (8765, or any free one).
+
 ## From your phone (Telegram)
 Set `TELEGRAM_BOT_TOKEN` (from @BotFather), send `/start` to your bot, then send back the 6-digit code shown on the laptop. Only that one chat can control Jarvis.
 - Text any command or question, exactly as you'd say it: "open chrome", "volume 30", "Dhruv ka birthday kab hai?", "petrol price today", or just chat. Replies come back as text.

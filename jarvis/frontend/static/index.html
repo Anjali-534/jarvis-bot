@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Jarvis</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- ============ sidebar: past chats ============ -->
+  <aside class="sidebar" id="sidebar" aria-label="Chats">
+    <div class="brand">
+      <div class="avatar avatar-lg" aria-hidden="true"><span class="eye"></span><span class="eye"></span></div>
+      <div>
+        <div class="brand-name" id="brand-name">Jarvis</div>
+        <div class="brand-sub">your desk buddy</div>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-block" id="new-chat" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> New chat
+    </button>
+    <div class="side-label">Chats</div>
+    <nav class="chat-list" id="chat-list"></nav>
+    <div class="side-foot">
+      <button class="btn btn-ghost btn-block" id="open-settings" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        Settings
+      </button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <!-- ============ the chat ============ -->
+  <main class="chat" id="chat">
+    <header class="topbar">
+      <button class="icon-btn only-mobile" id="menu" type="button" aria-label="Chats">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+      </button>
+      <div class="title-wrap">
+        <div class="title" id="chat-title">New chat</div>
+        <div class="status" id="status" data-state="idle" role="status" aria-live="polite">
+          <span class="status-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="status-text" id="status-text">Ready</span>
+        </div>
+      </div>
+      <button class="icon-btn" id="voice" type="button" aria-pressed="true" title="Jarvis's voice: on">
+        <svg class="when-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+        <svg class="when-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6M16 9l6 6"/></svg>
+        <span class="sr-only">Mute or unmute Jarvis</span>
+      </button>
+      <button class="mic-btn" id="mic" type="button" title="Talk to Jarvis (like saying Hey Jarvis)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <span class="sr-only">Talk</span>
+      </button>
+    </header>
+
+    <section class="messages" id="messages" aria-live="polite">
+      <div class="empty" id="empty">
+        <div class="avatar avatar-xl" aria-hidden="true"><span class="eye"></span><span class="eye"></span></div>
+        <h1>Haan, bolo!</h1>
+        <p>Type, tap the mic, or drop a photo or document here. I'll read it right here on your laptop.</p>
+        <div class="suggestions" id="suggestions">
+          <button type="button" class="chip">What's the weather today?</button>
+          <button type="button" class="chip">Tell me a joke</button>
+          <button type="button" class="chip">Explain photosynthesis simply</button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="composer" id="composer">
+      <div class="asking" id="asking" hidden>Jarvis asked you something: type your answer.</div>
+      <div class="typing" id="typing" hidden><span class="dots"><i></i><i></i><i></i></span><span id="typing-text"></span></div>
+      <div class="file-tray" id="file-tray"></div>
+      <form class="composer-row" id="form" autocomplete="off">
+        <button class="icon-btn attach" id="attach" type="button" title="Add a photo or document">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg>
+          <span class="sr-only">Attach</span>
+        </button>
+        <input type="file" id="file-input" multiple hidden
+               accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.pptx,.xlsx,.txt,.md,.csv">
+        <textarea id="input" rows="1" placeholder="Message Jarvis..." aria-label="Message"></textarea>
+        <button class="send-btn" id="send" type="submit" title="Send" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+          <span class="sr-only">Send</span>
+        </button>
+      </form>
+      <div class="hint">Files stay on this laptop. I ask before anything goes to the AI.</div>
+    </footer>
+  </main>
+
+  <!-- ============ settings ============ -->
+  <aside class="panel" id="settings" hidden aria-label="Settings">
+    <div class="panel-head">
+      <h2>Settings</h2>
+      <button class="icon-btn" id="close-settings" type="button" aria-label="Close settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <div class="group">
+        <div class="group-title">How he talks</div>
+        <label class="row"><span><b>Roasts</b><small>A light joke now and then, never on serious stuff</small></span>
+          <input type="checkbox" class="switch" data-setting="roast"></label>
+        <label class="row"><span><b>Serious mode</b><small>No jokes or roasts for now</small></span>
+          <input type="checkbox" class="switch" data-setting="serious"></label>
+        <div class="row"><span><b>Language</b></span>
+          <div class="seg" data-setting="language">
+            <button type="button" data-value="hinglish">Hinglish</button><button type="button" data-value="english">English</button>
+          </div></div>
+        <div class="row"><span><b>Personality</b></span>
+          <div class="seg" data-setting="personality">
+            <button type="button" data-value="friend">Friend</button><button type="button" data-value="professional">Professional</button>
+          </div></div>
+        <label class="row"><span><b>Voice</b><small>Speak replies out loud</small></span>
+          <input type="checkbox" class="switch" data-setting="voice"></label>
+      </div>
+      <div class="group">
+        <div class="group-title">Files</div>
+        <div class="row column"><span><b>Send file content to the AI</b><small>Groq and Gemini answer questions about files. "Never" keeps them on this laptop: I can only read the text out.</small></span>
+          <div class="seg" data-setting="upload_send">
+            <button type="button" data-value="ask">Ask me</button><button type="button" data-value="always">Always</button><button type="button" data-value="never">Never</button>
+          </div></div>
+        <div class="row"><span><b>Uploaded files</b><small id="upload-count">None</small></span>
+          <button class="btn btn-soft" id="delete-uploads" type="button">Delete all</button></div>
+      </div>
+      <div class="group">
+        <div class="group-title">This window</div>
+        <label class="row"><span><b>Dark mode</b></span>
+          <input type="checkbox" class="switch" id="dark"></label>
+        <div class="row"><span><b>Chat history</b><small>Past chats and what he remembers of this conversation</small></span>
+          <button class="btn btn-danger" id="clear-history" type="button">Clear</button></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="drop" id="drop" hidden>
+    <div class="drop-card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+      <div>Drop it, I'll have a look</div>
+      <small>Photos (png, jpg, webp) and documents (pdf, docx, pptx, xlsx, csv, txt, md)</small>
+    </div>
+  </div>
+
+  <div class="modal" id="consent" hidden role="dialog" aria-modal="true" aria-labelledby="consent-title">
+    <div class="modal-card">
+      <div class="modal-icon" aria-hidden="true">!</div>
+      <h3 id="consent-title">Send this to the AI?</h3>
+      <p id="consent-text"></p>
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="consent-once" type="button">Send this time</button>
+        <button class="btn btn-soft" id="consent-always" type="button">Always send</button>
+        <button class="btn btn-ghost" id="consent-no" type="button">Keep it local</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="confirm" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card">
+      <h3 id="confirm-title">Are you sure?</h3>
+      <p id="confirm-text"></p>
+      <div class="modal-actions">
+        <button class="btn btn-danger" id="confirm-yes" type="button">Yes, delete</button>
+        <button class="btn btn-ghost" id="confirm-no" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+</div>
+</body>
+</html>

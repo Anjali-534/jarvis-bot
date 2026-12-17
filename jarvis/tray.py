@@ -78,6 +78,7 @@ class TrayApp:
             item("Profile...", self.on_settings),
             menu.SEPARATOR,
             item("Wake up", self.on_wake, default=True),
+            item("Open chat", self.on_open_chat, visible=lambda _: bool(getattr(config, "FRONTEND", True))),
             item("Stop talking", self.on_stop_talking, visible=lambda _: self.speaking()),
             item("Sleep", self.on_sleep),
             item(lambda _: "Unmute mic" if self.assistant and self.assistant.mic_muted else "Mute mic", self.on_mute),
@@ -131,7 +132,12 @@ class TrayApp:
             if getattr(self.voice, "text_mode", False):
                 log.warning("[tray] No microphone found; voice is off until one is connected.")
                 self.set_status("Muted")
-                notify.toast(config.ASSISTANT_NAME, "No microphone found. Connect one and choose Restart.")
+                notify.toast(config.ASSISTANT_NAME, "No microphone found. Connect one and choose Restart. "
+                                                    "You can still type to me: tray menu, Open chat.")
+                from jarvis.frontend import server
+                from jarvis.router import Context
+
+                server.start(Context(self.voice))  # typing still works without a mic
                 return
             from jarvis.assistant import Supervisor
 
@@ -165,6 +171,13 @@ class TrayApp:
     def on_wake(self, *_):
         if self.assistant:
             self.assistant.wake()
+
+    def on_open_chat(self, *_):
+        """The chat window (typing, photos and documents), in its own app window."""
+        from jarvis.frontend import server
+
+        if not server.open_window():
+            notify.toast(config.ASSISTANT_NAME, "The chat window isn't ready yet. Try again in a few seconds.")
 
     def speaking(self):
         voice = getattr(self.assistant, "voice", None) if self.assistant else None
@@ -348,11 +361,18 @@ def main():
     profile.migrate_env()  # the name used to live in .env: settings.json (the Profile) holds it now
     import jarvis.skills  # noqa: F401  (register skills)
 
+    from jarvis.frontend import server as chat_window
+
+    wants_chat = "--chat" in sys.argv
     instance = SingleInstance()
     if not instance.acquire():
+        if wants_chat and chat_window.open_window(chat_window.saved_url()):  # Jarvis.exe --chat: its window
+            return 0
         reached = instance.signal_existing()
         log.info("[tray] already running (signalled: %s); exiting", reached)
         return 0
+    if wants_chat:
+        chat_window.open_on_start()
     if first_run_setup(instance):
         return 0  # the wizard saved settings and started a fresh copy that reads them
     log.info("[tray] %s starting in the tray", config.ASSISTANT_NAME)

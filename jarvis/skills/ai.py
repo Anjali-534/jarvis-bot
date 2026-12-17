@@ -234,9 +234,14 @@ def _gemini_request(payload, stream=False, model=None, key=None):
     return send(_gemini_url(stream, model), payload, headers=_gemini_headers(key), timeout=config.AI_TIMEOUT)
 
 
-def _gemini_body(system, history, command, max_tokens, model=None):
+def _gemini_body(system, history, command, max_tokens, model=None, images=None):
     payload = gemini_payload(system, history, command)
     payload["generationConfig"]["maxOutputTokens"] = max_tokens
+    if images:  # [(mime, bytes)]: the pictures go with the last user message, before its text
+        import base64
+
+        payload["contents"][-1]["parts"][:0] = [
+            {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}} for mime, data in images]
     if "2.5-flash" in (model or config.AI_MODEL):  # don't spend the short token budget on hidden "thinking"
         payload["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
     return payload
@@ -289,9 +294,9 @@ def _sse_events(response, end=None):
             continue
 
 
-def stream_gemini(system, history, command, max_tokens=SHORT_TOKENS, model=None, key=None):
-    """Returns (status, text chunks) or (status, error body)."""
-    response = _gemini_request(_gemini_body(system, history, command, max_tokens, model), stream=True,
+def stream_gemini(system, history, command, max_tokens=SHORT_TOKENS, model=None, key=None, images=None):
+    """Returns (status, text chunks) or (status, error body). images: [(mime, bytes)] to look at (vision)."""
+    response = _gemini_request(_gemini_body(system, history, command, max_tokens, model, images), stream=True,
                                model=model, key=key)
     if response.status_code >= 400:
         return response.status_code, getattr(response, "text", "") or ""
@@ -319,9 +324,16 @@ def stream_gemini(system, history, command, max_tokens=SHORT_TOKENS, model=None,
 
 
 # ---------------------------------------------------------------- OpenAI-compatible (Groq, OpenAI...)
-def _openai_body(system, history, command, max_tokens, stream=False):
-    messages = [{"role": "system", "content": system}, *history, {"role": "user", "content": command}]
-    body = {"model": config.AI_MODEL, "messages": messages, "temperature": 0.6, "max_tokens": max_tokens}
+def _openai_body(system, history, command, max_tokens, stream=False, images=None, model=None):
+    content = command
+    if images:  # [(mime, bytes)]: OpenAI-style image parts (Groq's qwen3.x reads images)
+        import base64
+
+        content = [{"type": "text", "text": command}] + [
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(data).decode()}"}}
+            for mime, data in images]
+    messages = [{"role": "system", "content": system}, *history, {"role": "user", "content": content}]
+    body = {"model": model or config.AI_MODEL, "messages": messages, "temperature": 0.6, "max_tokens": max_tokens}
     if config.AI_REASONING_EFFORT:  # reasoning models (Groq gpt-oss / qwen3): keep thinking short or off
         body["reasoning_effort"] = config.AI_REASONING_EFFORT
     if stream:
@@ -343,9 +355,10 @@ def ask_openai(system, history, command, max_tokens=SHORT_TOKENS):
     return 200, response.json()["choices"][0]["message"]["content"] or ""
 
 
-def stream_openai(system, history, command, max_tokens=SHORT_TOKENS):
+def stream_openai(system, history, command, max_tokens=SHORT_TOKENS, images=None, model=None):
     response = http.post_stream(f"{config.AI_BASE_URL}/chat/completions",
-                                _openai_body(system, history, command, max_tokens, stream=True),
+                                _openai_body(system, history, command, max_tokens, stream=True, images=images,
+                                             model=model),
                                 headers=_openai_headers(), timeout=config.AI_TIMEOUT)
     budget.note(response)
     if response.status_code >= 400:
@@ -550,18 +563,19 @@ def alternating():
     return config.AI_ALTERNATE and has_backup()
 
 
-def failover(main, backup, what="chat"):
+def failover(main, backup, what="chat", backup_first=False):
     """Call main(); if it fails in a way the backup might not (rate limit, 5xx, timeout, key or model error),
     call backup() once. Each returns (status, result). After a daily-limit 429, backup() goes first until
     midnight IST (main() is still tried if the backup fails). With AI_ALTERNATE, calls take turns: Groq, then
     Gemini, then Groq... (each still falls over to the other). Raises BothFailed if neither answers.
+    backup_first: try the backup first this time (files and pictures: Gemini has far more room per minute).
     """
     if not has_backup():
         _answered["last"] = "main"
         return main()
     sticky = backup_until()
     limited = []  # one True/False per failure: was it a rate limit?
-    first_backup = sticky or budget.low()  # Groq's minute is nearly used up: Gemini first
+    first_backup = sticky or budget.low() or backup_first  # Groq's minute nearly used up (or a file): Gemini first
     if alternating() and not first_backup:
         first_backup = _turn["next"] % 2 == 1
         _turn["next"] += 1
@@ -577,7 +591,8 @@ def failover(main, backup, what="chat"):
             limited.append(False)
             continue
         if status < 400:
-            _answered_by(which)
+            if not backup_first:  # Gemini first on purpose (a file) isn't a switch to announce
+                _answered_by(which)
             _answered["last"] = which
             return status, result
         body = result if isinstance(result, str) else ""
@@ -767,8 +782,10 @@ def _no_ai_key(ctx, command):
 
 
 @fallback
-def ai(ctx, command, match=None):
-    if not config.AI_API_KEY:
+def ai(ctx, command, match=None, attach=None):
+    """attach: files shared in the chat window (jarvis.frontend.answer.Attachment): its own system note, its own
+    streams (Gemini first, with the pictures or the document text), and a short label for the history."""
+    if not config.AI_API_KEY and attach is None:
         return _no_ai_key(ctx, command)
     busy = ctx.state.pop("ai_busy", False)
     if ctx.state.pop("ai_down", None) == command:  # the AI router just tried both for this command: don't wait
@@ -779,13 +796,16 @@ def ai(ctx, command, match=None):
 
     system = (system_prompt() + memory.context_for(command) + _learned(command) + (f" {summary}." if summary else "")
               + mood.prompt_for(ctx, command) + roast.prompt_for(ctx)
+              + (attach.system if attach else "")
               + language.closing_rule(persona.nickname()))  # last on purpose: "reply in Roman Hinglish"
     from jarvis import timing
 
     timing.add_tokens("chat", _tokens(system) + sum(_tokens(m["content"]) for m in recent) + _tokens(command), True)
-    spoken, tokens, opened = [], max_tokens_for(command), False
+    spoken, tokens, opened = [], attach.max_tokens(command) if attach else max_tokens_for(command), False
+    first = attach.stream if attach else stream
+    again = attach.stream_again if attach else stream_again
     try:
-        status, chunks = stream(system, recent, command, tokens)
+        status, chunks = first(system, recent, command, tokens)
         for attempt in (1, 2):
             if status >= 400:
                 log.warning("[ai] HTTP %s: %s", status, chunks[:300])
@@ -803,11 +823,11 @@ def ai(ctx, command, match=None):
                         continue
                     from jarvis import intent
 
-                    if intent.says_no_internet(text):  # never "I can't search the internet": look it up instead
+                    if attach is None and intent.says_no_internet(text):  # never "I can't search": look it up
                         if intent.reroute_to_web(ctx, command) or spoken:
                             return ""  # the web search answered (or part of a reply was already spoken)
                         return None
-                    if not spoken and intent.says_cant_text(text):  # "main delete nahi kar sakta": Jarvis can
+                    if attach is None and not spoken and intent.says_cant_text(text):  # "delete nahi kar sakta"
                         handled = intent.reroute_capable(ctx, command, said=text)
                         if handled:
                             return ""
@@ -829,7 +849,7 @@ def ai(ctx, command, match=None):
                 if exc.too_long:
                     tokens = DETAIL_TOKENS
                 opened = False
-                status, chunks = stream_again(system, recent, command, tokens)
+                status, chunks = again(system, recent, command, tokens)
                 if status == 429:
                     return persona.line("rate_limited")
     except BothFailed as exc:
@@ -856,9 +876,11 @@ def ai(ctx, command, match=None):
         heard = [s for s in spoken if (was_played(s) if callable(was_played) else False) or s in played
                  or speakable(s) in played or speakable(s, True) in played]
         reply = " ".join(heard + ([cut + "..."] if cut else [])) + " [the user interrupted here]"
-    history.extend([{"role": "user", "content": command}, {"role": "assistant", "content": reply}])
+    asked = attach.history_text(command) if attach else command  # "[shared notes.pdf] summarise it", not the file
+    history.extend([{"role": "user", "content": asked}, {"role": "assistant", "content": reply}])
     del history[:-MAX_TURNS * 2]
-    personality.note_offer(ctx, command, reply)  # "pakka nahi pata, online dekh loon?" -> "haan" searches, by voice
+    if attach is None:
+        personality.note_offer(ctx, command, reply)  # "pakka nahi pata, online dekh loon?" -> "haan" searches, by voice
     _after_reply(ctx)
     return ""
 

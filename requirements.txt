@@ -41,3 +41,12 @@ keyring
 customtkinter
 # the capability audit (python -m jarvis.audit) reads its command matrix from YAML
 PyYAML
+# the chat window (jarvis/frontend): reading documents, scanned PDF pages, and Windows' offline OCR
+pypdf
+pypdfium2
+python-docx
+python-pptx
+openpyxl
+winrt-Windows.Media.Ocr
+winrt-Windows.Graphics.Imaging
+winrt-Windows.Storage.Streams

@@ -7,6 +7,7 @@
     python main.py --timing   print how long each step of every turn took
     python main.py --setup    the setup wizard (it also opens by itself the first time)
     python main.py --settings the Settings window
+    python main.py --chat     also open the chat window (typing, photos, documents); just the window if running
     python main.py --dev      developer mode: keep data in the repo's data/ folder
 
 To run in the background with a tray icon instead, use run_jarvis.pyw.
@@ -55,6 +56,7 @@ def main(argv=None):
     parser.add_argument("--setup", action="store_true", help="open the setup wizard")
     parser.add_argument("--settings", action="store_true", help="open the Settings window")
     parser.add_argument("--dev", action="store_true", help="developer mode: data in the repo's data/ folder")
+    parser.add_argument("--chat", action="store_true", help="open the chat window (typing, photos, documents)")
     args = parser.parse_args(argv)
     setup_logging(console=True)
     from jarvis import crash
@@ -84,11 +86,17 @@ def main(argv=None):
 
         timing.ENABLED = True
 
+    from jarvis.frontend import server as chat_window
+
     instance = SingleInstance()
     if not instance.acquire():
+        if args.chat and chat_window.open_window(chat_window.saved_url()):
+            return 0  # Jarvis is already running: just its chat window
         instance.signal_existing()
         log.info(f"{config.ASSISTANT_NAME} is already running (look for the tray icon). Not starting a second copy.")
         return 1
+    if args.chat:
+        chat_window.open_on_start()
     try:
         run(text_mode=args.text, wake_enabled=config.WAKE_WORD_ENABLED and not args.no_wake, mute=args.mute,
             use_hotkey=True)

@@ -5,8 +5,8 @@
     vision.elements()                        # everything clickable it can see in the front window (for numbers)
 
 A screenshot of the front window (only that window, never the whole desktop) goes to Gemini (GEMINI_API_KEY, or the
-main key when the main AI is Gemini) or a Groq vision model (GROQ_VISION_MODEL) and comes back as bounding boxes
-normalised to 0-1000, which are mapped back to the screen. Clicking something that sends, buys or deletes always asks
+main key when the main AI is Gemini) or Groq (GROQ_VISION_MODEL, else the main AI_MODEL) and comes back as bounding
+boxes normalised to 0-1000, which are mapped back to the screen. Clicking something that sends, buys or deletes always asks
 first (see RISKY).
 """
 import base64
@@ -22,7 +22,9 @@ from jarvis import http
 log = logging.getLogger(__name__)
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
-GROQ_VISION_MODEL = getattr(config, "GROQ_VISION_MODEL", "") or "meta-llama/llama-4-scout-17b-16e-instruct"
+def groq_vision_model():
+    """GROQ_VISION_MODEL if set, else the main Groq model (qwen3.x reads images; llama-4-scout was retired)."""
+    return getattr(config, "GROQ_VISION_MODEL", "") or config.AI_MODEL
 MAX_SIDE = 1600       # screenshots are scaled down to this (fewer tokens, faster)
 TIMEOUT = 20
 
@@ -148,7 +150,7 @@ def _ask_gemini(prompt, png):
 
 
 def _ask_groq(prompt, png):
-    payload = {"model": GROQ_VISION_MODEL, "temperature": 0, "max_completion_tokens": 2048, "messages": [
+    payload = {"model": groq_vision_model(), "temperature": 0, "max_completion_tokens": 2048, "messages": [
         {"role": "user", "content": [
             {"type": "text", "text": prompt},
             {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}}]}]}

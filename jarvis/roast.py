@@ -26,7 +26,7 @@ chance = random.random       # tests pin this
 _serious = False             # "serious mode": no roasts for the rest of this session
 
 # The AI answered this turn (so a "Roast this turn." in its prompt was used)
-AI_REPLIES = {"ai", "chat direct", "chat follow-up", "feeling", "roast me"}
+AI_REPLIES = {"ai", "chat direct", "chat follow-up", "feeling", "roast me", "file answer"}
 
 NO_ROAST = re.compile(r"\b(?:no|without|bina|koi)\s+roast\w*|\broast\s+(?:mat|nahi|nahin|off)\b|\bserious\w*\b",
                       re.IGNORECASE)

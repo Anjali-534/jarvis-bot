@@ -322,21 +322,55 @@ def _try_skills(ctx, command):
     return None
 
 
+# fn(event, ctx, value) for each top-level turn: ("begin", ctx, command), then ("end", ctx, skill name or None).
+# The chat window uses them to show spoken turns too. Empty unless something registers.
+TURN_HOOKS: list[Callable] = []
+
+
+def _hooks(event, ctx, value):
+    for fn in list(TURN_HOOKS):
+        try:
+            fn(event, ctx, value)
+        except Exception:  # the chat window must never break a turn
+            log.exception("turn hook failed")
+
+
 def handle(ctx, command):
-    """Route one command. Returns the name of the skill that handled it."""
+    """Route one command. Returns the name of the skill that handled it.
+
+    When the chat window shares this conversation (ctx.state["turn_lock"]), a typed turn and a spoken one
+    take turns instead of overlapping."""
+    return turn(ctx, command, _handle)
+
+
+def turn(ctx, command, run):
+    """One turn: run(ctx, command) with the turn's bookkeeping around it (the turn lock, Jarvis's emotion
+    fading, may-this-reply-roast, the turn hooks). handle() routes; the chat window's file answers use it too."""
+    lock = ctx.state.get("turn_lock")
+    if lock is None:
+        return _top_level(ctx, command, run)
+    with lock:
+        return _top_level(ctx, command, run)
+
+
+def _top_level(ctx, command, run):
     top = not ctx.state.get("_handling")  # a skill may route another command (a correction, an offer)
+    result = None
     if top:
         from jarvis import emotion, roast
 
         emotion.new_turn(ctx)  # Jarvis's own emotion fades a step with each thing the user says
         roast.start_turn(ctx, command)  # may this reply end with a roast? (now and then, never twice in a row)
         ctx.state["_handling"] = True
+        _hooks("begin", ctx, command)
     try:
-        return _handle(ctx, command)
+        result = run(ctx, command)
+        return result
     finally:
         if top:
             ctx.state["_handling"] = False
             roast.end_turn(ctx)
+            _hooks("end", ctx, result)
 
 
 def _handle(ctx, command):

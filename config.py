@@ -226,6 +226,15 @@ ROAST_CHANCE = _float("ROAST_CHANCE", 0.3)            # see ROAST above (0.3, mi
 FILE_INDEX_HOURS = _float("FILE_INDEX_HOURS", 6.0)    # how often the file-name index is rebuilt
 TYPE_CONFIRM_CHARS = _int("TYPE_CONFIRM_CHARS", 200)   # "type ..." longer than this asks first
 VISION_CLICK = _bool("VISION_CLICK", True)  # "click X" can ask the AI to find X on a screenshot (needs an AI key)
+GROQ_VISION_MODEL = _str("GROQ_VISION_MODEL")  # empty: the main AI_MODEL reads images (qwen3.x on Groq does)
+
+# The chat window (jarvis/frontend): a local page on 127.0.0.1 only, opened from the tray or with --chat
+FRONTEND = _bool("FRONTEND", True)
+FRONTEND_PORT = _int("FRONTEND_PORT", 8765)          # taken? any free port is used instead
+# Before a file's content goes to Groq or Gemini: "ask" (a warning card per file), "always", or "never" (local
+# reading only: text extraction and Windows' offline OCR; no summaries or answers about the file)
+UPLOAD_SEND = (_str("UPLOAD_SEND", "ask") or "ask").lower()
+UPLOAD_KEEP_DAYS = _int("UPLOAD_KEEP_DAYS", 7)       # uploads older than this are deleted at start
 
 NOTES_FILE = _path("NOTES_FILE", "data/notes.txt")
 SCREENSHOT_DIR = _path("SCREENSHOT_DIR", "~/Pictures/Jarvis Screenshots")
