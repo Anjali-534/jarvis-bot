@@ -149,6 +149,29 @@ def selftest(out):
     return 0 if not failed else 1
 
 
+def uninstall_step(argv):
+    """--remove-alarms / --reset-data, run by the uninstaller (silently, and it waits): whatever goes wrong, never a
+    crash dialog that nobody sees and the uninstaller waits on forever. Exit code 1 if it failed."""
+    try:
+        if "--remove-alarms" in argv:
+            from jarvis import alarms
+
+            alarms.remove_all()
+        else:  # the user chose to delete their data too
+            from jarvis import setup_logic
+
+            setup_logic.reset_everything()
+        return 0
+    except Exception:
+        try:
+            import logging
+
+            logging.getLogger("jarvis").exception("uninstall step %s failed", argv)
+        except Exception:
+            pass
+        return 1
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--selftest" in argv:
@@ -159,16 +182,8 @@ def main(argv=None):
         from jarvis import alarm_runner
 
         return alarm_runner.main(argv)
-    if "--remove-alarms" in argv:  # the uninstaller
-        from jarvis import alarms
-
-        alarms.remove_all()
-        return 0
-    if "--reset-data" in argv:  # the uninstaller, when the user chose to delete their data too
-        from jarvis import setup_logic
-
-        setup_logic.reset_everything()
-        return 0
+    if "--remove-alarms" in argv or "--reset-data" in argv:  # the uninstaller
+        return uninstall_step(argv)
     from jarvis import crash
 
     crash.install()

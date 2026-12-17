@@ -70,6 +70,46 @@ def offers_lookup(reply):
     return bool(reply) and bool(_LOOKUP.search(devanagari.to_roman(reply)))
 
 
+# A first sentence that only says what's coming ("Haan <name>, main summarize kar deta hoon.", "Here's a quick
+# summary:", "Key decisions yeh hain."): dropped, so a reply starts with the answer itself
+_ACK = (r"(?:haan|han|haa|ha|ji|haanji|sure|okay|ok|zaroor|zarur|bilkul|of course|alright|achha|accha|acha|theek hai|"
+        r"thik hai|chal|chalo|arre|are|arey|yes|yeah|great|perfect|got it|samajh gaya|samajh gayi|right)")
+_PROMISE = re.compile(
+    r"^(?:" + _ACK + r"\b[\s,!.]*)*(?:\w+[\s,!.]+)?(?:main|mai|mein|abhi|toh|to)\b[\w\s,.'-]{0,60}?\b(?:"
+    r"(?:kar\s+)?(?:de|le)\s*(?:ta|ti|te)|kar\s*(?:ta|ti|te)|bata\s*(?:ta|ti|te)|batata|bataati|samjha\s*(?:ta|ti)|"
+    r"dekh\s*(?:ta|ti)|padh\s*(?:ta|ti)|suna\s*(?:ta|ti)|(?:bana|nikal|padh|dekh|check|likh|kar|summari[sz]e|samjha|bata)\s+(?:raha|rahi))\s+(?:hoon|hu|hun|hoo)[\s.!:]*$"
+    r"|^(?:" + _ACK + r"\b[\s,!.]*)*(?:\w+[\s,!.]+)?(?:let me|i'?ll|i will|i'?m going to)\s+(?:quickly\s+)?"
+    r"(?:summari[sz]e|explain|break|walk|go through|take a look|look at|check|read|help|tell)\b[\w\s,'-]{0,50}[.!:]*$"
+    r"|^(?:" + _ACK + r"\b[\s,!.]*)*(?:\w+[\s,!.]+)?here'?s\s+(?:a|the|your|my)\s+(?:quick\s+|short\s+|brief\s+)?"
+    r"(?:summary|breakdown|answer|rundown|overview|explanation|gist)\b[\w\s,'-]{0,40}[.!:]*$"
+    r"|^[\w\s,.'-]{0,80}?\b(?:points?|decisions?|steps?|reasons?|baatein|details|highlights|takeaways|options|"
+    r"summary|answer|jawab)\s+(?:ye|yeh)\s+(?:hain|hai|rahe|rahi|raha)\s*[.!:]*$"
+    r"|^[\w\s,.'-]{0,80}?\bas follows\s*[.!:]*$"
+    r"|^(?:" + _ACK + r"\b[\s,!.]*)+(?:\w+[\s,!.]*)?$",
+    re.IGNORECASE)
+
+
+def is_filler(sentence):
+    """True if this sentence only announces the answer (no facts in it): a reply should start with the answer."""
+    from jarvis import devanagari
+
+    text = devanagari.to_roman(sentence or "").strip()
+    if not text or re.search(r"\d", text) or len(text.split()) > 14:
+        return False
+    return bool(_PROMISE.match(text))
+
+
+def drop_filler(sentence):
+    """The sentence without an announcing lead-in: "" if it's all lead-in, the rest after "Here's a summary:"."""
+    if is_filler(sentence):
+        return ""
+    head, colon, tail = (sentence or "").partition(":")
+    if colon and tail.strip() and is_filler(head + ":"):
+        rest = tail.strip()
+        return rest[:1].upper() + rest[1:]
+    return sentence
+
+
 NAME_EVERY = 5  # at most one AI reply in five opens with their name
 _CALL = r"(?:arre|are|arey|areh|oye|oh|hey|hi|acha|achha|accha|haan|अरे|अरी|ओए|ओह|अच्छा|हाँ)"
 _EDGE = r"(?![\wऀ-ॿ])"

@@ -81,6 +81,16 @@ function addMine(text, source, files) {
   scrollDown();
 }
 
+function addNote(text) {
+  hideEmpty();
+  const el = document.createElement("div");
+  el.className = "note";
+  el.setAttribute("role", "note");
+  el.innerHTML = `<b>Tip</b> ${esc(text)}`;
+  $("messages").appendChild(el);
+  scrollDown();
+}
+
 function himBubble(turn, source) {
   if (turn != null && ui.turnBubbles.has(turn)) return ui.turnBubbles.get(turn);
   if (turn == null && ui.lastHim && ui.lastHim.dataset.open === "1") return ui.lastHim;
@@ -164,6 +174,7 @@ function onEvent(event) {
     case "turn_end": endTurn(event.turn); loadChats(); break;
     case "ask": ui.asking = true; $("asking").hidden = false; $("input").focus(); updateSend(); break;
     case "voice": showVoice(event.on); break;
+    case "notice": addNote(event.text); break;
   }
 }
 
@@ -346,6 +357,12 @@ function showVoice(on) {
 
 function showSettings(s) {
   ui.settings = s;
+  const hint = $("hotkey-hint");
+  if (hint) {
+    const keys = (s.hotkey || "").split("+").filter(Boolean)
+      .map((k) => k.length === 1 ? k.toUpperCase() : k.charAt(0).toUpperCase() + k.slice(1)).join("+");
+    hint.textContent = keys ? `${keys} opens it any time` : "";
+  }
   document.querySelectorAll("input.switch[data-setting]").forEach((el) => { el.checked = !!s[el.dataset.setting]; });
   document.querySelectorAll(".seg[data-setting]").forEach((seg) => {
     seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.value === s[seg.dataset.setting]));

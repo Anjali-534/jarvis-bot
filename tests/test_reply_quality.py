@@ -1,6 +1,7 @@
 """Replies that sound right: no cut-off fragments (a stream that ends early), a short line on rate limits, the
 user's name opening a reply at most one time in five, and a closing "reply in Roman Hinglish" rule."""
 import pytest
+import requests
 from helpers import StreamResponse, gemini_stream, make_ctx, openai_stream
 
 import config
@@ -78,9 +79,49 @@ def test_a_reply_cut_by_the_token_cap_never_speaks_the_broken_sentence(backends)
 
 def test_a_stream_that_closes_without_done_drops_its_last_half_sentence(backends):
     backends["groq"].append(groq_stream("Mondays are a fresh start. They give you a whole new wee", done=False))
+    backends["gemini"] += [StreamResponse(status_code=503, text="high demand")] * 2  # nobody can finish it
+    backends["groq"] += [StreamResponse(status_code=503, text="down")] * 2
     ctx = make_ctx()
     handle(ctx, CHAT)
     assert ctx.voice.said == ["Mondays are a fresh start."]
+    assert who_was_asked(backends) == ["groq", "gemini", "gemini", "groq", "groq"]  # the rest: each tried twice
+
+
+def test_a_reply_that_breaks_off_is_finished_by_the_other_ai(backends):
+    """A 503 half-way through: Gemini gets the question and what was said, and only the rest is spoken."""
+    backends["groq"].append(groq_stream("Ye ek sticky note hai. Isme shopping list hai. Homework ka sawal hai 48 int",
+                                        done=False))
+    backends["gemini"].append(gemini_stream("Isme shopping list hai. Uska answer 1200 hai."))
+    ctx = make_ctx()
+    handle(ctx, "what's in this and solve the homework")
+    assert ctx.voice.said == ["Ye ek sticky note hai.", "Isme shopping list hai.", "Uska answer 1200 hai."]
+    asked = backends["calls"][1]["payload"]["contents"][-1]["parts"][-1]["text"]
+    assert "Ye ek sticky note hai. Isme shopping list hai." in asked and "Carry on from exactly where it stopped" in asked
+    history = ctx.state["ai_history"]
+    assert history[-2]["content"] == "what's in this and solve the homework"  # the note never goes into history
+    assert history[-1]["content"].endswith("Uska answer 1200 hai.")
+
+
+def test_a_dropped_connection_mid_reply_is_finished_too(backends):
+    class Dropping(StreamResponse):
+        def iter_lines(self, decode_unicode=False):
+            yield from groq_stream("Water evaporates in the sun. It rises as vapour.", done=False)._lines
+            raise requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead")
+
+    backends["groq"].append(Dropping(status_code=200))
+    backends["gemini"].append(gemini_stream("It rises as vapour. Then it cools into clouds and falls as rain."))
+    ctx = make_ctx()
+    handle(ctx, CHAT)  # "It rises as vapour." was the last thing before the drop: not known to be finished
+    assert ctx.voice.said == ["Water evaporates in the sun.", "It rises as vapour.",
+                              "Then it cools into clouds and falls as rain."]
+
+
+def test_a_safety_stop_is_not_carried_on(backends):
+    backends["groq"].append(StreamResponse(status_code=429, text=PER_MINUTE))
+    backends["gemini"].append(gemini_stream("Mondays are a fresh start. They give you a whole new wee", finish="SAFETY"))
+    ctx = make_ctx()
+    handle(ctx, CHAT)
+    assert ctx.voice.said[-1] == "Mondays are a fresh start." and who_was_asked(backends) == ["groq", "gemini"]
 
 
 @pytest.mark.parametrize("finish", ["MAX_TOKENS", "SAFETY", "OTHER", None])
@@ -92,6 +133,9 @@ def test_gemini_cut_short_drops_the_fragment_too(backends, finish):
         cut = gemini_stream("Mondays are a fresh start. They give you a whole new wee")
         cut._lines = cut._lines[:-1]
         backends["gemini"].append(cut)
+        # broke off, so the rest is asked for: Groq still busy, Gemini down now (and once more)
+        backends["groq"].append(StreamResponse(status_code=429, text=PER_MINUTE))
+        backends["gemini"] += [StreamResponse(status_code=503, text="down")] * 2
     ctx = make_ctx()
     handle(ctx, CHAT)
     assert ctx.voice.said[-1] == "Mondays are a fresh start."
@@ -166,7 +210,7 @@ def test_both_rate_limited_on_the_routing_call_says_it_without_asking_again(back
 
 def test_a_rate_limit_plus_an_outage_still_says_ai_down(backends, friend):
     backends["groq"].append(StreamResponse(status_code=429, text=PER_MINUTE))
-    backends["gemini"].append(StreamResponse(status_code=503, text="high demand"))
+    backends["gemini"] += [StreamResponse(status_code=503, text="high demand")] * 2  # tried once more
     ctx = make_ctx()
     handle(ctx, CHAT)
     assert persona.is_line("ai_down", ctx.voice.last)
@@ -289,3 +333,44 @@ def test_the_hinglish_rule_comes_after_mood_and_roast_notes(backends, friend):
 def test_english_setting_prompt_is_unchanged(friend, monkeypatch):
     monkeypatch.setattr(config, "LANGUAGE", "english")
     assert language.closing_rule("Meera") == ""
+
+
+# ---------------------------------------------------------------- filler openings
+FILLER = ["Haan Meera, main water-cycle-notes.pdf summarize kar deta hoon.",
+          "Club-minutes.docx file ke hisaab se key decisions yeh hain.", "Sure, let me summarise it for you.",
+          "Here's a quick summary:", "Okay, main dekhta hoon.", "Chalo, main batata hoon.", "Haan, bilkul!",
+          "Theek hai yaar, main samjhata hoon.", "Bilkul, main abhi padh ke batati hoon.", "Key points as follows:",
+          "I'll break it down for you.", "Main summary bana raha hoon."]
+ANSWERS = ["Is sticky note mein ek shopping list aur ek homework ka question hai.",
+           "Photo walk botanical garden mein hone wali hai, Meera.",
+           "First, sun ki garmi se oceans aur rivers ka water evaporate hota hai.", "Haan, 48 into 25 is 1200.",
+           "Arre, yeh ek yellow sticky note hai jispe shopping list likhi hai.",
+           "Main tujhe batata hoon ki photosynthesis mein paudhe dhoop se khana banate hain.",
+           "Haan, main theek hoon, tu bata?", "Main bhi yahi soch raha hoon.", "Mera mood aaj accha hai."]
+
+
+@pytest.mark.parametrize("sentence", FILLER)
+def test_filler_openings_are_recognised(sentence):
+    assert personality.is_filler(sentence)
+
+
+@pytest.mark.parametrize("sentence", ANSWERS)
+def test_answers_are_never_taken_for_filler(sentence):
+    assert not personality.is_filler(sentence)
+
+
+@pytest.mark.parametrize("opener", FILLER[:6])
+def test_a_summary_starts_with_the_answer(backends, opener):
+    backends["groq"].append(groq_stream(f"{opener} First, water evaporates in the sun. Second, it forms clouds.",
+                                        finish="stop"))
+    ctx = make_ctx()
+    handle(ctx, "summarise the water cycle for me")
+    assert ctx.voice.said == ["First, water evaporates in the sun.", "Second, it forms clouds."]
+    assert ctx.state["ai_history"][-1]["content"].startswith("First, water")
+
+
+def test_a_reply_that_is_only_a_promise_is_still_said(backends):
+    backends["groq"].append(groq_stream("Theek hai yaar, main samjhata hoon.", finish="stop"))
+    ctx = make_ctx()
+    handle(ctx, "mujhe ye samjha de")
+    assert ctx.voice.said == ["Theek hai yaar, main samjhata hoon."]

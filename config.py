@@ -231,6 +231,9 @@ GROQ_VISION_MODEL = _str("GROQ_VISION_MODEL")  # empty: the main AI_MODEL reads 
 # The chat window (jarvis/frontend): a local page on 127.0.0.1 only, opened from the tray or with --chat
 FRONTEND = _bool("FRONTEND", True)
 FRONTEND_PORT = _int("FRONTEND_PORT", 8765)          # taken? any free port is used instead
+CHAT_SPEAK = _bool("CHAT_SPEAK", True)               # replies to typed messages are spoken aloud too
+CHAT_OPEN_ON_START = _bool("CHAT_OPEN_ON_START", False)  # open the chat window whenever Jarvis starts
+CHAT_HOTKEY = _str("CHAT_HOTKEY", "ctrl+alt+space")  # opens (or brings back) the chat window; empty to disable
 # Before a file's content goes to Groq or Gemini: "ask" (a warning card per file), "always", or "never" (local
 # reading only: text extraction and Windows' offline OCR; no summaries or answers about the file)
 UPLOAD_SEND = (_str("UPLOAD_SEND", "ask") or "ask").lower()

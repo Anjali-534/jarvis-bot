@@ -326,20 +326,26 @@ def test_falls_back_to_pyttsx3_when_edge_tts_fails(monkeypatch):
 
 
 def test_sentences_are_synthesised_ahead(monkeypatch):
-    """The second sentence downloads while the first one plays."""
-    started = []
+    """The second sentence downloads while the first one is still being made: no clock, so machine speed can't matter.
+    The first download holds until the second one starts; if they ran one after the other, it would never start."""
+    started, overlapped = [], []
+    second_started = threading.Event()
 
     class SlowNeural(FakeNeural):
         def synth(self, text):
-            started.append((text, time.monotonic()))
-            time.sleep(0.2)
+            started.append(text)
+            if text == "One.":
+                overlapped.append(second_started.wait(10))  # True only if "Two." began while "One." was busy
+            else:
+                second_started.set()
             return b"mp3"
 
     v, sapi, player = start_voice(monkeypatch, SlowNeural())
     v.speak("One.", wait=False)
     v.speak("Two.", wait=False)
     v.wait_idle()
-    assert len(started) == 2 and started[1][1] - started[0][1] < 0.1  # both started together
+    assert sorted(started) == ["One.", "Two."] and overlapped == [True]
+    assert player.played == [b"mp3", b"mp3"]  # and both still play
     v.close()
 
 

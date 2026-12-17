@@ -230,7 +230,7 @@ def test_calls_alternate_between_groq_and_gemini_without_announcing(backends, mo
 def test_taking_turns_still_falls_over(backends, monkeypatch):
     monkeypatch.setattr(config, "AI_ALTERNATE", True)
     monkeypatch.setattr(ai, "_turn", {"next": 1})  # Gemini's turn, but it's down
-    backends["gemini"].append(StreamResponse(status_code=503, text="unavailable"))
+    backends["gemini"] += [StreamResponse(status_code=503, text="unavailable")] * 2  # once more, then Groq
     backends["groq"].append(openai_stream("Groq covered it."))
     ctx = make_ctx()
     ai.ai(ctx, "say something nice about mondays")

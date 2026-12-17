@@ -77,6 +77,9 @@ def _no_real_laptop_control(monkeypatch, tmp_path, forbidden):
     monkeypatch.setattr(app_index, "scan_shortcuts", lambda: [])
     monkeypatch.setattr(app_index, "scan_store_apps", lambda: [])
     monkeypatch.setattr(app_index, "sleep", lambda s: None)
+    from jarvis.skills import ai as ai_skill
+
+    monkeypatch.setattr(ai_skill, "RETRY_PAUSE", 0)  # one retry after a dropped connection: no real wait
     app_index.reset_cache()
     monkeypatch.setattr(files, "known_folders", lambda: {})
     monkeypatch.setattr(files, "index_roots", lambda: [])
@@ -230,6 +233,12 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(roast, "_serious", False)
     monkeypatch.setattr(config, "ROAST", True)
     monkeypatch.setattr(config, "FRONTEND", False)  # no chat-window server from run_startup (its tests start one)
+    monkeypatch.setattr(config, "CHAT_HOTKEY", "")  # no real global keyboard hook
+    from jarvis import hotkey as hotkey_module
+
+    monkeypatch.setattr(hotkey_module, "USE_WINDOWS", False)  # never a real system-wide RegisterHotKey
+    monkeypatch.setattr(config, "CHAT_OPEN_ON_START", False)
+    monkeypatch.setattr(config, "CHAT_SPEAK", True)
     monkeypatch.setattr(config, "UPLOAD_SEND", "ask")
     from jarvis import duplex
 

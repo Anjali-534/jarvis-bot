@@ -116,8 +116,10 @@
           <div class="seg" data-setting="personality">
             <button type="button" data-value="friend">Friend</button><button type="button" data-value="professional">Professional</button>
           </div></div>
-        <label class="row"><span><b>Voice</b><small>Speak replies out loud</small></span>
+        <label class="row"><span><b>Voice</b><small>Speak replies out loud (the speaker button up top)</small></span>
           <input type="checkbox" class="switch" data-setting="voice"></label>
+        <label class="row"><span><b>Speak replies to typed messages</b><small>Off: what you type is answered here, silently</small></span>
+          <input type="checkbox" class="switch" data-setting="speak_typed"></label>
       </div>
       <div class="group">
         <div class="group-title">Files</div>
@@ -132,6 +134,8 @@
         <div class="group-title">This window</div>
         <label class="row"><span><b>Dark mode</b></span>
           <input type="checkbox" class="switch" id="dark"></label>
+        <label class="row"><span><b>Open chat window when Jarvis starts</b><small id="hotkey-hint">Ctrl+Alt+Space opens it any time</small></span>
+          <input type="checkbox" class="switch" data-setting="open_on_start"></label>
         <div class="row"><span><b>Chat history</b><small>Past chats and what he remembers of this conversation</small></span>
           <button class="btn btn-danger" id="clear-history" type="button">Clear</button></div>
       </div>

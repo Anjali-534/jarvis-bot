@@ -323,10 +323,11 @@ def test_a_picture_goes_to_gemini_first_with_the_question(live, backends):
 def test_groq_reads_the_picture_when_gemini_cant(live, backends):
     _, meta, _ = upload(live, "photo.png", png_bytes())
     uploads.set_consent(meta["id"], True)
-    backends["gemini"].append(StreamResponse(status_code=503, text="overloaded"))
+    backends["gemini"] += [StreamResponse(status_code=503, text="overloaded")] * 2  # once more, then Groq
     backends["groq"].append(openai_stream("A white picture."))
     call(live, "POST", "/api/chat", {"text": "what's in this?", "files": [meta["id"]]})
-    groq = backends["calls"][1]
+    assert [c["who"] for c in backends["calls"]] == ["gemini", "gemini", "groq"]
+    groq = backends["calls"][2]
     assert groq["who"] == "groq" and groq["payload"]["model"] == "qwen/qwen3.8-27b"
     content = groq["payload"]["messages"][-1]["content"]
     assert content[1]["image_url"]["url"].startswith("data:image/png;base64,")
@@ -336,8 +337,8 @@ def test_when_both_cant_look_ocr_reads_the_text(live, backends, monkeypatch):
     monkeypatch.setattr(ocr, "read", lambda data: "MANGO 4729 KITE")
     _, meta, _ = upload(live, "photo.png", png_bytes())
     uploads.set_consent(meta["id"], True)
-    backends["gemini"].append(StreamResponse(status_code=503, text="overloaded"))
-    backends["groq"].append(StreamResponse(status_code=503, text="down"))
+    backends["gemini"] += [StreamResponse(status_code=503, text="overloaded")] * 2
+    backends["groq"] += [StreamResponse(status_code=503, text="down")] * 2
     q = live["bridge"].subscribe()
     call(live, "POST", "/api/chat", {"text": "read the text", "files": [meta["id"]]})
     says = [e["text"] for e in drain(q) if e["type"] == "say"]
@@ -526,3 +527,141 @@ def test_groq_vision_uses_the_main_model_unless_one_is_set(monkeypatch):
     assert vision.groq_vision_model() == "qwen/qwen3.8-27b"  # llama-4-scout was retired
     monkeypatch.setattr(config, "GROQ_VISION_MODEL", "some/vision-model")
     assert vision.groq_vision_model() == "some/vision-model"
+
+
+# ---------------------------------------------------------------- polish: speaking typed replies, opening, OCR tip
+def test_typed_replies_can_stay_silent_while_voice_turns_still_speak(live):
+    status, s, _ = call(live, "POST", "/api/settings", {"speak_typed": False})
+    assert s["speak_typed"] is False and config.CHAT_SPEAK is False
+    assert json.loads(config.SETTINGS_FILE.read_text())["CHAT_SPEAK"] is False
+    q = live["bridge"].subscribe()
+    call(live, "POST", "/api/chat", {"text": "what's 6 plus 6"})
+    assert live["voice"].said == []                                     # typed: silent...
+    assert any("12" in e.get("text", "") for e in drain(q))             # ...but shown
+    router.handle(live["ctx"], "what's 7 plus 7")                       # spoken turns still speak
+    assert any("14" in s for s in live["voice"].said)
+
+
+def test_open_at_start_is_a_saved_setting(live):
+    status, s, _ = call(live, "POST", "/api/settings", {"open_on_start": True})
+    assert s["open_on_start"] is True and config.CHAT_OPEN_ON_START is True
+    assert json.loads(config.SETTINGS_FILE.read_text())["CHAT_OPEN_ON_START"] is True
+    assert s["hotkey"] == config.CHAT_HOTKEY
+
+
+def test_start_opens_the_window_only_when_asked_and_sets_the_hotkey(monkeypatch):
+    opened, hotkeys = [], []
+    monkeypatch.setattr(config, "FRONTEND", True)
+    monkeypatch.setattr(config, "FRONTEND_PORT", 0)
+    monkeypatch.setattr(config, "CHAT_HOTKEY", "ctrl+alt+space")
+    monkeypatch.setattr(server, "open_window", lambda url=None: opened.append(url) or True)
+    from jarvis import hotkey
+
+    class Listener:
+        def stop(self):
+            hotkeys.append("stopped")
+
+    monkeypatch.setattr(hotkey, "start", lambda callback, spec=None, what=None: hotkeys.append((callback, spec)) or Listener())
+    try:
+        url = server.start(router.Context(FakeVoice()))
+        assert opened == [] and hotkeys == [(server.show_window, "ctrl+alt+space")]
+    finally:
+        server.stop()
+    assert hotkeys[-1] == "stopped"
+    monkeypatch.setattr(config, "CHAT_OPEN_ON_START", True)
+    try:
+        url = server.start(router.Context(FakeVoice()))
+        assert opened == [url]
+    finally:
+        server.stop()
+
+
+def test_the_chat_hotkey_never_takes_the_wake_up_keys(monkeypatch):
+    from jarvis import hotkey
+
+    started = []
+    monkeypatch.setattr(hotkey, "start", lambda callback, spec=None, what=None: started.append(spec))
+    monkeypatch.setattr(config, "HOTKEY", "ctrl+alt+j")
+    monkeypatch.setattr(config, "CHAT_HOTKEY", "Ctrl+Alt+J")
+    assert server._start_hotkey() is None and started == []
+
+
+def test_the_hotkey_brings_an_open_window_forward_or_opens_one(monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "_find_window", lambda: 4242)
+    monkeypatch.setattr(server, "_bring_forward", lambda hwnd: calls.append(("forward", hwnd)) or True)
+    monkeypatch.setattr(server, "open_window", lambda url=None: calls.append(("open", url)) or True)
+    server.show_window()
+    monkeypatch.setattr(server, "_find_window", lambda: None)
+    server.show_window()
+    assert calls == [("forward", 4242), ("open", None)]
+
+
+def test_a_file_answer_that_breaks_off_is_finished_with_the_file_again(live, backends):
+    _, meta, _ = upload(live, "notes.docx", docx_bytes("Water evaporates.", "It forms clouds.", "Then it rains."))
+    uploads.set_consent(meta["id"], True)
+    cut = gemini_stream("Water evaporates in the sun. It forms clouds. Then it ra")
+    cut._lines = cut._lines[:-1]  # the stream stopped: no finishReason
+    backends["gemini"].append(cut)
+    backends["groq"].append(openai_stream("Then it rains back down."))
+    q = live["bridge"].subscribe()
+    call(live, "POST", "/api/chat", {"text": "summarise this", "files": [meta["id"]]})
+    says = [e["text"] for e in drain(q) if e["type"] == "say"]
+    assert says == ["Water evaporates in the sun.", "It forms clouds.", "Then it rains back down."]
+    rest = backends["calls"][1]
+    assert rest["who"] == "groq"
+    asked = rest["payload"]["messages"][-1]["content"]
+    asked = asked if isinstance(asked, str) else asked[0]["text"]
+    assert '<document name="notes.docx">' in asked and "Water evaporates in the sun. It forms clouds." in asked
+
+
+def test_a_file_summary_starts_with_the_answer(live, backends):
+    _, meta, _ = upload(live, "notes.docx", docx_bytes("Photosynthesis turns light into sugar."))
+    uploads.set_consent(meta["id"], True)
+    backends["gemini"].append(gemini_stream("Haan Meera, main notes.docx summarize kar deta hoon. Plants turn light "
+                                            "into sugar. They need CO2 for it."))
+    q = live["bridge"].subscribe()
+    call(live, "POST", "/api/chat", {"text": "summarise this", "files": [meta["id"]]})
+    says = [e["text"] for e in drain(q) if e["type"] == "say"]
+    assert says[0] == "Plants turn light into sugar." and not any("summarize kar" in s for s in says)
+    assert "starting with the answer itself" in backends["calls"][0]["payload"]["systemInstruction"]["parts"][0]["text"]
+
+
+def test_the_hindi_ocr_tip_is_shown_once(live, monkeypatch):
+    monkeypatch.setattr(config, "UPLOAD_SEND", "never")
+    monkeypatch.setattr(ocr, "has_hindi", lambda: False)
+    monkeypatch.setattr(ocr, "_png", lambda data: data)
+
+    async def fake_read(png, engine=None):
+        return "Total 450 rupees"
+
+    monkeypatch.setattr(ocr, "_read", fake_read)
+    _, meta, _ = upload(live, "bill.png", png_bytes())
+    q = live["bridge"].subscribe()
+    call(live, "POST", "/api/chat", {"text": "what does it say", "files": [meta["id"]]})
+    notices = [e for e in drain(q) if e["type"] == "notice"]
+    assert len(notices) == 1 and "Time & language" in notices[0]["text"] and "Hindi" in notices[0]["text"]
+    call(live, "POST", "/api/chat", {"text": "read it again", "files": [meta["id"]]})
+    assert not [e for e in drain(q) if e["type"] == "notice"]  # once, ever
+
+
+def test_hindi_ocr_is_used_when_windows_has_it(monkeypatch):
+    monkeypatch.setattr(ocr, "has_hindi", lambda: True)
+    monkeypatch.setattr(ocr, "_png", lambda data: data)
+    monkeypatch.setattr(ocr, "_hindi_engine", lambda: "hindi")
+
+    async def fake_read(png, engine=None):
+        return "नमस्ते दुनिया, आज का दिन" if engine == "hindi" else "o+Hd 5f"
+
+    monkeypatch.setattr(ocr, "_read", fake_read)
+    assert ocr.read(b"png") == "नमस्ते दुनिया, आज का दिन"
+    assert ocr.hindi_hint() is None  # nothing to add
+
+
+@pytest.mark.parametrize("english, hindi, wanted", [
+    ("Shopping list Milk 2", "Shopping list Milk 2", "Shopping list Milk 2"),
+    ("o+Hd 5f", "नमस्ते दुनिया", "नमस्ते दुनिया"),
+    ("Total 450 rupees", "", "Total 450 rupees"),
+])
+def test_the_better_ocr_reading_wins(english, hindi, wanted):
+    assert ocr.pick(english, hindi) == wanted

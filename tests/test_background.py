@@ -3,6 +3,7 @@
 pystray, pynput and win11toast are replaced with fakes; nothing real is shown or installed.
 """
 import logging
+import os
 import sys
 import threading
 import time
@@ -201,11 +202,50 @@ def test_hotkey_start_uses_pynput(monkeypatch):
     fake = types.ModuleType("pynput")
     fake.keyboard = types.SimpleNamespace(GlobalHotKeys=FakeHotKeys)
     monkeypatch.setitem(sys.modules, "pynput", fake)
+    monkeypatch.setattr(hotkey, "USE_WINDOWS", False)  # the fallback: Windows refused the combo
     pressed = []
     listener = hotkey.start(lambda: pressed.append(1), spec="ctrl+alt+j")
     assert created["started"] and listener.daemon
     created["mapping"]["<ctrl>+<alt>+j"]()
     assert pressed == [1]
+
+
+@pytest.mark.parametrize("spec, wanted", [
+    ("ctrl+alt+j", (0x2 | 0x1, 0x4A)), ("Ctrl + Alt + Space", (0x2 | 0x1, 0x20)), ("win+shift+f9", (0x8 | 0x4, 0x78)),
+    ("control+1", (0x2, 0x31)),
+])
+def test_hotkey_windows_format(spec, wanted):
+    assert hotkey.to_windows(spec) == wanted
+
+
+@pytest.mark.parametrize("spec", ["ctrl+alt", "ctrl+a+b"])
+def test_hotkey_needs_exactly_one_key(spec):
+    with pytest.raises(ValueError):
+        hotkey.to_windows(spec)
+
+
+@pytest.mark.skipif(sys.platform != "win32" or bool(os.getenv("CI")),
+                    reason="Windows' RegisterHotKey, in a desktop session (not a CI runner)")
+def test_a_registered_hotkey_calls_back_and_stops(monkeypatch):
+    """Really registered with Windows (on Ctrl+Alt+Shift+F23, which nobody uses); the press itself is delivered as
+    the WM_HOTKEY message Windows would send, so whatever the keyboard is doing can't change the result."""
+    import ctypes
+    import time
+
+    monkeypatch.setattr(hotkey, "USE_WINDOWS", True)
+    pressed = []
+    listener = hotkey.start(lambda: pressed.append(1), spec="ctrl+alt+shift+f23")
+    assert isinstance(listener, hotkey.WindowsHotKey) and listener.ok
+    try:
+        ctypes.windll.user32.PostThreadMessageW(listener._thread_id, hotkey.WM_HOTKEY, 1, 0)
+        deadline = time.monotonic() + 10
+        while not pressed and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert pressed == [1]
+    finally:
+        listener.stop()
+        listener.join(10)
+    assert not listener.is_alive()
 
 
 def test_hotkey_disabled_or_invalid():

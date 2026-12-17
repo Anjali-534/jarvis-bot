@@ -119,11 +119,11 @@ def test_never_a_dead_end_without_an_ai_key(friend, monkeypatch):
 def test_ai_down_still_answers_like_a_friend(backends, friend, monkeypatch):  # noqa: F811
     monkeypatch.setattr(config, "AI_ROUTING", True)
     backends["groq"].append(BackupResponse(status=429, text=PER_MINUTE))
-    backends["gemini"].append(BackupResponse(status=503, text="high demand"))  # the backup was tried once
+    backends["gemini"] += [BackupResponse(status=503, text="high demand")] * 2  # the backup: once, then again
     ctx = make_ctx()
     handle(ctx, "life mein kya karun yaar")
     assert ctx.voice.said == ["Net thoda slow hai yaar, ek minute mein try karte hain"]
-    assert [c["who"] for c in backends["calls"]] == ["groq", "gemini"]
+    assert [c["who"] for c in backends["calls"]] == ["groq", "gemini", "gemini"]
 
 
 def test_ai_rate_limit_message_is_friendly(friend):

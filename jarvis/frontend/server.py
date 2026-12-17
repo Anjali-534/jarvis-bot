@@ -328,12 +328,26 @@ def start(ctx):
     _server.update(httpd=httpd, bridge=bridge, token=httpd.token, url=url)
     _save_url(url)
     log.info("[chat] chat window ready on 127.0.0.1:%s (tray menu: Open chat)", httpd.server_address[1])
-    if _server.get("open_on_start"):
+    _server["hotkey"] = _start_hotkey()
+    if _server.get("open_on_start") or getattr(config, "CHAT_OPEN_ON_START", False):
         open_window(url)
     return url
 
 
+def _start_hotkey():
+    """CHAT_HOTKEY (Ctrl+Alt+Space): open the chat window, or bring it back if it's already open."""
+    spec = getattr(config, "CHAT_HOTKEY", "")
+    if not spec or getattr(config, "HOTKEY", "").replace(" ", "").lower() == spec.replace(" ", "").lower():
+        return None  # off, or the same keys as "wake up": that one wins
+    from jarvis import hotkey
+
+    return hotkey.start(show_window, spec, what="open the chat window")
+
+
 def stop():
+    listener = _server.pop("hotkey", None)
+    if listener is not None:
+        listener.stop()
     httpd = _server.get("httpd")
     if httpd is not None:
         httpd.shutdown()
@@ -370,6 +384,60 @@ def open_window(url=None):
         except OSError:
             log.info("[chat] couldn't start %s; opening the default browser", exe)
     return webbrowser.open(url)
+
+
+WINDOW_TITLE = "Jarvis"  # index.html's <title>: the app window's title
+
+
+def _find_window():
+    """The open chat window (an Edge or Chrome app window titled like the page), or None."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        if not user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+            return True
+        title, kind = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
+        user32.GetWindowTextW(hwnd, title, 256)
+        user32.GetClassNameW(hwnd, kind, 64)
+        if title.value == WINDOW_TITLE and kind.value.startswith("Chrome_WidgetWin"):
+            found.append(hwnd)
+            return False
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found[0] if found else None
+
+
+def _bring_forward(hwnd):
+    import ctypes
+
+    user32 = ctypes.windll.user32
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    if not user32.SetForegroundWindow(hwnd):
+        # Windows only lets the app the user last used take the focus: a tap of Alt counts as using this one
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
+    return True
+
+
+def show_window():
+    """The hotkey: bring the chat window forward if it's open, otherwise open it."""
+    try:
+        hwnd = _find_window()
+        if hwnd:
+            return _bring_forward(hwnd)
+    except Exception:
+        log.debug("couldn't look for the chat window", exc_info=True)
+    return open_window()
 
 
 def open_on_start():

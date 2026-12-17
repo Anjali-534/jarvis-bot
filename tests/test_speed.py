@@ -547,3 +547,44 @@ def test_benchmark_without_samples(capsys, tmp_path):
 
     assert benchmark.main(["--dir", str(tmp_path)]) == 1
     assert "record samples" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- speech while the mic is open (typed chat replies)
+class SpeakingMic(FakeMic):
+    """Jarvis is asked to say something (a reply to a typed message) while the listen is already recording."""
+
+    def __init__(self, frames, voice_ref, line):
+        super().__init__(frames)
+        self.voice, self.line = voice_ref, line
+
+    def read(self):
+        if self.line:
+            line, self.line = self.line, None
+            self.voice[0].speak(line, wait=False)
+        return super().read()
+
+
+def test_a_typed_reply_heard_through_the_mic_is_not_a_command():
+    line = "Ye ek yellow sticky note hai jispe shopping list likhi hai."
+    ref = []
+    engine = FakeSTT("ye ek yellow sticky note hai jis pe shopping list likhi hai")
+    v = make_voice(stt_engine=engine)
+    v.mic = SpeakingMic([SPEECH] * 30 + [QUIET] * 40, ref, line)
+    ref.append(v)
+    assert v.listen() == ""  # the echo canceller's leftovers of its own voice: dropped
+    assert engine.calls  # it was transcribed, then recognised
+
+
+def test_the_user_talking_while_a_typed_reply_plays_still_counts():
+    ref = []
+    v = make_voice(stt_engine=FakeSTT("what's the weather in pune"))
+    v.mic = SpeakingMic([SPEECH] * 30 + [QUIET] * 40, ref, "Ye ek yellow sticky note hai jispe shopping list likhi hai.")
+    ref.append(v)
+    assert v.listen() == "what's the weather in pune"
+
+
+def test_a_voice_turns_own_reply_said_before_listening_is_not_filtered():
+    """Only speech queued while the mic was open counts: a voice turn speaks first, then listens."""
+    v = make_voice([SPEECH] * 30 + [QUIET] * 40, stt_engine=FakeSTT("haan delete kar do"))
+    v.speak("Pakka delete kar doon?", wait=False)
+    assert v.listen() == "haan delete kar do"

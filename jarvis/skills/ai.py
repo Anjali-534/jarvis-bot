@@ -259,9 +259,10 @@ class CutOff(Exception):
     """A streamed reply ended before the reply did: the token cap, a safety stop, an error event in the stream, or
     a stream that just closed. Raised after the text that did arrive, so the unfinished sentence is never spoken."""
 
-    def __init__(self, reason, rate_limited=False, too_long=False):
+    def __init__(self, reason, rate_limited=False, too_long=False, stopped=False):
         super().__init__(reason)
-        self.rate_limited, self.too_long = rate_limited, too_long
+        # too_long: the token cap. stopped: the AI ended it on purpose (a safety stop): neither is carried on
+        self.rate_limited, self.too_long, self.stopped = rate_limited, too_long, stopped
 
 
 _RATE_LIMIT = re.compile(r"rate.?limit|too many requests|per minute|\b(?:TPM|RPM|ITPM|OTPM)\b|RESOURCE_EXHAUSTED|"
@@ -280,18 +281,37 @@ def _sse_events(response, end=None):
     import json
 
     response.encoding = "utf-8"
-    for line in response.iter_lines(decode_unicode=True):
-        if not line or not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if data == "[DONE]":
-            if end is not None:
-                end["done"] = True
-            return
-        try:
-            yield json.loads(data)
-        except ValueError:
-            continue
+    try:
+        for line in response.iter_lines(decode_unicode=True):
+            if not line or not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                if end is not None:
+                    end["done"] = True
+                return
+            try:
+                yield json.loads(data)
+            except ValueError:
+                continue
+    except Exception as exc:
+        if not _dropped(exc, mid_stream=True):
+            raise
+        raise CutOff(f"the connection dropped: {str(exc)[:120]}") from exc  # the reply so far stands
+
+
+def _dropped(exc, mid_stream=False):
+    """A dropped connection (reset, SSL EOF, a broken stream; mid_stream: a stream that stalled): worth one more
+    try. A plain timeout before anything came back isn't: that would mean waiting AI_TIMEOUT seconds twice."""
+    if isinstance(exc, (ConnectionError, TimeoutError)):  # Python's own (ConnectionResetError...)
+        return True
+    if not http.is_request_error(exc):
+        return False
+    import requests
+
+    if isinstance(exc, requests.exceptions.Timeout):
+        return mid_stream and isinstance(exc, requests.exceptions.ReadTimeout)
+    return isinstance(exc, (requests.exceptions.ConnectionError, requests.exceptions.ChunkedEncodingError))
 
 
 def stream_gemini(system, history, command, max_tokens=SHORT_TOKENS, model=None, key=None, images=None):
@@ -318,7 +338,7 @@ def stream_gemini(system, history, command, max_tokens=SHORT_TOKENS, model=None,
             raise Blocked(finish or "no candidates")
         if finish != "STOP":  # MAX_TOKENS, SAFETY, OTHER... or the stream closed before its last event
             raise CutOff(f"finishReason {finish}" if finish else "the stream closed without a finishReason",
-                         too_long=finish == "MAX_TOKENS")
+                         too_long=finish == "MAX_TOKENS", stopped=finish not in (None, "MAX_TOKENS"))
 
     return 200, chunks()
 
@@ -377,7 +397,7 @@ def stream_openai(system, history, command, max_tokens=SHORT_TOKENS, images=None
         if finish not in (None, "stop") or (finish is None and not end.get("done")):
             # "length" (the token cap), "content_filter"... or the connection closed without [DONE]
             raise CutOff(f"finish_reason {finish}" if finish else "the stream closed without [DONE]",
-                         too_long=finish == "length")
+                         too_long=finish == "length", stopped=finish not in (None, "length"))
 
     return 200, chunks()
 
@@ -563,6 +583,33 @@ def alternating():
     return config.AI_ALTERNATE and has_backup()
 
 
+RETRY_PAUSE = 0.8  # seconds before asking the same AI again after a dropped connection or a 5xx
+
+
+def _pause():
+    time.sleep(RETRY_PAUSE)
+
+
+def attempt(call, label, what="chat"):
+    """call() -> (status, result); once more after a short pause if the connection dropped or the server had
+    trouble (5xx, 503 "high demand"): those are usually gone a second later. Anything else comes back as it is."""
+    try:
+        status, result = call()
+    except Blocked:
+        raise
+    except Exception as exc:
+        if not _dropped(exc):
+            raise
+        log.warning("[ai] %s %s: %s; trying it again", label, what, str(exc)[:160])
+    else:
+        if status < 500:
+            return status, result
+        log.warning("[ai] %s %s: HTTP %s %s; trying it again", label, what, status,
+                    (result if isinstance(result, str) else "")[:120])
+    _pause()
+    return call()
+
+
 def failover(main, backup, what="chat", backup_first=False):
     """Call main(); if it fails in a way the backup might not (rate limit, 5xx, timeout, key or model error),
     call backup() once. Each returns (status, result). After a daily-limit 429, backup() goes first until
@@ -572,7 +619,7 @@ def failover(main, backup, what="chat", backup_first=False):
     """
     if not has_backup():
         _answered["last"] = "main"
-        return main()
+        return attempt(main, main_label(), what)
     sticky = backup_until()
     limited = []  # one True/False per failure: was it a rate limit?
     first_backup = sticky or budget.low() or backup_first  # Groq's minute nearly used up (or a file): Gemini first
@@ -583,7 +630,7 @@ def failover(main, backup, what="chat", backup_first=False):
     for which, call in order:
         label = backup_label() if which == "backup" else main_label()
         try:
-            status, result = call()
+            status, result = attempt(call, label, what)  # a dropped connection or a 5xx: once more, then the other AI
         except Blocked:
             raise
         except Exception as exc:  # timeout, offline, odd response
@@ -641,6 +688,34 @@ def stream_again(system, history, command, max_tokens=SHORT_TOKENS):
     _answered["last"] = "main"
     ask = stream_gemini if provider() == "gemini" else stream_openai
     return ask(system, history, command, max_tokens)
+
+
+CONTINUE_NOTE = ("\n\n(Your answer to this broke off because of a connection problem. What you had already said: "
+                 "\"{said}\" Carry on from exactly where it stopped: don't repeat anything, don't start over, no "
+                 "greeting or name, just the rest of the answer.)")
+
+
+def finish_command(command, said):
+    """The question again, with the part of the answer already spoken: the next AI carries on from there."""
+    return command + CONTINUE_NOTE.format(said=said.replace('"', "'"))
+
+
+def stream_finish(system, history, command, said, max_tokens=SHORT_TOKENS):
+    """A reply broke off half-way (a 503 in the stream, a dropped connection): the other AI, if there is one,
+    finishes it from where it stopped (then the same AI, if the other can't). Returns (status, chunks)."""
+    asked = finish_command(command, said)
+    ask = stream_gemini if provider() == "gemini" else stream_openai
+    return failover(lambda: _with_recovery(ask, system, history, asked, max_tokens),
+                    lambda: stream_gemini(system, history, asked, max_tokens, **_backup_args()),
+                    "the rest of a reply", backup_first=_answered["last"] == "main")
+
+
+def repeats(sentence, said):
+    """The finishing AI said again something already spoken (or nearly): skip it."""
+    import difflib
+
+    key = sentence.lower().strip(" .!?")
+    return any(difflib.SequenceMatcher(None, key, s.lower().strip(" .!?")).ratio() > 0.85 for s in said)
 
 
 def _model_cache_key():
@@ -804,10 +879,15 @@ def ai(ctx, command, match=None, attach=None):
     spoken, tokens, opened = [], attach.max_tokens(command) if attach else max_tokens_for(command), False
     first = attach.stream if attach else stream
     again = attach.stream_again if attach else stream_again
+    finish = attach.stream_finish if attach else stream_finish
+    held, retried, continued, finishing = None, False, False, False
     try:
         status, chunks = first(system, recent, command, tokens)
-        for attempt in (1, 2):
+        while True:
             if status >= 400:
+                if spoken:  # the AI asked to finish a broken-off reply couldn't: what was said stands
+                    log.warning("[ai] couldn't get the rest (HTTP %s): kept the %d sentence(s)", status, len(spoken))
+                    break
                 log.warning("[ai] HTTP %s: %s", status, chunks[:300])
                 if is_retired(status, chunks):
                     return (f"The AI model {spoken_model()} has been retired, and I couldn't find a replacement. "
@@ -817,10 +897,23 @@ def ai(ctx, command, match=None, attach=None):
             try:
                 for sentence in sentences(chunks):
                     text = grammar.fix(strip_markdown(mood.take_tag(ctx, sentence)))  # "tu kaisi hai", "main kar dunga"
+                    if text and (finishing or not opened):
+                        # "Haan <name>, main summarize kar deta hoon.": the answer starts with the answer
+                        rest = personality.drop_filler(text)
+                        if rest != text:
+                            log.info("(dropped the filler opening %r)", text[:len(text) - len(rest)].strip())
+                            held = held or (None if finishing or rest else text)
+                            text = rest
+                        if not text:
+                            continue
+                    if text and finishing and repeats(text, spoken):
+                        log.info("(the rest started over with %r: skipped)", text)
+                        continue
                     if text and not opened:  # "Arre <name>, ..." at the start of every reply: not again so soon
                         text, opened = personality.name_opening(ctx, text), True
                     if not text:
                         continue
+                    finishing = False
                     from jarvis import intent
 
                     if attach is None and intent.says_no_internet(text):  # never "I can't search": look it up
@@ -839,12 +932,25 @@ def ai(ctx, command, match=None, attach=None):
             except CutOff as exc:
                 # The unfinished sentence was never spoken (sentences() only speaks finished ones before a CutOff)
                 if spoken:
-                    log.warning("[ai] reply cut off (%s): kept the %d full sentence(s), dropped the rest",
-                                exc, len(spoken))
-                    break
-                if attempt == 2:
+                    if continued or exc.too_long or exc.stopped or getattr(ctx.voice, "_hushed", False):
+                        log.warning("[ai] reply cut off (%s): kept the %d full sentence(s), dropped the rest",
+                                    exc, len(spoken))
+                        break
+                    # Broke off half-way (a 503 in the stream, a dropped connection): the next AI finishes it, so
+                    # the end of the answer (the homework's result) isn't lost. Once.
+                    log.warning("[ai] reply broke off after %d sentence(s) (%s): asking for the rest",
+                                len(spoken), exc)
+                    continued, finishing = True, True
+                    try:
+                        status, chunks = finish(system, recent, command, " ".join(spoken), tokens)
+                    except Exception as err:  # both AIs down too: what was said stands
+                        log.warning("[ai] couldn't get the rest (%s): kept the %d sentence(s)", err, len(spoken))
+                        break
+                    continue
+                if retried:
                     log.warning("[ai] reply cut off again (%s)", exc)
                     return persona.line("rate_limited" if exc.rate_limited else "ai_down")
+                retried = True
                 log.warning("[ai] reply cut off before a full sentence (%s): asking once more", exc)
                 if exc.too_long:
                     tokens = DETAIL_TOKENS
@@ -862,6 +968,9 @@ def ai(ctx, command, match=None, attach=None):
         if not spoken:
             raise  # nothing said yet: the router turns network errors into a spoken message
         log.warning("[ai] stream broke off: %s", exc)
+    if not spoken and held:  # the whole reply was "Theek hai, main kar deta hoon": say it after all
+        ctx.say(held, wait=False)
+        spoken.append(held)
     wait = getattr(ctx.voice, "wait_idle", None)
     if wait:
         wait()  # finish speaking before listening again

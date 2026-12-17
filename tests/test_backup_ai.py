@@ -41,6 +41,19 @@ def error(status, text):
     return StreamResponse(status_code=status, text=text)
 
 
+class Once:
+    """A dropped connection or 5xx that's gone when the same AI is asked again a moment later."""
+
+    def __init__(self, failure):
+        self.failure = failure
+
+
+def _retried(response):
+    """Failures failover() asks the same AI about once more: a server that's down stays down for that retry."""
+    return (isinstance(response, requests.exceptions.ConnectionError)
+            and not isinstance(response, requests.exceptions.Timeout)) or getattr(response, "status_code", 0) >= 500
+
+
 @pytest.fixture
 def backends(monkeypatch):
     """Groq main, Gemini backup. Queue responses (or exceptions) in backends['groq'] / backends['gemini']."""
@@ -50,14 +63,21 @@ def backends(monkeypatch):
     monkeypatch.setattr(config, "AI_MODEL", "qwen/qwen3.8-27b")
     monkeypatch.setattr(config, "AI_REASONING_EFFORT", "none")
     monkeypatch.setattr(config, "GEMINI_API_KEY", "gemini-test-key")
-    queues = {"groq": [], "gemini": [], "calls": []}
+    queues = {"groq": [], "gemini": [], "calls": [], "seen": set()}
 
     def post(url, payload, headers=None, timeout=None):
         who = "gemini" if "generativelanguage.googleapis.com" in url else "groq"
         queues["calls"].append({"who": who, "url": url, "headers": headers, "timeout": timeout})
         if not queues[who]:
             pytest.fail(f"unexpected request to {who}")
-        response = queues[who].pop(0)
+        response = queues[who][0]
+        if isinstance(response, Once):
+            queues[who].pop(0)
+            response = response.failure
+        elif _retried(response) and id(response) not in queues["seen"]:
+            queues["seen"].add(id(response))  # still down when it's asked again
+        else:
+            queues[who].pop(0)
         if isinstance(response, Exception):
             raise response
         return response
@@ -97,20 +117,30 @@ def test_after_a_one_off_failover_groq_goes_first_again(backends, caplog):
     assert "back on the main AI" in caplog.text
 
 
-@pytest.mark.parametrize("failure", [
-    error(500, "internal error"),
-    error(503, "service unavailable"),
-    error(401, '{"error":{"message":"Invalid API Key"}}'),
-    error(404, '{"error":{"code":"model_not_found","message":"The model does not exist"}}'),
-    requests.exceptions.ReadTimeout("read timed out"),
-    requests.exceptions.ConnectionError("connection reset"),
-], ids=["500", "503", "bad key", "model gone", "timeout", "connection"])
-def test_failover_reasons(backends, failure):
-    backends["groq"].append(failure)
+@pytest.mark.parametrize("failure, retried", [
+    (lambda: error(500, "internal error"), True),
+    (lambda: error(503, "service unavailable"), True),
+    (lambda: error(401, '{"error":{"message":"Invalid API Key"}}'), False),
+    (lambda: error(404, '{"error":{"code":"model_not_found","message":"The model does not exist"}}'), False),
+    (lambda: requests.exceptions.ReadTimeout("read timed out"), False),  # waited AI_TIMEOUT already: not twice
+    (lambda: requests.exceptions.ConnectionError("connection reset"), True),
+    (lambda: requests.exceptions.SSLError("UNEXPECTED_EOF_WHILE_READING"), True),
+], ids=["500", "503", "bad key", "model gone", "timeout", "connection", "ssl eof"])
+def test_failover_reasons(backends, failure, retried):
+    """A dropped connection or a 5xx is tried once more on the same AI first; then the backup answers."""
+    backends["groq"].append(failure())
     backends["gemini"].append(gemini_stream("Gemini answering for Groq."))
     ctx = make_ctx()
     handle(ctx, CHAT)
     assert ctx.voice.said == [ai.BACKUP_SWITCH, "Gemini answering for Groq."]
+    assert who_was_asked(backends) == (["groq", "groq", "gemini"] if retried else ["groq", "gemini"])
+
+
+def test_a_dropped_connection_that_comes_back_needs_no_backup(backends):
+    backends["groq"] += [Once(requests.exceptions.ConnectionError("connection reset")), openai_stream("Groq again.")]
+    ctx = make_ctx()
+    handle(ctx, CHAT)
+    assert ctx.voice.said == ["Groq again."] and who_was_asked(backends) == ["groq", "groq"]
 
 
 def test_switch_announced_once_per_switch(backends, caplog):
@@ -218,7 +248,8 @@ def test_sticky_backup_failing_still_tries_groq(backends, monkeypatch):
     backends["groq"].append(openai_stream("Groq had room after all."))
     ctx = make_ctx()
     handle(ctx, CHAT)
-    assert who_was_asked(backends) == ["gemini", "groq"] and ctx.voice.last == "Groq had room after all."
+    assert who_was_asked(backends) == ["gemini", "gemini", "groq"]  # the 503 is tried once more first
+    assert ctx.voice.last == "Groq had room after all."
 
 
 # ---------------------------------------------------------------- both fail
@@ -293,7 +324,7 @@ def test_routing_and_chat_both_down_one_message(backends, laptop):
     ctx = make_ctx()
     handle(ctx, "sound bahut dheema hai yaar")
     assert ctx.voice.said == [ai.BOTH_DOWN]
-    assert who_was_asked(backends) == ["groq", "gemini"]  # chat didn't try both again
+    assert who_was_asked(backends) == ["groq", "gemini", "gemini"]  # 503: once more; chat didn't try both again
     assert laptop == []
 
 

@@ -3,7 +3,7 @@ import pytest
 from helpers import FakeVoice, StreamResponse, gemini_stream, make_ctx, openai_stream
 
 import config
-from jarvis import http
+from jarvis import http, persona
 from jarvis.router import Context, handle
 from jarvis.skills import ai
 
@@ -184,7 +184,8 @@ def test_stream_breaking_after_speech_keeps_what_was_said(groq):
     assert ctx.voice.said == ["Here is the first part."]  # the unfinished fragment is dropped
 
 
-def test_stream_failing_before_speech_gives_network_message(groq):
+def test_stream_failing_before_speech_is_asked_again_then_says_the_ai_is_down(groq):
+    """The connection drops before a word arrives: asked once more, and only then the "AI is down" line."""
     import requests
 
     calls, responses = groq
@@ -194,10 +195,26 @@ def test_stream_failing_before_speech_gives_network_message(groq):
             raise requests.ConnectionError("offline")
             yield  # pragma: no cover
 
-    responses.append(Broken())
+    responses += [Broken(), Broken()]
     ctx = make_ctx()
     handle(ctx, "tell me a story")
-    assert "couldn't reach the online service" in ctx.voice.last
+    assert len(calls) == 2 and persona.is_line("ai_down", ctx.voice.last)
+
+
+def test_stream_failing_before_speech_then_working_answers(groq):
+    import requests
+
+    calls, responses = groq
+
+    class Broken(StreamResponse):
+        def iter_lines(self, decode_unicode=False):
+            raise requests.ConnectionError("offline")
+            yield  # pragma: no cover
+
+    responses += [Broken(), openai_stream("Once upon a time there was a fox.")]
+    ctx = make_ctx()
+    handle(ctx, "tell me a story")
+    assert ctx.voice.said == ["Once upon a time there was a fox."]
 
 
 def test_empty_stream(groq):
@@ -267,7 +284,7 @@ def test_gemini_text_blocked_non_streaming(data):
 ])
 def test_error_codes(gemini, status, body, expected):
     _, responses = gemini
-    responses.append(StreamResponse(status_code=status, text=body))
+    responses += [StreamResponse(status_code=status, text=body)] * (2 if status >= 500 else 1)  # 5xx: tried twice
     ctx = make_ctx()
     handle(ctx, "tell me something")
     assert ctx.voice.last.startswith(expected)

@@ -463,6 +463,8 @@ class Voice:
 
         log.info(f"{config.ASSISTANT_NAME}: {devanagari.display(text, language.display_script())}")
         self._spoke = True
+        if getattr(self, "_listening", False):  # the mic is open for a phrase right now: its echo isn't a command
+            self._said_while_listening = (getattr(self, "_said_while_listening", None) or [])[-8:] + [text]
         if not self._tts_ok or self._hushed:
             return
         self._stop_speech.clear()
@@ -535,6 +537,16 @@ class Voice:
     def resume_speaking(self):
         if self._control is not None:
             self._control.pause.clear()
+
+    def _own_voice(self, heard):
+        """Is `heard` something Jarvis was asked to say while this listen was already open (a reply to a typed
+        message, a reminder)? A voice turn's own reply was queued before the listen: never counted here."""
+        said = list(getattr(self, "_said_while_listening", None) or [])
+        if not said:
+            return False
+        from jarvis import duplex
+
+        return duplex.self_voice(heard, said) or duplex.echo_words(heard, said)
 
     def spoken_texts(self):
         """What this reply has said so far, the current sentence included (the self-voice guard compares with it)."""
@@ -747,19 +759,25 @@ class Voice:
         if wake:
             carry = []
         self._spoke = False
+        self._said_while_listening, self._listening = [], True  # from here on the mic is open (wake word too)
         if wake and self._wait_for_wake():
             self.last_wake = True
             if self._second_chance_text:  # a near-miss that turned out to be "Hey Jarvis ...": already transcribed
                 text, self._second_chance_text = self._second_chance_text, None
+                self._listening = False
                 return text
         elif wake and not self._cancel_wait.is_set() and not self._wake_failed:
+            self._listening = False
             return ""  # no wake word yet: let the main loop check its flags
         forced = self._cancel_wait.is_set()  # the hotkey: certainly the user
         self._cancel_wait.clear()
         if not self.last_wake:
             timing.begin()
-        pcm = audio.record_phrase(self.mic.read, self.detector, timeout=timeout, phrase_limit=phrase_time_limit,
-                                  should_stop=self._cancel_wait.is_set, carry=carry, short_answer=short_answer)
+        try:
+            pcm = audio.record_phrase(self.mic.read, self.detector, timeout=timeout, phrase_limit=phrase_time_limit,
+                                      should_stop=self._cancel_wait.is_set, carry=carry, short_answer=short_answer)
+        finally:
+            self._listening = False
         if not pcm:
             log.debug("[listen] nothing heard (%s)", "after the wake word" if self.last_wake else "no speech")
         if not pcm:
@@ -777,6 +795,11 @@ class Voice:
         started = time.perf_counter()
         text = self.stt.transcribe(pcm, self.language) if self.stt else ""
         timing.add("stt", time.perf_counter() - started)
+        if text and self._own_voice(text):
+            # Jarvis spoke while this listen was open (a reply to a typed message, a reminder): what the echo
+            # canceller left of it came back through the mic. Not a command.
+            log.info("[listen] heard my own voice (%s), not a command", text[:60])
+            return ""
         if text:
             log.info(f"You said: {text}")
             level = getattr(self, "voice_level", None)

@@ -176,7 +176,7 @@ class TrayApp:
         """The chat window (typing, photos and documents), in its own app window."""
         from jarvis.frontend import server
 
-        if not server.open_window():
+        if not server.show_window():  # already open: brought to the front
             notify.toast(config.ASSISTANT_NAME, "The chat window isn't ready yet. Try again in a few seconds.")
 
     def speaking(self):

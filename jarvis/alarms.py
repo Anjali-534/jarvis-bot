@@ -93,9 +93,18 @@ CREATE_NO_WINDOW = 0x08000000
 
 
 def run_schtasks(args):
-    """Run schtasks.exe. Returns (exit code, output). Replaced in tests."""
-    proc = subprocess.run(["schtasks", *args], capture_output=True, text=True, timeout=30,
-                          creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+    """Run schtasks.exe. Returns (exit code, output); never raises (a busy PC can make /Query take 30+ seconds,
+    and an uncaught timeout once froze the uninstaller behind a crash dialog). Replaced in tests."""
+    timeout = 90 if args[:1] == ["/Query"] else 30  # listing every task is the slow one
+    try:
+        proc = subprocess.run(["schtasks", *args], capture_output=True, text=True, timeout=timeout,
+                              creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+    except subprocess.TimeoutExpired:
+        log.warning("[alarm] schtasks %s took over %s s: gave up", " ".join(args[:1]), timeout)
+        return 1, f"schtasks timed out after {timeout} s"
+    except OSError as exc:
+        log.warning("[alarm] couldn't run schtasks: %s", exc)
+        return 1, str(exc)
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 

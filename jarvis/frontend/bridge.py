@@ -130,6 +130,8 @@ class Bridge:
             self.chats.add("jarvis", text, source)
         self.publish({"type": "say", "text": text, "source": source, "filler": filler,
                       "turn": self.turn["id"] if self.turn else None})
+        if source == "web" and not getattr(config, "CHAT_SPEAK", True):
+            speak_aloud = False  # "Speak replies to typed messages" is off: shown, not said
         if speak_aloud and self.voice_on and self._real_speak is not None:
             try:
                 self._real_speak(text, wait=wait)
@@ -189,9 +191,12 @@ class Bridge:
                       "files": [{"id": m["id"], "name": m["name"], "kind": m["kind"]} for m in metas]})
         try:
             if metas:
-                from jarvis.frontend import answer
+                from jarvis.frontend import answer, ocr
 
+                before = ocr.reads
                 answer.reply(self.web, text, metas)
+                if ocr.reads > before:  # read on this laptop: Hindi text needs Windows' Hindi OCR
+                    self._ocr_tip()
             else:
                 router.handle(self.web, text)
         except Exception:
@@ -200,6 +205,17 @@ class Bridge:
 
             self.said(persona.line("ai_trouble"), "web")
         return {"ok": True}
+
+    def _ocr_tip(self):
+        from jarvis.frontend import ocr
+
+        try:
+            tip = ocr.hindi_hint()
+        except Exception:
+            log.debug("couldn't check the OCR languages", exc_info=True)
+            return
+        if tip:
+            self.publish({"type": "notice", "text": tip})
 
     # ------------------------------------------------------------ listening / thinking / speaking
     def current_state(self):
@@ -282,6 +298,9 @@ class Bridge:
                 else "hinglish",
                 "personality": "friend" if persona.casual() else "professional", "voice": self.voice_on,
                 "upload_send": (config.UPLOAD_SEND or "ask").lower(),
+                "speak_typed": bool(getattr(config, "CHAT_SPEAK", True)),
+                "open_on_start": bool(getattr(config, "CHAT_OPEN_ON_START", False)),
+                "hotkey": getattr(config, "CHAT_HOTKEY", "") or "",
                 "mic": self.assistant is not None, "assistant": config.ASSISTANT_NAME}
 
     def update_settings(self, changes):
@@ -299,6 +318,10 @@ class Bridge:
             persona.set_mode(None)
         if "voice" in changes:
             self.set_voice(bool(changes["voice"]))
+        for key, name in (("speak_typed", "CHAT_SPEAK"), ("open_on_start", "CHAT_OPEN_ON_START")):
+            if key in changes:
+                settings_store.update({name: bool(changes[key])})
+                setattr(config, name, bool(changes[key]))
         if changes.get("upload_send") in ("ask", "always", "never"):
             settings_store.update({"UPLOAD_SEND": changes["upload_send"]})
             config.UPLOAD_SEND = changes["upload_send"]

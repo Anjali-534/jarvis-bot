@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 import config
-from jarvis import crash, offline_speech
+from jarvis import alarms, crash, offline_speech
+
+REAL_SCHTASKS = alarms.run_schtasks  # kept before conftest replaces it in each test
 
 ROOT = Path(config.REPO_DIR)
 
@@ -140,6 +142,33 @@ def test_entry_point_dispatch(monkeypatch):
     called = []
     monkeypatch.setattr("jarvis.setup_logic.reset_everything", lambda: called.append("reset"))
     assert jarvis_app.main(["--reset-data"]) == 0 and called == ["reset"]
+
+
+def test_uninstall_steps_never_crash(monkeypatch):
+    """The uninstaller runs these silently and waits: an exception must not become a crash dialog it waits on."""
+    import sys
+
+    sys.path.insert(0, str(ROOT / "packaging"))
+    import jarvis_app
+
+    def boom():
+        raise RuntimeError("schtasks hung")
+
+    monkeypatch.setattr("jarvis.alarms.remove_all", boom)
+    monkeypatch.setattr("jarvis.setup_logic.reset_everything", boom)
+    assert jarvis_app.main(["--remove-alarms"]) == 1
+    assert jarvis_app.main(["--reset-data"]) == 1
+
+
+def test_a_slow_schtasks_is_a_failure_not_a_crash(monkeypatch):
+    import subprocess
+
+    def slow(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], kwargs.get("timeout"))
+
+    monkeypatch.setattr(alarms.subprocess, "run", slow)
+    code, output = REAL_SCHTASKS(["/Query", "/FO", "CSV", "/NH"])
+    assert code == 1 and "timed out after 90 s" in output
 
 
 def test_seed_data_copies_the_bundled_voice_cache(monkeypatch, tmp_path):

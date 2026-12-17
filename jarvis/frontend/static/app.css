@@ -193,6 +193,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .msg.me .meta { justify-content: flex-end; }
 .msg .meta svg { width: 12px; height: 12px; }
 .msg .col { display: flex; flex-direction: column; min-width: 0; }
+.note { margin: 4px auto 16px; max-width: 560px; padding: 10px 14px; border-radius: 14px; font-size: 13px; line-height: 1.5;
+  color: var(--ink-2); background: color-mix(in srgb, var(--orange) 8%, var(--surface, #fff)); border: 1px dashed color-mix(in srgb, var(--orange) 40%, transparent); animation: rise .25s ease-out; }
+.note b { color: var(--orange); margin-right: 4px; }
 .msg.me .col { align-items: flex-end; }
 .sentence { animation: fade .35s ease-out; }
 .msg.streaming .bubble::after {
