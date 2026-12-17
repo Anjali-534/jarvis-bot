@@ -77,12 +77,34 @@ def test_the_answer_comes_from_the_results_not_memory(web):
     assert "Godaan is a Hindi novel by Munshi Premchand" in web["prompts"][0]
 
 
-def test_not_confirmed_says_not_sure_and_offers_google(web, monkeypatch):
+def test_nothing_found_looks_again_then_says_not_sure_plainly(web, monkeypatch):
     monkeypatch.setattr(config, "PERSONALITY", "friend")
     ctx = make_ctx()
-    handle(ctx, "who invented the zorblax engine")  # nothing found online
-    assert ctx.voice.last.startswith(("Pakka nahi hoon", "Sach bolun toh pakka nahi hoon"))
-    assert ctx.state["offer"] == "show me who invented the zorblax engine on google"
+    handle(ctx, "who invented the zorblax engine")  # nothing found online, twice
+    assert len(web["searches"]) == 2  # the quick check, then one more look
+    assert any(line.startswith(("Ruk, thoda aur dekh", "Ek sec, aur dhang se dekh")) for line in ctx.voice.said)
+    assert ctx.voice.last in ("Pakka nahi hoon yaar, online bhi confirm nahi mila.",
+                              "Sach bolun toh pakka nahi hoon, aur online bhi clear nahi mila.")
+    assert "google" not in ctx.voice.last.lower() and "offer" not in ctx.state
+
+
+def test_a_failed_search_is_tried_again_and_answered_by_voice(web, monkeypatch):
+    """The live failure: the search provider gave nothing once (rate limit), the second look found Canberra."""
+    opened = []
+    monkeypatch.setattr(browse.webbrowser, "open", opened.append)
+    real = browse.ddgs_text
+    calls = []
+    monkeypatch.setattr(browse, "ddgs_text", lambda query: (calls.append(query), real(query) if len(calls) > 1 else [])[1])
+    ctx = make_ctx()
+    assert handle(ctx, "what's the capital of australia") == "fact check"
+    assert len(calls) == 2 and "Canberra" in ctx.voice.last and opened == []
+
+
+def test_results_that_dont_answer_arent_searched_twice_for_the_same_words(web):
+    web["pages"] = {"zorblax": [{"title": "Zorblax fan page", "href": "https://example.com/z", "body": "Nice engine."}]}
+    ctx = make_ctx()
+    handle(ctx, "who invented the zorblax engine")
+    assert len(web["searches"]) == 1  # results and pages were read already: the same search would say the same
 
 
 def test_results_that_dont_answer_never_get_guessed(web):
@@ -94,12 +116,20 @@ def test_results_that_dont_answer_never_get_guessed(web):
     assert ctx.voice.last.startswith("I'm not sure, and I couldn't confirm it online")
 
 
-def test_haan_opens_google_after_not_sure(web, monkeypatch):
+def test_haan_after_not_sure_never_opens_the_browser(web, monkeypatch):
     opened = []
     monkeypatch.setattr(browse.webbrowser, "open", opened.append)
+    monkeypatch.setattr(config, "AI_ROUTING", False)
     ctx = make_ctx()
     handle(ctx, "who invented the zorblax engine")
     handle(ctx, "haan")
+    assert opened == []
+
+
+def test_asking_for_google_directly_still_opens_it(web, monkeypatch):
+    opened = []
+    monkeypatch.setattr(browse.webbrowser, "open", opened.append)
+    assert handle(make_ctx(), "search who invented the zorblax engine on google") == "google in browser"
     assert opened and "zorblax" in opened[0]
 
 

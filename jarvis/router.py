@@ -276,6 +276,12 @@ def _deliver(ctx, sk, result):
 
             result = persona.restyle(language.localize(result))
         ctx.say(result)
+        if sk is not FALLBACK:
+            from jarvis import roast  # the answer first, then now and then one playful line ("Your hands were busy")
+
+            line = roast.after_skill(ctx, sk, result)
+            if line:
+                ctx.say(line)
     if sk is not FALLBACK and sk.category not in NO_CARING and result is not None:
         from jarvis import mood  # a task done while the user is low: the task first, then one caring line
 
@@ -320,15 +326,17 @@ def handle(ctx, command):
     """Route one command. Returns the name of the skill that handled it."""
     top = not ctx.state.get("_handling")  # a skill may route another command (a correction, an offer)
     if top:
-        from jarvis import emotion
+        from jarvis import emotion, roast
 
         emotion.new_turn(ctx)  # Jarvis's own emotion fades a step with each thing the user says
+        roast.start_turn(ctx, command)  # may this reply end with a roast? (now and then, never twice in a row)
         ctx.state["_handling"] = True
     try:
         return _handle(ctx, command)
     finally:
         if top:
             ctx.state["_handling"] = False
+            roast.end_turn(ctx)
 
 
 def _handle(ctx, command):

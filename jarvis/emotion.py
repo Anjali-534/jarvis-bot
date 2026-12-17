@@ -417,7 +417,7 @@ def _last_turn(ctx):
     return {**last, "jarvis": turn.get("jarvis", "")}
 
 
-_FAILED = ("dont_know", "error", "network_error", "no_reply", "ai_down", "not_done")
+_FAILED = ("dont_know", "error", "network_error", "no_reply", "ai_down", "rate_limited", "not_done")
 
 
 def was_mistake(ctx, last):

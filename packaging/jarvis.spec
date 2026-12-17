@@ -26,6 +26,7 @@ datas = [
     (str(ROOT / "packaging" / "jarvis.png"), "packaging"),
     (str(ROOT / "packaging" / "offline_speech.json"), "packaging"),
     (str(ROOT / "jarvis" / "assets" / "alarm.wav"), "jarvis/assets"),
+    (str(ROOT / "jarvis" / "personality.txt"), "jarvis"),  # Jarvis's personality prompt (jarvis/personality.py)
 ]
 tts_cache = ROOT / "packaging" / "build" / "tts_cache"
 if tts_cache.is_dir():

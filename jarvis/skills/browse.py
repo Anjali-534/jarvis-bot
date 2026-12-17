@@ -513,6 +513,10 @@ def _stream_answer(ctx, question, found, detail, earlier, pages_can_help, hold_n
         return spoken, ai.BOTH_DOWN
     except _NeedPages:
         raise
+    except ai.CutOff as exc:  # the unfinished sentence was dropped; full ones already spoken stay
+        log.warning("[browse] answer cut off: %s", exc)
+        if not spoken:
+            return spoken, ai.persona.line("rate_limited" if exc.rate_limited else "ai_trouble")
     except Exception as exc:
         if not spoken:
             raise

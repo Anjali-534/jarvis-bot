@@ -224,6 +224,11 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "SAMPLES_DIR", tmp_path / "data" / "samples")
     monkeypatch.setattr(config, "ONE_SEC_AFTER", 0)   # tests that need "One sec." turn it on
     monkeypatch.setattr(config, "TURN_TICK", False)   # no real "your turn" ticks from the speakers (tests turn it on)
+    from jarvis import roast
+
+    monkeypatch.setattr(roast, "chance", lambda: 1.0)  # no random roasts after replies (tests/test_roast.py pins one)
+    monkeypatch.setattr(roast, "_serious", False)
+    monkeypatch.setattr(config, "ROAST", True)
     from jarvis import duplex
 
     monkeypatch.setattr(duplex, "_headphones", {"at": float("inf"), "value": False})  # never ask the real speaker

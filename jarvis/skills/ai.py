@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import config
-from jarvis import budget, grammar, http, mood, persona
+from jarvis import budget, grammar, http, language, mood, persona, personality, roast
 from jarvis.router import fallback, on_startup, skill
 
 log = logging.getLogger(__name__)
@@ -50,20 +50,25 @@ def _static_prompt():
     so Groq's prompt cache can reuse it; the date and time go last."""
     from jarvis import language
 
-    key = (config.ASSISTANT_NAME, persona.nickname(), persona.is_friend(), getattr(config, "PERSONALITY", ""),
+    key = (config.ASSISTANT_NAME, persona.nickname(), persona.is_friend(), persona.casual(),
+           getattr(config, "PERSONALITY", ""),
            getattr(config, "USER_GENDER", ""), getattr(config, "LANGUAGE", ""), getattr(config, "TTS_VOICE", ""),
            getattr(config, "VOICE_NAME", ""), getattr(config, "TTS_ENGINE", ""), language.mode(),
-           getattr(config, "ADDRESS", ""), _profile())
+           getattr(config, "ADDRESS", ""), personality.version(), _profile())
     if _static.get("key") != key:
         length = ("" if persona.is_friend() else
                   "Answer in 1 or 2 short sentences of plain speech, unless the user asks you to explain in detail. ")
+        if persona.casual():  # friend mode: jarvis/personality.txt (in ai_style) says who Jarvis is and how he talks
+            start = persona.ai_style() + f"{persona.nickname() or 'The user'} lives in India. " + length
+        else:
+            start = (f"You are {config.ASSISTANT_NAME}, {persona.nickname()}'s voice assistant; {persona.nickname()} "
+                     "lives in India. Your replies are spoken aloud: plain speech, never markdown, bullet points, code "
+                     "blocks, emojis or URLs. " + length + persona.ai_style())
         _static.update(key=key, text=(
-            f"You are {config.ASSISTANT_NAME}, {persona.nickname()}'s voice assistant; {persona.nickname()} lives in "
-            "India. Your replies are spoken aloud: plain speech, never markdown, bullet points, code blocks, emojis "
-            "or URLs. " + length + persona.ai_style() +
+            start +
             "Follow-ups like 'aur?', 'kyun?', 'uska kya?' refer to the conversation so far. "
             "Never say you can't search, browse or use the internet: Jarvis looks things up online. For live facts "
-            "(prices, news, scores, people, current events) don't guess; say you'll check online. "
+            "(prices, news, scores, people, current events) don't guess; offer to look it up online. "
             + mood.STATIC_RULES + _capabilities() + (" " + key[-1] if key[-1] else "")))
     return _static["text"]
 
@@ -245,8 +250,28 @@ def ask_gemini(system, history, command, max_tokens=SHORT_TOKENS, model=None, ke
     return 200, gemini_text(response.json())
 
 
-def _sse_events(response):
-    """Parsed JSON objects from a server-sent-events response ('data: {...}' lines)."""
+class CutOff(Exception):
+    """A streamed reply ended before the reply did: the token cap, a safety stop, an error event in the stream, or
+    a stream that just closed. Raised after the text that did arrive, so the unfinished sentence is never spoken."""
+
+    def __init__(self, reason, rate_limited=False, too_long=False):
+        super().__init__(reason)
+        self.rate_limited, self.too_long = rate_limited, too_long
+
+
+_RATE_LIMIT = re.compile(r"rate.?limit|too many requests|per minute|\b(?:TPM|RPM|ITPM|OTPM)\b|RESOURCE_EXHAUSTED|"
+                         r"quota|\b429\b", re.IGNORECASE)
+
+
+def _stream_error(event):
+    """A {"error": ...} event in the middle of a stream (Groq and Gemini both send one): CutOff."""
+    text = str(event.get("error"))[:200]
+    return CutOff(f"error in the stream: {text}", rate_limited=bool(_RATE_LIMIT.search(text)))
+
+
+def _sse_events(response, end=None):
+    """Parsed JSON objects from a server-sent-events response ('data: {...}' lines). end: a dict that gets
+    end["done"] = True when the stream says [DONE] (OpenAI-style streams end with it)."""
     import json
 
     response.encoding = "utf-8"
@@ -255,6 +280,8 @@ def _sse_events(response):
             continue
         data = line[5:].strip()
         if data == "[DONE]":
+            if end is not None:
+                end["done"] = True
             return
         try:
             yield json.loads(data)
@@ -274,6 +301,8 @@ def stream_gemini(system, history, command, max_tokens=SHORT_TOKENS, model=None,
         for event in _sse_events(response):
             if (event.get("promptFeedback") or {}).get("blockReason"):
                 raise Blocked(event["promptFeedback"]["blockReason"])
+            if event.get("error"):
+                raise _stream_error(event)
             for candidate in event.get("candidates") or []:
                 finish = candidate.get("finishReason") or finish
                 for part in (candidate.get("content") or {}).get("parts", []):
@@ -282,6 +311,9 @@ def stream_gemini(system, history, command, max_tokens=SHORT_TOKENS, model=None,
                         yield part["text"]
         if not got_text:
             raise Blocked(finish or "no candidates")
+        if finish != "STOP":  # MAX_TOKENS, SAFETY, OTHER... or the stream closed before its last event
+            raise CutOff(f"finishReason {finish}" if finish else "the stream closed without a finishReason",
+                         too_long=finish == "MAX_TOKENS")
 
     return 200, chunks()
 
@@ -320,11 +352,19 @@ def stream_openai(system, history, command, max_tokens=SHORT_TOKENS):
         return response.status_code, getattr(response, "text", "") or ""
 
     def chunks():
-        for event in _sse_events(response):
+        end, finish = {}, None
+        for event in _sse_events(response, end):
+            if event.get("error"):
+                raise _stream_error(event)
             for choice in event.get("choices") or []:
+                finish = choice.get("finish_reason") or finish
                 piece = (choice.get("delta") or {}).get("content")
                 if piece:
                     yield piece
+        if finish not in (None, "stop") or (finish is None and not end.get("done")):
+            # "length" (the token cap), "content_filter"... or the connection closed without [DONE]
+            raise CutOff(f"finish_reason {finish}" if finish else "the stream closed without [DONE]",
+                         too_long=finish == "length")
 
     return 200, chunks()
 
@@ -436,7 +476,16 @@ _backup_pending = False   # say BACKUP_SWITCH with the next answer
 
 
 class BothFailed(Exception):
-    """The main AI and the backup both failed."""
+    """The main AI and the backup both failed. rate_limited: every failure was a 429 (both just busy)."""
+
+    def __init__(self, what="", rate_limited=False):
+        super().__init__(what)
+        self.rate_limited = rate_limited
+
+
+def down_line(exc):
+    """What to say when both AIs failed: a short "ek second, busy hoon" when it was only rate limits."""
+    return persona.line("rate_limited" if getattr(exc, "rate_limited", False) else "ai_down")
 
 
 def has_backup():
@@ -494,6 +543,7 @@ def _answered_by(which):
 
 
 _turn = {"next": 0}
+_answered = {"last": "main"}  # which AI the last successful failover() call used: "main" or "backup"
 
 
 def alternating():
@@ -507,8 +557,10 @@ def failover(main, backup, what="chat"):
     Gemini, then Groq... (each still falls over to the other). Raises BothFailed if neither answers.
     """
     if not has_backup():
+        _answered["last"] = "main"
         return main()
     sticky = backup_until()
+    limited = []  # one True/False per failure: was it a rate limit?
     first_backup = sticky or budget.low()  # Groq's minute is nearly used up: Gemini first
     if alternating() and not first_backup:
         first_backup = _turn["next"] % 2 == 1
@@ -522,11 +574,14 @@ def failover(main, backup, what="chat"):
             raise
         except Exception as exc:  # timeout, offline, odd response
             log.warning("[ai] %s %s failed: %s", label, what, exc)
+            limited.append(False)
             continue
         if status < 400:
             _answered_by(which)
+            _answered["last"] = which
             return status, result
         body = result if isinstance(result, str) else ""
+        limited.append(status == 429)
         log.warning("[ai] %s %s: HTTP %s %s", label, what, status, body[:200])
         if which == "main" and not sticky and is_daily_limit(status, body):
             from jarvis import cache
@@ -537,7 +592,7 @@ def failover(main, backup, what="chat"):
                         provider_name(), datetime.fromtimestamp(until, IST).strftime("%d %b %H:%M"))
         if not should_fail_over(status, body):
             return status, result  # e.g. a malformed request: the other AI wouldn't do better
-    raise BothFailed(what)
+    raise BothFailed(what, rate_limited=bool(limited) and all(limited))
 
 
 def _backup_args():
@@ -560,6 +615,17 @@ def stream(system, history, command, max_tokens=SHORT_TOKENS):
     ask = stream_gemini if provider() == "gemini" else stream_openai
     return failover(lambda: _with_recovery(ask, system, history, command, max_tokens),
                     lambda: stream_gemini(system, history, command, max_tokens, **_backup_args()))
+
+
+def stream_again(system, history, command, max_tokens=SHORT_TOKENS):
+    """After a reply was cut off before a full sentence: ask once more, on the other AI if there is one (the same
+    one may hit the same wall), else the same AI again. Returns (status, chunks) like stream()."""
+    if has_backup() and _answered["last"] == "main":
+        _answered["last"] = "backup"
+        return stream_gemini(system, history, command, max_tokens, **_backup_args())
+    _answered["last"] = "main"
+    ask = stream_gemini if provider() == "gemini" else stream_openai
+    return ask(system, history, command, max_tokens)
 
 
 def _model_cache_key():
@@ -665,7 +731,11 @@ _DIRECT = (r"\b(?:tu|tum|aap)\s+kya\s+soch\w*", r"\bwhat do you think\b", r"\byo
            r"^(?:tu|tum|aap)\s+(?:kaisa|kaisi|kaise)\b", r"^(?:kya haal|kya chal raha|what'?s up|sup)\b",
            r"\b(?:neend nahi|can'?t sleep|cannot sleep|insomnia|sar ?dard|headache|dard ho|pain|bukhar|fever|"
            r"khansi|cough|feel(?:ing)? (?:really )?(?:low|sick|unwell|anxious|lonely)|akel[ai] (?:feel|lag)|"
-           r"mann nahi lag)\b")
+           r"mann nahi lag)\b",
+           # bad news ("I failed my test"): a caring reply with the full friend rules, never a "which test?"
+           r"^(?:i|main|mai|mein)\s+(?:just\s+|totally\s+)?(?:failed|flunked|bombed)\b",
+           r"^i\s+(?:didn'?t|did not)\s+(?:pass|clear|get (?:selected|in))\b", r"^i\s+got\s+rejected\b",
+           r"^(?:main|mai|mein)\s+(?:\w+\s+){0,3}(?:fail|reject)\s+ho\s+(?:gayi|gaya|gya|gai)\b")
 
 
 @skill("chat direct", *_DIRECT, category="general", help=["tu kya sochta hai", "explain recursion simply",
@@ -700,47 +770,70 @@ def _no_ai_key(ctx, command):
 def ai(ctx, command, match=None):
     if not config.AI_API_KEY:
         return _no_ai_key(ctx, command)
-    if ctx.state.pop("ai_down", None) == command:
-        return persona.line("ai_down")  # the AI router just tried both for this command: don't make the user wait
+    busy = ctx.state.pop("ai_busy", False)
+    if ctx.state.pop("ai_down", None) == command:  # the AI router just tried both for this command: don't wait
+        return persona.line("rate_limited" if busy else "ai_down")
     history = ctx.state.setdefault("ai_history", [])
     recent, summary = compact_history(history)
     from jarvis.skills import memory
 
     system = (system_prompt() + memory.context_for(command) + _learned(command) + (f" {summary}." if summary else "")
-              + mood.prompt_for(ctx, command))
+              + mood.prompt_for(ctx, command) + roast.prompt_for(ctx)
+              + language.closing_rule(persona.nickname()))  # last on purpose: "reply in Roman Hinglish"
     from jarvis import timing
 
     timing.add_tokens("chat", _tokens(system) + sum(_tokens(m["content"]) for m in recent) + _tokens(command), True)
-    spoken = []
+    spoken, tokens, opened = [], max_tokens_for(command), False
     try:
-        status, chunks = stream(system, recent, command, max_tokens_for(command))
-        if status >= 400:
-            log.warning("[ai] HTTP %s: %s", status, chunks[:300])
-            if is_retired(status, chunks):
-                return (f"The AI model {spoken_model()} has been retired, and I couldn't find a replacement. "
-                        "Please pick a current model in Settings.")
-            return error_message(status, chunks)
-        announce_switch(ctx)
-        for sentence in sentences(chunks):
-            text = grammar.fix(strip_markdown(mood.take_tag(ctx, sentence)))  # "tu kaisi hai", "main kar dunga"
-            if not text:
-                continue
-            from jarvis import intent
+        status, chunks = stream(system, recent, command, tokens)
+        for attempt in (1, 2):
+            if status >= 400:
+                log.warning("[ai] HTTP %s: %s", status, chunks[:300])
+                if is_retired(status, chunks):
+                    return (f"The AI model {spoken_model()} has been retired, and I couldn't find a replacement. "
+                            "Please pick a current model in Settings.")
+                return error_message(status, chunks)
+            announce_switch(ctx)
+            try:
+                for sentence in sentences(chunks):
+                    text = grammar.fix(strip_markdown(mood.take_tag(ctx, sentence)))  # "tu kaisi hai", "main kar dunga"
+                    if text and not opened:  # "Arre <name>, ..." at the start of every reply: not again so soon
+                        text, opened = personality.name_opening(ctx, text), True
+                    if not text:
+                        continue
+                    from jarvis import intent
 
-            if intent.says_no_internet(text):  # never "I can't search the internet": look it up instead
-                if intent.reroute_to_web(ctx, command) or spoken:
-                    return ""  # the web search answered (or part of a reply was already spoken)
-                return None
-            if not spoken and intent.says_cant_text(text):  # "main delete nahi kar sakta": Jarvis can, so do it
-                handled = intent.reroute_capable(ctx, command, said=text)
-                if handled:
-                    return ""
-            if getattr(ctx.voice, "_hushed", False):
-                break  # barge-in: stop reading the rest
-            ctx.say(text, wait=False)  # speak this sentence while the next one is still being generated
-            spoken.append(text)
-    except BothFailed:
-        return persona.line("ai_down")
+                    if intent.says_no_internet(text):  # never "I can't search the internet": look it up instead
+                        if intent.reroute_to_web(ctx, command) or spoken:
+                            return ""  # the web search answered (or part of a reply was already spoken)
+                        return None
+                    if not spoken and intent.says_cant_text(text):  # "main delete nahi kar sakta": Jarvis can
+                        handled = intent.reroute_capable(ctx, command, said=text)
+                        if handled:
+                            return ""
+                    if getattr(ctx.voice, "_hushed", False):
+                        break  # barge-in: stop reading the rest
+                    ctx.say(text, wait=False)  # speak this sentence while the next one is still being generated
+                    spoken.append(text)
+                break
+            except CutOff as exc:
+                # The unfinished sentence was never spoken (sentences() only speaks finished ones before a CutOff)
+                if spoken:
+                    log.warning("[ai] reply cut off (%s): kept the %d full sentence(s), dropped the rest",
+                                exc, len(spoken))
+                    break
+                if attempt == 2:
+                    log.warning("[ai] reply cut off again (%s)", exc)
+                    return persona.line("rate_limited" if exc.rate_limited else "ai_down")
+                log.warning("[ai] reply cut off before a full sentence (%s): asking once more", exc)
+                if exc.too_long:
+                    tokens = DETAIL_TOKENS
+                opened = False
+                status, chunks = stream_again(system, recent, command, tokens)
+                if status == 429:
+                    return persona.line("rate_limited")
+    except BothFailed as exc:
+        return down_line(exc)
     except Blocked as exc:
         log.info("[ai] response blocked: %s", exc)
         if not spoken:
@@ -765,6 +858,7 @@ def ai(ctx, command, match=None):
         reply = " ".join(heard + ([cut + "..."] if cut else [])) + " [the user interrupted here]"
     history.extend([{"role": "user", "content": command}, {"role": "assistant", "content": reply}])
     del history[:-MAX_TURNS * 2]
+    personality.note_offer(ctx, command, reply)  # "pakka nahi pata, online dekh loon?" -> "haan" searches, by voice
     _after_reply(ctx)
     return ""
 

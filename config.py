@@ -132,6 +132,10 @@ USER_NAME = _str("USER_NAME")  # empty until the setup wizard asks
 # friend = casual and warm, a bit witty; professional = the polite assistant
 PERSONALITY = _str("PERSONALITY", "friend").lower()
 NICKNAME = _str("NICKNAME", USER_NAME)  # what Jarvis calls you in friend mode
+# Friend mode: now and then a short playful roast after the answer (jarvis/roast.py; who Jarvis is and how he roasts
+# is in jarvis/personality.txt). "roast on" / "roast off" save ROAST; ROAST_CHANCE is per reply, and never twice in a
+# row brings it to about one reply in four or five.
+ROAST = _bool("ROAST", True)
 # male / female / neutral: the Hindi verb forms Jarvis uses for you (aa gaya / aa gayi; neutral avoids them)
 USER_GENDER = _str("USER_GENDER", "neutral").lower()
 # english, hinglish, auto (match the user), or hindi (always natural spoken Hindi). "Hindi mein baat karo" sets a mode
@@ -218,6 +222,7 @@ def _float(name, default):
         return default
 
 
+ROAST_CHANCE = _float("ROAST_CHANCE", 0.3)            # see ROAST above (0.3, minus "never twice in a row": ~1 in 4.3)
 FILE_INDEX_HOURS = _float("FILE_INDEX_HOURS", 6.0)    # how often the file-name index is rebuilt
 TYPE_CONFIRM_CHARS = _int("TYPE_CONFIRM_CHARS", 200)   # "type ..." longer than this asks first
 VISION_CLICK = _bool("VISION_CLICK", True)  # "click X" can ask the AI to find X on a screenshot (needs an AI key)

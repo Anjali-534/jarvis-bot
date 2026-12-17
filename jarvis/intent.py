@@ -30,7 +30,7 @@ import logging
 import re
 
 import config
-from jarvis import budget, http, mood, persona, timing
+from jarvis import budget, http, mood, persona, personality, roast, timing
 
 log = logging.getLogger(__name__)
 
@@ -399,7 +399,7 @@ def system_text(ctx):
     remembered = memory.context_for(ctx.state.get("heard") or "", count=2, learned=False)  # only when relevant
     learned = learning.context_for(ctx.state.get("heard") or "", learning.ROUTING_CHARS, routing=True)
     return (_static_text() + f"\nNow: {datetime.now():%a %d %b %Y %I:%M %p}." + remembered
-            + mood.prompt_for(ctx, ctx.state.get("heard") or "")
+            + mood.prompt_for(ctx, ctx.state.get("heard") or "") + roast.prompt_for(ctx, brief=True)
             + (f"\n{learned}" if learned else "")
             + (f"\n\nRecent conversation:\n{recent}" if recent else ""))
 
@@ -681,8 +681,9 @@ def decide(ctx, command, names=None, hint=""):
         try:
             status, decision = ai.failover(lambda: ask(ctx, command, names=names, hint=hint, **extra),
                                            lambda: ask_backup(ctx, command, names=names, hint=hint), "routing")
-        except ai.BothFailed:
+        except ai.BothFailed as exc:
             ctx.state["ai_down"] = command  # the chat fallback says so at once instead of trying both again
+            ctx.state["ai_busy"] = exc.rate_limited  # only rate limits: "ek second, busy hoon"
             return keyword_decision(command)
         except Exception as exc:  # timeout (4 s), offline, odd response
             log.info("[intent] AI router unavailable: %s", exc)
@@ -1036,7 +1037,7 @@ def _answer(ctx, command, text):
 
     from jarvis import grammar
 
-    reply = grammar.fix(ai.strip_markdown(text))
+    reply = personality.name_opening(ctx, grammar.fix(ai.strip_markdown(text)))  # not "Arre <name>," every time
     if not reply:
         return None
     ai.announce_switch(ctx)
@@ -1048,6 +1049,7 @@ def _answer(ctx, command, text):
     history = ctx.state.setdefault("ai_history", [])
     history.extend([{"role": "user", "content": command}, {"role": "assistant", "content": reply}])
     del history[:-ai.MAX_TURNS * 2]
+    personality.note_offer(ctx, command, reply)  # "online dekh loon?" -> "haan" searches the web, by voice
     ai._after_reply(ctx)
     ctx.last_skill = "ai"
     ctx.state["last_said"] = reply

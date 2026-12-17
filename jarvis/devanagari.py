@@ -130,6 +130,7 @@ _HINDI_TABLE = """
 होगी — | देखेंगे dekhenge | करेंगी karengi | चलें chalein | चलूँ chalun | मिलूँ milun | बैठो baitho | बैठा baitha | सोजा soja
 सो जा — | उठ जा — | खाया-पिया — | पिया piya | पीया — | पीता peeta | पीती peeti | खाता khaata khata | खाती khaati khati
 रखूँगा rakhunga | रखता rakhta | रखती rakhti | भूलता bhoolta | पूछता poochta | लगाता lagata | बाहर — | बैठना baithna | बैठे baithe | बैठी baithi | बैठा baitha | बैठकर baithkar | उठना uthna | उठे uthe | उठी uthi | उठा utha | उठकर uthkar | मीठा meetha mitha | झूठ jhooth jhoot | किताब kitaab kitab | पत्थर patthar pathar | पीठ peeth | घबरा ghabra ghabhra | घबराओ ghabrao | घबराना ghabrana | घबराहट ghabrahat | घूम ghoom | घूमने ghoomne | घूमना ghoomna | टहल tahal | पैदल paidal | ज़मीन zameen | आसमान aasmaan | पेड़ ped | आयेगी aayegi | बढ़ते badhte | बताऊँ bataun batau | बूँदों boondon | चादर chaadar chadar | चंदा chanda | छेड़ो chhedo chedo | छुपी chhupi chupi | चुपके chupke | ढंग dhang | धीमी dheemi | गाते gaate gate | घेरे ghere | हल्की halki | जागा jaaga | काफ़ी kaafi kafi | ख़ामोश khaamosh khamosh | ख़ुशियाँ khushiyan khushiyaan | मीठी meethi | मिलेंगे milenge | प्यारा pyaara pyara | रातें raatein raaten | रोशन roshan | रुकी ruki | सँभालें sambhalein | ताना taana | तारों taaron | तरह tarah | थामे thaame | यादें yaadein yaaden
+आजकल aajkal | बच bach | बचा bacha | बोलने bolne | घड़ी ghadi | झाँक jhaank | खो kho | कोने kone | माँगा maanga | पसंद pasand
 """
 
 # English words that stay in Latin letters (Madhur reads them as English inside a Hindi sentence)
@@ -182,6 +183,7 @@ step steps task tasks routine routines habit habits memory memories journal styl
 network signal internet's minute's track playlist album artist podcast channel subscribe
 yes no maybe okay fine done fun funny serious honest simple simply exactly basically actually literally
 seriously anyway anytime somewhere something someone everything everyone nothing nobody anything anyone
+normal roast round
 """.split()
 
 # Spelled the same in both: the neighbours decide (see _resolve)

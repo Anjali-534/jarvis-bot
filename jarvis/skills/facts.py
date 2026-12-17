@@ -1,9 +1,10 @@
 """Verified facts: "who wrote Godaan", "capital of Australia", "when was the Taj Mahal built", "how many states
 does India have" are checked with a quick web search and answered only from what the search found.
 
-AI models sound sure even when they're wrong about these, so they never answer them from memory. If the search
-doesn't confirm an answer, Jarvis says it isn't sure ("Pakka nahi hoon yaar...") and offers a Google search,
-instead of guessing. Registered before web_questions, Wikipedia and the AI.
+AI models sound sure even when they're wrong about these, so they never answer them from memory. If the quick check
+doesn't settle it, Jarvis says he'll look further and searches again, answering by voice (never the browser); if that
+fails too, he plainly says he isn't sure ("Pakka nahi hoon yaar..."), with no offer. Registered before web_questions,
+Wikipedia and the AI.
 """
 import re
 
@@ -72,17 +73,37 @@ def english_query(question):
 
 
 def not_sure(ctx, question):
-    """Never guess: say so, and offer a Google search ("haan" opens it)."""
-    from jarvis import intent
-
-    offer = intent.safe_alternative(f"show me {question} on google")
-    if offer:
-        ctx.state["offer"] = offer
+    """Never guess: say so plainly. No offer: a "haan" after it opens nothing."""
     return persona.line("not_sure")
 
 
+def _answer_from(ctx, question, found, heard=None):
+    """The answer read out from these search results, or None if they don't settle it."""
+    from jarvis.skills import browse
+
+    result = browse.speak_answer(ctx, heard or question, found, hold_no_answer=True)
+    return None if result == browse.NO_ANSWER else result
+
+
+def look_further(ctx, question, heard=None, tried=None, found_before=False):
+    """The quick check didn't settle it: say so, search again and answer by voice (never the browser).
+
+    A search that found nothing is tried again (a failed search isn't cached: a rate limit or a slow provider is often
+    gone a moment later). Results that didn't answer it are only worth another look with different words: her own,
+    when they make a different query than the English rewrite (the pages were already read). Nothing: "not sure"."""
+    from jarvis.skills import browse
+
+    query = browse.search_query(question)
+    if found_before and query == tried:
+        return not_sure(ctx, question)  # the same results and pages again would say the same
+    ctx.say(persona.line("looking_further"), wait=False)
+    found = browse.search(query)
+    answer = _answer_from(ctx, question, found, heard) if found else None
+    return answer if answer is not None else not_sure(ctx, question)
+
+
 def verified_answer(ctx, question, heard=None):
-    """Search first, then answer only from the results. 'Not sure' if they don't settle it."""
+    """Search first, then answer only from the results. If they don't settle it, look further; then "not sure"."""
     from jarvis import cache
     from jarvis.skills import browse
 
@@ -92,12 +113,10 @@ def verified_answer(ctx, question, heard=None):
     if not cache.get("browse|" + re.sub(r"\s+", " ", query).strip().lower(), config.SEARCH_CACHE_MINUTES * 60):
         ctx.say(persona.line("checking_online"), wait=False)
     found = browse.search(query)
-    if not found:
-        return not_sure(ctx, question)
-    result = browse.speak_answer(ctx, heard or question, found, hold_no_answer=True)
-    if result == browse.NO_ANSWER:
-        return not_sure(ctx, question)
-    return result
+    answer = _answer_from(ctx, question, found, heard) if found else None
+    if answer is not None:
+        return answer
+    return look_further(ctx, question, heard, tried=query, found_before=bool(found))
 
 
 @skill("fact check", *PATTERNS, category="web",

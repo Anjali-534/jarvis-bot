@@ -141,6 +141,23 @@ def ai_rule(brief=False):
             "Hinglish: " + DEVANAGARI)
 
 
+def wants_hinglish():
+    """Hinglish replies: asked for this session, or the setting is Hinglish and no other language was asked for."""
+    current = mode()
+    return current == "hinglish" or (current is None and (getattr(config, "LANGUAGE", "") or "").lower() == "hinglish")
+
+
+def closing_rule(nickname=""):
+    """The very last lines of the chat prompt: a short, strong Hinglish reminder ('' unless replies are Hinglish).
+    Last, because the AI follows what it read last, and it slid back into English for 'explain photosynthesis'."""
+    if not wants_hinglish():
+        return ""
+    who = nickname or "the user"
+    return (f"\nLANGUAGE, most important, overrides the language rules above: reply in Hinglish, in Roman script "
+            f"(English letters only, no Devanagari), mixing Hindi and English the way {who} talks, e.g. 'Haan, "
+            f"photosynthesis mein plants sunlight se apna khana banate hain.' Even if {who} asks in English.")
+
+
 def translate_prompt(target):
     """System prompt for saying the last answer again in another language: the same meaning, nothing summed up."""
     if target == "hindi":

@@ -329,7 +329,11 @@ def _ai_answer(ctx, question, candidates):
         return None
     if status >= 400:
         return None
-    text = ai.strip_markdown("".join(chunks)).strip()
+    try:
+        text = ai.strip_markdown("".join(chunks)).strip()
+    except Exception as exc:  # ai.CutOff, a dropped stream: half an answer about their own life is worse than none
+        log.info("[memory] answer cut off: %s", exc)
+        return None
     if not text or text.upper().startswith("NONE"):
         return None
     return grammar.fix(text)

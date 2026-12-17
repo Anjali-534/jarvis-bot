@@ -264,10 +264,14 @@ PHRASES = {
         PROFESSIONAL: ["Tomorrow: {memory}."],
         FRIEND: ["Kal ke liye yaad dila dun{ga}: {memory}.", "Heads up, kal hai: {memory}."],
     },
-    "not_sure": {  # a factual question the web couldn't confirm: never guess
-        PROFESSIONAL: ["I'm not sure, and I couldn't confirm it online. Shall I open a Google search?"],
-        FRIEND: ["Pakka nahi hoon yaar, online bhi confirm nahi mila. Google pe dekh lein?",
-                 "Sach bolun toh pakka nahi hoon, aur online bhi clear nahi mila. Google pe khol doon?"],
+    "not_sure": {  # a factual question the web couldn't confirm, even on a second look: never guess, no offer
+        PROFESSIONAL: ["I'm not sure, and I couldn't confirm it online."],
+        FRIEND: ["Pakka nahi hoon yaar, online bhi confirm nahi mila.",
+                 "Sach bolun toh pakka nahi hoon, aur online bhi clear nahi mila."],
+    },
+    "looking_further": {  # the quick web check didn't settle it: a second search, answered by voice
+        PROFESSIONAL: ["Let me look a little further.", "One more look online."],
+        FRIEND: ["Ruk, thoda aur dekh{ta} hoon", "Ek sec, aur dhang se dekh{ta} hoon"],
     },
     "nothing_found": {
         PROFESSIONAL: ["I couldn't find anything online about that right now. Please try again in a bit."],
@@ -327,6 +331,10 @@ PHRASES = {
                  "Thoda saans lene de yaar, AI limit hit ho gayi. Ek minute ruk",
                  "AI ka quota full ho gaya. Thodi der mein phir pooch na"],
     },
+    "rate_limited": {  # both AIs hit their per-minute limit, or a reply was cut off twice: short, no lecture
+        PROFESSIONAL: ["Give me a second, I'm a little busy. Please ask me again."],
+        FRIEND: ["Ek second yaar, thoda busy hoon, dobara bolna", "Ek sec yaar, abhi thoda busy hoon. Phir se bolna?"],
+    },
     "ai_trouble": {  # 5xx
         PROFESSIONAL: ["The AI service is having problems right now. Please try again in a bit."],
         FRIEND: ["AI service mein abhi kuch gadbad hai yaar. Thodi der mein try karein?",
@@ -361,6 +369,66 @@ PHRASES = {
                  "Yaar, yeh sunke mujhe tera bahut khayal aa raha hai. Please abhi Tele-MANAS pe baat kar, 14416, free "
                  "aur 24 ghante. Khatra ho toh 112. Kisi apne ko bhi abhi phone kar le, main yahin hoon. Bata, abhi tu "
                  "kahan hai?"],
+    },
+    # ---------------------------------------------------------------- roasts (jarvis/roast.py decides when)
+    # Said after the answer of a fixed skill. Roasts are off in professional mode, so the PROFESSIONAL lists here are
+    # the English friend's lines. Only the situation, never the person: no looks, family, health, money, religion,
+    # studies or work.
+    "roast_repeat": {
+        PROFESSIONAL: ["That's the {nth} time you've asked me {what} today, by the way.",
+                       "Asking me {what} for the {nth} time today. I'm starting to think you just like my voice."],
+        FRIEND: ["Waise aaj {what} ke liye yeh {nth} time hai, bas bata rah{a} hoon.",
+                 "Aaj {what} ka {nth} round hai yeh. Lagta hai meri awaaz pasand hai."],
+    },
+    "roast_time": {
+        PROFESSIONAL: ["The clock in the corner of your screen works too, but I'm happy to be your watch.",
+                       "You check the time more than I check my updates."],
+        FRIEND: ["Waise screen ke kone mein bhi ghadi hai, par chal, main hi teri ghadi sahi.",
+                 "Itni baar time dekhna, koi plan hai jo mujhe nahi pata?"],
+    },
+    "roast_date": {
+        PROFESSIONAL: ["Lost track of the days again? Happens to the best of us.",
+                       "One of those weeks where every day feels the same, I assume."],
+        FRIEND: ["Dinon ka hisaab phir kho gaya? Hota hai.", "Saare din ek jaise lag rahe hain kya aajkal?"],
+    },
+    "roast_weather": {
+        PROFESSIONAL: ["The window was right there, but sure.", "Planning to actually step outside today? Bold."],
+        FRIEND: ["Khidki se jhaank ke bhi dekh sakte the, par chal.", "Bahar jaane ka plan hai, ya bas pooch liya?"],
+    },
+    "roast_joke": {
+        PROFESSIONAL: ["Laugh a little, it's polite.", "Don't worry, I'm keeping my day job."],
+        FRIEND: ["Has le yaar, dil rakhne ke liye hi sahi.", "Haan haan, pata hai, main comedian nahi hoon."],
+    },
+    "roast_maths": {
+        PROFESSIONAL: ["Your phone has a calculator too, but I'm flattered you asked me.",
+                       "Happy to be your calculator. Again."],
+        FRIEND: ["Calculator phone mein bhi hai, par chal, main hi sahi.", "Calculator ki jagah mujhe, flattered hoon."],
+    },
+    "roast_open": {
+        PROFESSIONAL: ["Your hands were busy, I assume.", "Saved you two whole clicks. You're welcome.",
+                       "Next you'll ask me to scroll for you."],
+        FRIEND: ["Haath busy the shayad, koi baat nahi.", "Do click bacha diye, mention not.",
+                 "Agla kaam kya, scroll bhi main karun?"],
+    },
+    "roast_me": {  # "roast me" without an AI key
+        PROFESSIONAL: ["You asked a voice assistant to roast you. Honestly, that says it all."],
+        FRIEND: ["Khud roast maanga? Bas, yahi roast hai."],
+    },
+    "roast_on": {
+        PROFESSIONAL: ["Roasts are back on. Consider yourself warned."],
+        FRIEND: ["Roast mode on. Ab bach ke rehna!"],
+    },
+    "roast_off": {
+        PROFESSIONAL: ["Okay, no more roasts. Say roast on if you miss them."],
+        FRIEND: ["Theek hai, roast band. Wapas chahiye toh 'roast on' bol dena."],
+    },
+    "serious_on": {
+        PROFESSIONAL: ["Okay, serious mode. No roasts until you say roast on."],
+        FRIEND: ["Theek hai, serious mode. 'Roast on' bolne tak koi roast nahi."],
+    },
+    "serious_off": {
+        PROFESSIONAL: ["Okay, back to normal."],
+        FRIEND: ["Chal, wapas normal."],
     },
     # ---------------------------------------------------------------- personality switch
     "mode_professional": {
@@ -644,19 +712,17 @@ def ai_style(brief=False):
                 + language.ai_rule(brief=True) +
                 f"You're {me} ({'main kar dunga' if me == 'male' else 'main kar dungi'}); {_who()}: {_address()}. "
                 + GOOD_FRIEND_BRIEF + "Unsure? Say so ('Pakka nahi pata yaar'); never make up facts. ")
+    from jarvis import personality  # who Jarvis is, the answer-first and roast rules, how he talks: one editable file
+
     return (
-        f"Tone: talk like {friend_of}, not a formal assistant. Casual and warm, a bit "
-        "witty; light teasing is fine, never rude. Short and natural by default (1 to 3 sentences), like a friend "
-        "talking, not a manual; more detail only when asked ('explain karo', 'detail mein bata'). "
+        personality.text() + " "
         + language.ai_rule() +
         "In Hinglish, talk the way Indian friends do (arre, yaar, chal, haan bata, sahi hai) without overdoing the "
         "slang; in English, keep the same casual, warm tone in plain English. "
         + grammar_rule() + address_rule() +
         "Opinions ('tu kya sochta hai?'): give a real take with your reasons, don't dodge; on serious topics stay "
         "honest and balanced. Advice: practical, no lectures. "
-        + GOOD_FRIEND +
-        "Honesty: if you don't know or aren't sure, say so plainly ('Pakka nahi pata yaar, par jo pata hai woh ye "
-        "hai...'); tell the user when they're wrong; never make up facts, numbers, names or dates. "
+        + GOOD_FRIEND
     )
 
 

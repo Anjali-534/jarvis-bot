@@ -323,6 +323,12 @@ Jarvis talks like a close friend by default (casual Hinglish: "Ho gaya!", "Kya b
 - "Be my friend again" / "friend mode": back to friend mode
 - "I'm tired" / "I'm bored" / "bore ho rahi hoon" / "I'm stressed" / "I'm so happy": a short, friendly reply (a break, music, a joke)
 
+Who Jarvis is and how he talks in friend mode is one editable file: `jarvis/personality.txt` (saved changes apply to the next reply). About one reply in four or five ends with a short, playful roast after the answer ("Your hands were busy, I assume."): never twice in a row, never when you sound stressed, sad, angry or rushed, and never about safety, health, money or emergencies.
+- "Roast off" / "no more roasts" / "roast band karo": no roasts (saved); "roast on" brings them back
+- "Serious mode": no roasts until you say "roast on" or "serious mode off"
+- "..., no roast" after any question: that answer comes without one
+- "Roast me" / "mujhe roast karo": a light roast on request (not right after a rough moment)
+
 ## How you feel (friend mode)
 - "Aaj bahut thak gayi hoon" / "I'm stressed": Jarvis answers softer and slower, no jokes; a task still comes first, then one caring line
 - "Bas sun le" / "just listen" / "mujhe vent karna hai ...": listening mode (short reflections, no advice); "bas ho gaya" ends it
