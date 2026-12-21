@@ -1,11 +1,13 @@
 """Configuration: environment variables, then settings.json + the Windows Credential Manager, then a legacy .env.
 
 Where your data lives:
-* the installed app: %APPDATA%\\Jarvis (settings.json, memory, notes, contacts, routines, cache, logs, tokens)
+* the installed app: %APPDATA%\\Jarvis (settings.json, memory, notes, contacts, routines, chats, tokens)
 * developer mode (--dev, JARVIS_DEV=1, or running from a checkout that already has .env or data/): the repo's
   data/ folder, so an existing setup keeps working. The first dev run migrates .env: secrets go to the
   Credential Manager (and are blanked in .env), everything else to data/settings.json.
-JARVIS_HOME=<folder> uses another data folder (a clean test user, a portable install).
+* both: what belongs to this PC (file index, caches, logs, crash reports, voice clips and models, uploads) is in
+  %LOCALAPPDATA%\\Jarvis, which nothing syncs (see jarvis/local_data.py).
+JARVIS_HOME=<folder> uses another folder for all of it (a clean test user, a portable install).
 Never hard-code secrets or personal details here.
 """
 import os
@@ -35,6 +37,15 @@ def _dev_mode():
 DEV = _dev_mode()
 APPDATA_DIR = Path(os.getenv("APPDATA") or Path.home() / "AppData" / "Roaming") / "Jarvis"
 DATA_DIR = Path(os.getenv("JARVIS_HOME")) if os.getenv("JARVIS_HOME") else (REPO_DIR / "data" if DEV else APPDATA_DIR)
+
+
+def _local_dir():
+    base = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Jarvis"
+    usual = {os.path.normcase(p) for p in (REPO_DIR / "data", APPDATA_DIR)}  # an alarm passes these on as JARVIS_HOME
+    return base if os.path.normcase(DATA_DIR) in usual else DATA_DIR
+
+
+LOCAL_DIR = _local_dir()
 SETTINGS_FILE = DATA_DIR / "settings.json"
 ENV_FILE = (REPO_DIR / ".env") if DEV else (DATA_DIR / ".env")  # legacy / power-user overrides
 
@@ -99,6 +110,22 @@ def _load():
 _load()
 
 
+def _move_local():
+    """Once: this PC's files leave the synced data folder. Returns what moved."""
+    if TESTING:
+        return []
+    from jarvis import local_data
+
+    try:
+        return local_data.move(DATA_DIR, LOCAL_DIR)
+    except Exception as exc:  # never stop Jarvis starting
+        print(f"[config] couldn't move the caches to {LOCAL_DIR}: {exc}", file=sys.stderr)
+        return []
+
+
+MOVED = _move_local()
+
+
 def _str(name, default=""):
     value = os.getenv(name)
     return value.strip() if value and value.strip() else default
@@ -118,13 +145,13 @@ def _int(name, default):
         return default
 
 
-def _path(name, default):
-    """A file setting: "data/x" means the data folder; other relative paths are relative to it too."""
+def _path(name, default, base=None):
+    """A file setting: "data/x" means the data folder (or base); other relative paths are relative to it too."""
     raw = os.path.expanduser(os.path.expandvars(_str(name, default)))
     if raw.replace("\\", "/").startswith("data/"):
         raw = raw[5:]
     path = Path(raw)
-    return path if path.is_absolute() else DATA_DIR / path
+    return path if path.is_absolute() else (base or DATA_DIR) / path
 
 
 ASSISTANT_NAME = _str("ASSISTANT_NAME", "Jarvis")
@@ -272,8 +299,8 @@ PROJECT_ROOTS = [
 PROJECTS_FILE = _path("PROJECTS_FILE", "data/projects.json")
 
 # Laptop control: the installed-apps index, the file-name index, routines and the action log
-APP_INDEX_FILE = _path("APP_INDEX_FILE", "data/app_index.json")      # refreshed daily and on "refresh apps"
-FILE_INDEX_DB = _path("FILE_INDEX_DB", "data/file_index.db")         # file and folder names only, never contents
+APP_INDEX_FILE = _path("APP_INDEX_FILE", "data/app_index.json", LOCAL_DIR)      # refreshed daily and on "refresh apps"
+FILE_INDEX_DB = _path("FILE_INDEX_DB", "data/file_index.db", LOCAL_DIR)         # file and folder names only, never contents
 ROUTINES_FILE = _path("ROUTINES_FILE", "data/routines.json")
 # Telegram phone remote: a bot token from @BotFather turns it on; only the paired chat can control Jarvis
 TELEGRAM_BOT_TOKEN = _str("TELEGRAM_BOT_TOKEN")
@@ -289,7 +316,7 @@ ROUTINES_EXAMPLE = BASE_DIR / "routines.example.json"
 # Background mode
 HOTKEY = _str("HOTKEY", "ctrl+alt+j")          # wakes Jarvis instantly; empty to disable
 NOTIFY = _bool("NOTIFY", True)                  # Windows toasts for reminders and timers
-LOG_DIR = _path("LOG_DIR", "data/logs")
+LOG_DIR = _path("LOG_DIR", "data/logs", LOCAL_DIR)
 
 # Google (Gmail + Calendar): OAuth client from Google Cloud Console, and where the sign-in token is saved
 GOOGLE_CREDENTIALS_FILE = _path("GOOGLE_CREDENTIALS_FILE", "data/google_credentials.json")
@@ -323,15 +350,15 @@ BARGE_IN = _bool("BARGE_IN", True)
 BARGE_IN_SENSITIVITY = _str("BARGE_IN_SENSITIVITY", "auto").lower()  # auto (low on speakers, medium on headphones)
 ECHO_CANCEL = _str("ECHO_CANCEL", "auto").lower()        # auto (WebRTC AEC3 if installed) | off (echo suppression)
 TURN_TICK = _bool("TURN_TICK", True)                     # a soft tick when it's your turn to talk (no wake word)
-CACHE_FILE = _path("CACHE_FILE", "data/cache.json")
-TTS_CACHE_DIR = _path("TTS_CACHE_DIR", "data/tts_cache")  # short phrases spoken often, as mp3
+CACHE_FILE = _path("CACHE_FILE", "data/cache.json", LOCAL_DIR)
+TTS_CACHE_DIR = _path("TTS_CACHE_DIR", "data/tts_cache", LOCAL_DIR)  # short phrases spoken often, as mp3
 CACHE_MINUTES = _int("CACHE_MINUTES", 10)                # weather and AQI
 # Daily briefing ("good morning Jarvis")
 BRIEFING_SECTIONS = [s.strip().lower() for s in _str(
     "BRIEFING_SECTIONS", "weather,aqi,calendar,email,reminders,news").split(",") if s.strip()]
 BRIEFING_TIME = _str("BRIEFING_TIME")           # HH:MM: brief me automatically once a day when idle; empty = off
 BRIEFING_MUSIC = _str("BRIEFING_MUSIC")         # e.g. "lofi beats": played on Spotify after the briefing
-SAMPLES_DIR = _path("SAMPLES_DIR", "data/samples")       # "record samples" saves WAVs here for the benchmark
+SAMPLES_DIR = _path("SAMPLES_DIR", "data/samples", LOCAL_DIR)       # "record samples" saves WAVs here for the benchmark
 
 # Natural-language actions: when no command pattern matches, the AI may pick a skill (tool calling)
 AI_ROUTING = _bool("AI_ROUTING", True)

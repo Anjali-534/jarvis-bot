@@ -17,6 +17,7 @@ from jarvis import hotkey, notify
 log = logging.getLogger(__name__)
 
 ORANGE = (243, 146, 24, 255)
+TOOLTIP_CHARS = 64      # what every Windows version shows of a tray tooltip
 STATUS_COLOURS = {
     "Listening...": (46, 204, 113, 255),               # green
     "In conversation": (26, 188, 156, 255),            # teal: no wake word until "bas, bye"
@@ -71,7 +72,7 @@ class TrayApp:
         self._hotkey = None
         self._restart = False
         self.update = None  # a newer release found by the daily update check
-        self.status = "Starting"
+        self.status, self._status_lock = "Starting", threading.Lock()
         item, menu = pystray.MenuItem, pystray.Menu
         self.menu = menu(
             item(lambda _: self.owner_label(), None, enabled=False, visible=lambda _: bool(self.owner_label())),
@@ -111,13 +112,18 @@ class TrayApp:
 
     @staticmethod
     def tooltip(status):
-        return f"{config.ASSISTANT_NAME}: {status}"
+        """One line, one status. Windows keeps showing the end of an older, longer text if a new one is cut off."""
+        status = " ".join(str(status or "").split("\n")[0].split()) or "Running"
+        text = f"{config.ASSISTANT_NAME}: {status}"
+        return text if len(text) <= TOOLTIP_CHARS else text[:TOOLTIP_CHARS - 3].rstrip() + "..."
 
     # ------------------------------------------------------------ status
     def set_status(self, status):
-        self.status = status
-        self.icon.icon = make_icon(status)
-        self.icon.title = self.tooltip(status)
+        with self._status_lock:  # the voice loop, the supervisor and the menu all set it: one at a time
+            if status != self.status or self.icon.title != self.tooltip(status):
+                self.status = status
+                self.icon.icon = make_icon(status)
+                self.icon.title = self.tooltip(status)
         try:
             self.icon.update_menu()
         except Exception:

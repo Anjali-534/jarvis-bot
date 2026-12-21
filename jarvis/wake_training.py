@@ -61,7 +61,7 @@ NEGATIVE_STEPS = [
 
 
 def wake_dir():
-    return config.DATA_DIR / "wake"
+    return config.LOCAL_DIR / "wake"
 
 
 def verifier_path():

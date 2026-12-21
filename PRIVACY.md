@@ -9,7 +9,7 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
 * If you choose **Offline** speech recognition (Settings > Microphone, after downloading the offline engine), your voice never leaves the PC.
 * **Near misses:** when something sounds almost like "Hey Jarvis" (or a plain "Jarvis" only your trained voice model caught), the last second or so is sent for transcription once, to check whether it started with "Jarvis". The log counts how many such checks were sent each day; `WAKE_NEAR_MISS=0` turns them off.
 * **Talking over Jarvis** (barge-in, on by default): while Jarvis is answering you, the microphone stays open so you can interrupt it. Its own voice is removed on your PC (echo cancellation). When it hears someone speaking about as loud as you usually are, that speech is sent for transcription like a command; quieter voices (others in the room, the TV) are ignored on the PC. To tell them apart Jarvis keeps one number per phrase you said after "Hey Jarvis" (how loud it was, `voice_level.json`), never the audio. Settings > Assistant > Talking over Jarvis: Off turns it off.
-* **Voice training** ("train my voice", Settings > Hey Jarvis): the clips you record and the model trained from them stay in `wake\` in the data folder. Nothing is uploaded.
+* **Voice training** ("train my voice", Settings > Hey Jarvis): the clips you record and the model trained from them stay in `%LOCALAPPDATA%\Jarvis\wake`. Nothing is uploaded.
 * Recordings are not saved, except the test samples you make yourself with "record samples".
 
 ## What you say and ask
@@ -24,7 +24,8 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
 
 ## What stays on your PC
 
-* Settings, your profile and photo, memories, everything learned, voice training clips, notes, reminders, contacts, routines, the action log, file and app indexes (the names, folders, sizes and dates of the files on this PC and which ones you opened, never file contents), caches and crash logs are all in `%APPDATA%\Jarvis` (or the repo's `data\` folder in developer mode).
+* Settings, your profile and photo, memories, everything learned, chats, notes, reminders, contacts and routines are in `%APPDATA%\Jarvis` (or the repo's `data\` folder in developer mode).
+* Voice training clips, uploads, the action log, file and app indexes (the names, folders, sizes and dates of the files on this PC and which ones you opened, never file contents), caches and crash logs are in `%LOCALAPPDATA%\Jarvis`, which OneDrive doesn't sync.
 * API keys and tokens are in the **Windows Credential Manager**, not in plain-text files.
 * Jarvis never saves passwords, OTPs, card or bank numbers, Aadhaar or PAN, even if you ask it to remember them.
 
@@ -59,4 +60,4 @@ Jarvis learns from you over time, like ChatGPT's or Claude's memory. All of it i
 
 * Settings > Startup & data > **Reset everything** deletes your settings, memories, notes, sign-ins and saved keys.
 * Uninstalling asks whether to keep or delete your data.
-* Or delete the `%APPDATA%\Jarvis` folder yourself, and remove the "Jarvis" entries in Credential Manager.
+* Or delete the `%APPDATA%\Jarvis` and `%LOCALAPPDATA%\Jarvis` folders yourself, and remove the "Jarvis" entries in Credential Manager.

@@ -581,7 +581,7 @@ class Voice:
         self.duplex = duplex.Processor(reference)
         self._control = tts.Control(reference, on_switch=self._voice_switched)
         self.mic.processor = self.duplex
-        self.voice_level = duplex.VoiceLevel(config.DATA_DIR / "voice_level.json")
+        self.voice_level = duplex.VoiceLevel(config.LOCAL_DIR / "voice_level.json")
 
         def load():
             self.duplex.canceller = duplex.make_canceller()

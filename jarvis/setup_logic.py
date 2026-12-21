@@ -415,7 +415,7 @@ def current_values():
 
 def reset_everything(data_dir=None):
     """Delete every setting, memory, note, token and secret Jarvis has (asks first in the GUI)."""
-    data_dir = Path(data_dir or config.DATA_DIR)
+    folders = [Path(data_dir)] if data_dir else list(dict.fromkeys([config.DATA_DIR, config.LOCAL_DIR]))
     try:
         from jarvis import alarms
 
@@ -426,8 +426,8 @@ def reset_everything(data_dir=None):
         vault.delete(key)
     set_start_with_windows(False)
     removed = 0
-    if data_dir.exists():
-        for item in data_dir.iterdir():
+    for folder in folders:
+        for item in folder.iterdir() if folder.exists() else ():
             try:
                 shutil.rmtree(item) if item.is_dir() else item.unlink()
                 removed += 1

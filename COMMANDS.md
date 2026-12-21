@@ -38,14 +38,14 @@ If a reply takes more than about a second, Jarvis says a quick "Hmm..." or "Acha
 ## Chat window (type, photos, documents)
 Open it from the tray menu (**Open chat**), with **Ctrl+Alt+Space** (opens it, or brings it back to the front), or start Jarvis with `python main.py --chat` / `Jarvis.exe --chat` (if Jarvis is already running, that just opens the window). To have it open every time Jarvis starts, turn on Settings, **Open chat window when Jarvis starts** (`CHAT_OPEN_ON_START`). The hotkey is `CHAT_HOTKEY`. It opens as its own app window (Edge or Chrome, no tabs), or in your browser if neither is found. The address works only on this laptop and only while this Jarvis runs.
 
-- **Same Jarvis:** typing and talking share one conversation, the same roasts, mood and memory. What you say out loud shows up in the chat too. Replies appear sentence by sentence as he speaks them.
+- **Same Jarvis:** typing and talking share one conversation, the same roasts, mood and memory. What you say out loud shows up in the chat too (🎤), and so does what you send from Telegram (📱). Replies appear sentence by sentence as he speaks them.
 - **Mic button:** listens right away, like saying "Hey Jarvis". **Speaker button:** mutes his voice (replies still show). **Speak replies to typed messages** (Settings, `CHAT_SPEAK`) off: typed questions are answered only on screen, while spoken ones are still spoken. If the mic is listening while a typed reply plays, his own voice coming back is never taken as a command. The status under the title says Listening, Thinking or Speaking.
 - **Photos** (png, jpg, webp, up to 10 MB): attach, drag in, or paste (Ctrl+V). Ask "what's in this?", "read the text", "explain this diagram", "solve this".
 - **Documents** (pdf, docx, pptx, xlsx, csv, txt, md, up to 25 MB): "summarise this", "key points", or any question. Long files are read in pieces; he tells you when he only read part ("I only read pages 1 to 40 of 95"). Scanned PDFs and photos of text are read by the vision model, or by Windows' offline OCR (Hindi too, once Windows' Hindi OCR is added: Settings > Time & language > Language & region > Add a language > Hindi, with "Optical character recognition"; the window shows this tip once).
 - **Before anything is sent** to Groq or Gemini, a card asks: *Send this time*, *Always send*, or *Keep it local* (then he can only read the text out). Change it in Settings, Files, or with `UPLOAD_SEND=ask|always|never`.
 - **If the AI drops out:** a dropped connection or a busy server (5xx) is tried once more, then the other AI. If a reply breaks off half-way, the other AI finishes it from where it stopped.
 - **Settings:** roasts, serious mode, Hinglish or English, friend or professional, voice, speak typed replies, open at start, dark mode, clear history, delete uploads. Past chats are in the sidebar.
-- Files stay in the data folder's `uploads` (deleted after `UPLOAD_KEEP_DAYS`, 7 by default, or with Settings, Delete all). Chats are in `chats`. Turn the window off with `FRONTEND=false`; the port is `FRONTEND_PORT` (8765, or any free one).
+- Files stay in `%LOCALAPPDATA%\Jarvis\uploads` (deleted after `UPLOAD_KEEP_DAYS`, 7 by default, or with Settings, Delete all). Chats are in `chats`. Turn the window off with `FRONTEND=false`; the port is `FRONTEND_PORT` (8765, or any free one).
 
 ## From your phone (Telegram)
 Set `TELEGRAM_BOT_TOKEN` (from @BotFather), send `/start` to your bot, then send back the 6-digit code shown on the laptop. Only that one chat can control Jarvis.
@@ -248,6 +248,7 @@ Jarvis remembers things for good, like a friend. Memories are kept in `data/memo
 - "Reset everything you learned" (asks first; what you asked it to "yaad rakhna" stays), "export what you learned"
 - Corrections: right after Jarvis does something, "nahi, mera matlab tha open notepad" / "I meant ..." / "galat" (then it asks). Next time the same words do the right thing.
 - Your words: "jab main office folder bolun to D:\Work samajhna" / "when I say mummy I mean Mummy Ji"
+- A name that's heard wrong: "galat, acme matlab mera project folder". Jarvis finds the folder, asks once, opens it, and knows it from then on. See and change them in Settings > My words
 - Writing style (turn it on in Settings > Learned first): "update my writing style", "Riya ko mere style mein reply likh"
 - Telegram: `/profile` shows your profile and photo
 
@@ -406,7 +407,7 @@ You don't need the exact phrases above. If no command matches, the AI works out 
 
 Anything that sends, deletes, moves, renames, shuts down or closes apps always asks first. Needs `AI_API_KEY` (the "no AI needed" rows work without it).
 
-Every laptop action is logged in `data/logs/actions.log`: "what did you just do" reads it back.
+Every laptop action is logged in `%LOCALAPPDATA%\Jarvis\logs\actions.log`: "what did you just do" reads it back.
 
 ## Hindi commands (after "switch to Hindi")
 In Hindi mode you can give commands in natural Hindi. Jarvis rewrites them into English and prints what it understood, for example `(understood as: open chrome)`. Messages, notes and reminder texts are kept exactly as you said them. Anything that isn't a command goes to the AI unchanged, so you can chat in Hindi too.

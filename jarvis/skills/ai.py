@@ -125,6 +125,28 @@ def error_message(status, body=""):
     return f"The AI service returned an error, code {status}."
 
 
+# "[water-cycle-notes.pdf]", "[shared notes.pdf, map.png]": how uploads are labelled for the AI, which repeats it
+_LABEL = re.compile(r"\s*[\[\u3010](?:shared\s+)?(?P<name>[^\[\]\u3010\u3011\n]{1,150}?\.[A-Za-z][A-Za-z0-9]{1,4})(?:\s*[,;:|\u2013-][^\[\]\n]*)?"
+                    r"[\]\u3011]|\s*\[shared [^\[\]\n]+\]")
+_BEFORE_NAME = re.compile(r"\b(?:in|from|to|of|per|by|the|your|and|or|see|about|called|named)$", re.IGNORECASE)
+_AFTER_NAME = re.compile(r"^\s*(?:mein|me|ke|ka|ki|ko|se|pe|par|ne|says?|is|are|has|shows?|covers?|explains?|and|or)\b", re.IGNORECASE)
+
+
+def strip_labels(text):
+    """A reply without the bracketed names of shared files; the plain name where the sentence needs it."""
+    if not text or ("[" not in text and "\u3010" not in text):
+        return text
+
+    def plain(match):
+        before, name = text[:match.start()].rstrip(), match.group("name")
+        if name and (_BEFORE_NAME.search(before) or _AFTER_NAME.match(text[match.end():])):
+            return (" " if before else "") + name
+        return ""
+
+    out = _LABEL.sub(plain, text)
+    return re.sub(r"\s+([.,!?;:])", r"\1", out).strip(" \t") if out != text else text
+
+
 def strip_markdown(text):
     text = re.sub(r"```.*?```", " ", text, flags=re.DOTALL)
     text = re.sub(r"`([^`]*)`", r"\1", text)
@@ -896,7 +918,7 @@ def ai(ctx, command, match=None, attach=None):
             announce_switch(ctx)
             try:
                 for sentence in sentences(chunks):
-                    text = grammar.fix(strip_markdown(mood.take_tag(ctx, sentence)))  # "tu kaisi hai", "main kar dunga"
+                    text = grammar.fix(strip_labels(strip_markdown(mood.take_tag(ctx, sentence))))  # "tu kaisi hai", "main kar dunga"
                     if text and (finishing or not opened):
                         # "Haan <name>, main summarize kar deta hoon.": the answer starts with the answer
                         rest = personality.drop_filler(text)

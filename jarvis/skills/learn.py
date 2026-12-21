@@ -3,7 +3,7 @@ words, and (opt-in) let it write in your style."""
 import logging
 import re
 
-from jarvis import hinglish as hi, learning, persona, profile
+from jarvis import hinglish as hi, learning, my_words, persona, profile
 from jarvis.router import skill
 
 log = logging.getLogger(__name__)
@@ -82,22 +82,22 @@ TEACH = [
                r"(?:to|toh)\s+(?:uska\s+matlab\s+)?(?P<value>.+?)(?:\s+(?:samajhna|samjhna|samjho|hai|h))?$"),
     re.compile(r"^(?:when\s+i\s+say|by)\s+['\"]?(?P<phrase>.{2,40}?)['\"]?\s*,?\s+i\s+mean\s+(?P<value>.+)$"),
     re.compile(r"^['\"]?(?P<phrase>[^?]{2,40}?)['\"]?\s+(?:ka\s+matlab|matlab)\s+(?P<value>(?!kya\b)[^?]+?)\s+(?:hai|h)$"),
+    re.compile(r"^['\"]?(?P<phrase>[^?]{2,40}?)['\"]?\s+(?:ka\s+matlab|matlab|means)\s+"
+               r"(?P<value>(?!kya\b)[^?]*\b(?:folder|file|project)[^?]*)$"),
 ]
 
 
 @skill("teach word", *[p.pattern for p in TEACH], category="memory",
-       help=["jab main office folder bolun to D:\\Work samajhna", "when I say mummy I mean Mummy Ji"])
+       help=["jab main office folder bolun to D:\\Work samajhna", "when I say mummy I mean Mummy Ji",
+                                           "galat, acme matlab mera project folder"])
 def teach_word(ctx, command, match):
     original = ctx.state.get("original") or command
     found = match.re.search(original) if original.lower() == command else None
     phrase = (found or match).group("phrase").strip(" '\"")
     value = (found or match).group("value").strip(" '\".")
-    if not phrase or not value or phrase.lower() in ("mera", "iska", "uska", "tera"):
+    if not phrase or not value or phrase.lower() in my_words.NOT_A_WORD:
         return None
-    kind = learning.guess_kind(value)
-    if learning.propose_alias(ctx, kind, phrase, value):
-        return hl(f"Yaad rahega: '{phrase}' matlab {value}.", f"Got it: '{phrase}' means {value}.")
-    return hl("Theek hai, nahi rakha.", "Okay, I left it.")
+    return my_words.teach(ctx, phrase, value)[1]
 
 
 # ---------------------------------------------------------------- writing style (opt-in)

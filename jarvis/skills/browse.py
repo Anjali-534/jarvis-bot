@@ -714,6 +714,9 @@ _SEARCH = (r"^(?!.*\b(?:on|in)\s+(?:youtube|spotify)$)(?:please\s+)?(?:search th
 _ELSEWHERE = re.compile(r"\b(?:on|in)\s+(?:youtube|spotify)$|^(?:my\s+)?(?:e-?mails?|mail|inbox|gmail)\b")
 
 
+_A_FOLDER = re.compile(r"^google\s+(?:\w+\s+)?(?:folder|file)\s+(?:ko\s+)?(?:khol\w*|open|dikha\w*)\b")
+
+
 @skill("web search", _SEARCH,
        r"^(.+?)\s+(?:internet|net|online|google|web)\s+(?:pe|par|par se|pe se)\s+(?:dekho|dekh ke batao|search karo|"
        r"check karo|dhundo)$",
@@ -727,6 +730,8 @@ def web_search(ctx, command, match):
     query = match.group(1).strip(" ?.")
     if _ELSEWHERE.search(query):
         return None  # "search lofi on youtube", "search my email for the invoice": their own skills
+    if _A_FOLDER.search(command):
+        return None  # "google folder kholo": a folder called that (often a name heard wrong), not a search
     if not query:
         return "What should I search for?"
     heard = ctx.state.get("heard") or command

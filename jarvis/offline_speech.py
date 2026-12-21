@@ -22,7 +22,7 @@ MANIFEST = "offline_speech.json"
 
 
 def models_dir():
-    return config.DATA_DIR / "models"
+    return config.LOCAL_DIR / "models"
 
 
 def site_dir():

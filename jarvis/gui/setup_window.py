@@ -6,6 +6,7 @@
 Exit code SAVED (10) tells the tray app the settings changed, so it restarts Jarvis to apply them.
 """
 import logging
+import os
 import queue
 import threading
 from tkinter import filedialog, messagebox
@@ -605,6 +606,72 @@ class LearnedSection(Section):
         return {key: bool(switch.get()) for key, switch in self.switches.items()}, {}
 
 
+# ---------------------------------------------------------------- My words (Settings only)
+class MyWordsSection(Section):
+    title = "My words"
+    hint = ("Words speech recognition gets wrong, or that only you use: what you say, and what it means. In file and "
+            "folder search they win over everything else. You can also just say \"galat, acme matlab mera project "
+            "folder\".")
+    settings_only = True
+
+    def build(self):
+        self.label("Add a word", bold=True)
+        row = self.ctk.CTkFrame(self.frame, fg_color="transparent")
+        row.pack(fill="x", padx=16, pady=4)
+        self.said = self.ctk.CTkEntry(row, width=130, placeholder_text="what you say")
+        self.said.pack(side="left")
+        self.ctk.CTkLabel(row, text="means").pack(side="left", padx=8)
+        self.meaning = self.ctk.CTkEntry(row, width=250, placeholder_text="a folder, file, contact, app or word")
+        self.meaning.pack(side="left")
+        self.buttons(("Choose folder...", self.browse), ("Add", self.add))
+        self.state = self.status()
+        self.list = self.ctk.CTkFrame(self.frame, fg_color="transparent")
+        self.list.pack(fill="x", padx=8, pady=4)
+        self.refresh()
+
+    def browse(self):
+        chosen = filedialog.askdirectory(parent=self.app.root, title="What does this word mean?")
+        if chosen:
+            self.meaning.delete(0, "end")
+            self.meaning.insert(0, os.path.normpath(chosen))
+
+    def add(self):
+        from jarvis import my_words
+
+        said, meaning = self.said.get(), self.meaning.get()
+        self.state.configure(text="Adding...")
+        self.background(lambda: my_words.add(said, meaning), self.added)  # it may look for the folder
+
+    def added(self, problem):
+        if problem:
+            self.state.configure(text=f"Couldn't add it: {problem}" if isinstance(problem, Exception) else problem)
+            return
+        self.said.delete(0, "end")
+        self.meaning.delete(0, "end")
+        self.refresh()
+
+    def refresh(self):
+        from jarvis import my_words
+
+        for child in self.list.winfo_children():
+            child.destroy()
+        words = _safe(my_words.listed, [])
+        self.state.configure(text=f"{len(words)} word{'s' if len(words) != 1 else ''}." if words else "No words yet.")
+        for word in words:
+            row = self.ctk.CTkFrame(self.list)
+            row.pack(fill="x", pady=2)
+            text = f"\"{word['said']}\"  \u2192  {word['meaning']}" + ("  (not there any more)" if word["missing"] else "")
+            self.ctk.CTkLabel(row, text=text, wraplength=420, justify="left").pack(side="left", padx=8, pady=4)
+            self.ctk.CTkButton(row, text="Remove", width=70, fg_color="gray",
+                               command=lambda w=word: self.remove(w)).pack(side="right", padx=2)
+
+    def remove(self, word):
+        from jarvis import learning
+
+        learning.delete_item(word["id"])
+        self.refresh()
+
+
 # ---------------------------------------------------------------- Wellbeing (Settings only)
 WELLBEING_SWITCHES = {
     "MOOD_JOURNAL": ("Mood journal: each day keep the date, one mood word and an optional one-line note, on this PC "
@@ -793,8 +860,8 @@ class StartupSection(Section):
         self.switch.pack(anchor="w", padx=16, pady=10)
         if not self.app.wizard:
             self.label("Your data", bold=True)
-            self.label(f"Everything Jarvis keeps is in {config.DATA_DIR}. API keys are in the Windows Credential "
-                       "Manager.")
+            self.label(f"Your settings, memory and chats are in {config.DATA_DIR}. The file index, caches, logs and voice "
+                       f"clips are in {config.LOCAL_DIR}. API keys are in the Windows Credential Manager.")
             self.buttons(("Open data folder", logic.open_data_folder), ("Reset everything...", self.reset))
 
     def reset(self):
@@ -871,9 +938,9 @@ class SystemCheckSection(Section):
 
 
 SECTIONS = [SystemCheckSection, ProfileSection, AssistantSection, MicSection, WakeSection, LearnedSection,
-            WellbeingSection, FileSearchSection, AISection, ConnectionsSection, StartupSection]
-TAB_NAMES = ["System check", "Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "Wellbeing",
-             "File search", "AI brain", "Connections", "Startup & data"]
+            MyWordsSection, WellbeingSection, FileSearchSection, AISection, ConnectionsSection, StartupSection]
+TAB_NAMES = ["System check", "Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "My words",
+             "Wellbeing", "File search", "AI brain", "Connections", "Startup & data"]
 
 
 def _safe(fn, default):

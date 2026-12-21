@@ -1,12 +1,13 @@
-"""Every file and folder name on this PC, in data/file_index.db: names only, never contents.
+"""Every file and folder name on this PC, in %LOCALAPPDATA%\\Jarvis\\file_index.db: names only, never contents.
 
 * crawl: all fixed drives, any depth, except the folders in INDEX_EXCLUDE (Windows, Program Files, AppData,
-  node_modules, .git, caches...). Your own folders first. It runs in the background on a below-normal thread that
-  rests as long as it works, and waits while you're talking to Jarvis.
+  node_modules, .git, caches...). Your own folders first. It runs in its own low-priority process (index_worker.py),
+  rests as long as it works, and waits while you're talking to Jarvis or a search is running.
 * live: ReadDirectoryChangesW on your user folders (create / rename / delete show up within a second or two), and
   a nightly pass over everything that only re-lists the folders whose modified time changed.
 * search(): "akme pich deck" -> the index's words that are spelled (FTS5 trigram) or sound like each one -> the names
-  with those words -> scored by name, type, how recently and often you open it, and where it is.
+  with those words -> scored by name, type, how recently and often you open it, and where it is. The last 50 searches
+  are remembered until something changes.
 
 Other sources, when they're there: Everything (es.exe) for instant whole-disk results, Windows' Recent list (what you
 really opened, and when) and the Windows Search index (recently used files). `sources()` says which are active.
@@ -25,12 +26,13 @@ import string
 import subprocess
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 import config
-from jarvis import actions, names
+from jarvis import actions, names, priority
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +48,7 @@ LINK = 0x400            # FILE_ATTRIBUTE_REPARSE_POINT
 FETCH = 200             # names scored per search
 GOOD = 0.75             # a score this high is a real match
 SURE = 0.7              # below this, ask before opening it
+BUSY_MS = 1500          # how long a turn waits for the index process to finish writing
 MAYBE = 0.5             # below this, it isn't what you meant
 
 
@@ -181,7 +184,7 @@ class Index:
         self._connections = []
         self._write = threading.RLock()
         self._word_ids = {}         # word -> (id, only in noisy places)
-        self._usage = None
+        self._usage, self._usage_at, self._built = None, 0.0, None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
             self._create()
@@ -207,7 +210,7 @@ class Index:
         """This thread's connection (searches read while the crawler writes)."""
         db = getattr(self._local, "db", None)
         if db is None:
-            db = sqlite3.connect(self.path, timeout=20, check_same_thread=False)
+            db = sqlite3.connect(self.path, timeout=BUSY_MS / 1000 if _state["worker"] else 20, check_same_thread=False)
             self._connections.append(db)
             db.execute("PRAGMA journal_mode = WAL")
             db.execute("PRAGMA synchronous = NORMAL")
@@ -234,6 +237,12 @@ class Index:
         """One transaction, one writer at a time."""
         try:
             with self._write, self.db as db:
+                if not db.in_transaction:
+                    db.execute("BEGIN IMMEDIATE")
+                    built = db.execute("SELECT value FROM meta WHERE key = 'built'").fetchone()
+                    if built != self._built:  # the other process redid the words: these ids are old
+                        self._built = built
+                        self._word_ids.clear()
                 yield db
         except BaseException:
             self._word_ids.clear()  # some of them may have been rolled back
@@ -313,7 +322,9 @@ class Index:
                     raise InterruptedError
                 bones = self._index_name(db, file_id, names.split_name(names.stem_ext(name, is_dir)[0]), noisy)
                 db.execute("UPDATE files SET bones = ? WHERE id = ?", (bones, file_id))
+            db.execute("INSERT OR REPLACE INTO meta VALUES('built', ?)", (str(time.time()),))
         self.put("matcher", names.VERSION)
+        changed()
 
     def _forget_tree(self, db, path):
         """Everything below a folder (the folder's own row belongs to its parent)."""
@@ -332,10 +343,11 @@ class Index:
             dir_id = row[0] if row else db.execute("INSERT INTO dirs(path) VALUES(?)", (path,)).lastrowid
             have = {} if row is None else {(name, bool(d)): (i, m, s) for i, name, d, m, s in db.execute(
                 "SELECT id, name, is_dir, mtime, size FROM files WHERE dir = ?", (dir_id,))}
-            noisy = int(is_noisy(path))
+            noisy, news = int(is_noisy(path)), False
             for item in kept:
                 old = have.pop((item[0], item[1]), None)
                 if old is None:
+                    news = True
                     self._insert(db, dir_id, item, int(noisy or (item[1] and item[0].lower() in NOISY)))
                 elif old[1:] != (item[3], item[2]):
                     db.execute("UPDATE files SET mtime = ?, size = ?, atime = ? WHERE id = ?",
@@ -345,6 +357,8 @@ class Index:
                     self._forget_tree(db, os.path.join(path, name))
                 self._delete(db, [file_id])
             db.execute("UPDATE dirs SET mtime = ? WHERE id = ?", (mtime, dir_id))
+        if (news or have) and not noisy:
+            changed()
         return [os.path.join(path, i[0]) for i in kept if i[1]]
 
     def visit(self, path, skip, full=False):
@@ -427,8 +441,9 @@ class Index:
             dir_id = db.execute("INSERT INTO dirs(path) VALUES(?)", (str(path.parent),)).lastrowid
             self._insert(db, dir_id, (path.name, path.is_dir(), info.st_size, info.st_mtime,
                                        info.st_atime), int(is_noisy(str(path.parent))))
+        changed()
 
-    def remove(self, path):
+    def remove(self, path, news=True):
         path = str(path)
         parent, name = os.path.split(path.rstrip("\\/"))
         with self.writing() as db:
@@ -437,6 +452,8 @@ class Index:
             if row:
                 self._delete(db, [i for i, in db.execute(
                     "SELECT id FROM files WHERE dir = ? AND name = ? COLLATE NOCASE", (row[0], name)).fetchall()])
+        if news and not is_noisy(path):
+            changed()
 
     def drop_excluded(self, skip):
         """The exclusions changed: forget the folders that are now left out."""
@@ -449,7 +466,8 @@ class Index:
 
     # ------------------------------------------------------------ what you open
     def usage(self):
-        if self._usage is None:
+        if self._usage is None or time.monotonic() - self._usage_at > 60:  # the other process adds to it too
+            self._usage_at = time.monotonic()
             self._usage = {key(p): (opened or 0.0, opens or 0) for p, opened, opens in
                            self.db.execute("SELECT path, opened, opens FROM usage")}
         return self._usage
@@ -459,16 +477,23 @@ class Index:
         opened, opens = self.usage().get(key(path), (0.0, 0))
         opened, opens = max(opened, when or time.time()), opens + int(by_jarvis)
         with self.writing() as db:
-            db.execute("INSERT OR REPLACE INTO usage VALUES(?, ?, ?)", (str(path), opened, opens))
+            db.execute("INSERT INTO usage VALUES(?, ?, ?) ON CONFLICT(path) DO UPDATE SET "
+                       "opened = max(opened, excluded.opened), opens = opens + ?",
+                       (str(path), opened, opens, int(by_jarvis)))
         self._usage[key(path)] = (opened, opens)
+        forget_searches()
 
     def picked(self, said, value=None):
         """What you chose last time you said this ("app", or a path); with a value: remember it."""
         said = " ".join(names.parse(said).words)
         if value is not None:
-            with self.writing() as db:
-                db.execute("INSERT INTO picks VALUES(?, ?, 1) ON CONFLICT(said) DO UPDATE SET value = excluded.value, "
-                           "times = times + 1", (said, str(value)))
+            try:
+                with self.writing() as db:
+                    db.execute("INSERT INTO picks VALUES(?, ?, 1) ON CONFLICT(said) DO UPDATE SET value = excluded.value, "
+                               "times = times + 1", (said, str(value)))
+            except sqlite3.OperationalError:  # the index process is writing: not worth failing the turn for
+                log.info("[files] couldn't remember that choice now")
+            forget_searches()
         row = self.db.execute("SELECT value FROM picks WHERE said = ?", (said,)).fetchone()
         return row[0] if row else None
 
@@ -694,13 +719,66 @@ def rank(said, entries, now=None, picked=None):
     return scored
 
 
+# ---------------------------------------------------------------- the last 50 searches
+_searches = OrderedDict()   # (what was said, where) -> (when, the changes counter then, results)
+REMEMBERED = 50
+
+
+def forget_searches():
+    _searches.clear()
+
+
+def changed():
+    """A name appeared or went: earlier results may be wrong now."""
+    _set("changes", _see("changes") + 1)
+
+
+def _remembered(where):
+    """The results of the same search a moment ago, if nothing changed since (while the first crawl still finds new
+    names all the time: for a minute) and the best ones are still there."""
+    when, changes, ranked = _searches.get(where, (0.0, -1, ()))
+    good_for = 600 if changes == _see("changes") else 60 if _see("phase") else 0
+    if not ranked or time.monotonic() - when > good_for:
+        return None
+    if not all(os.path.lexists(e.path) for _, e in ranked[:3]):
+        return None
+    _searches.move_to_end(where)
+    return list(ranked)
+
+
+@contextlib.contextmanager
+def _searching():
+    """The crawler waits, and this thread goes first: a busy PC would make a 0.1 s search take over a second."""
+    before = _see("hold")
+    hold(5)
+    try:
+        with priority.ahead(priority.HIGHEST):
+            yield
+    finally:
+        _set("hold", max(before, time.monotonic()))
+
+
 def search(said, within=None, now=None):
     """[(score, Entry)], best first."""
-    hold(3)  # the crawler waits while a search runs
-    index, query = get(), names.parse(said)
+    query = names.parse(said)
     if not query.words:
         return []
-    ensure()
+    where = (" ".join(str(said).lower().split()), str(within or ""), str(config.FILE_INDEX_DB))
+    with _searching():
+        ranked = _remembered(where) if now is None else None
+        if ranked is None:
+            ensure()
+            changes = _see("changes")
+            ranked = _search(query, said, within, now)
+            if now is None and ranked and ranked[0][0] >= GOOD:  # a weak or empty result is worth another look
+                _searches[where] = (time.monotonic(), changes, tuple(ranked))
+                while len(_searches) > REMEMBERED:
+                    _searches.popitem(last=False)
+        return ranked
+
+
+def _search(query, said, within, now):
+    index = get()
     found = index.candidates(query, within)
     if es_path():
         have = {key(e.path) for e in found}
@@ -727,7 +805,10 @@ def _still_there(index, ranked, check=6):
         elif os.path.lexists(pair[1].path):
             kept.append(pair)
         else:
-            index.remove(pair[1].path)
+            try:
+                index.remove(pair[1].path, news=False)  # no other search loses anything
+            except sqlite3.OperationalError:  # the crawler is writing: the watcher or the nightly check drops it
+                log.debug("couldn't drop %s now", pair[1].path)
     return kept
 
 
@@ -856,9 +937,25 @@ def learn_recent(index, windows_search=True):
 
 
 # ---------------------------------------------------------------- the one index, and the background work
-_state = {"index": None, "phase": "", "progress": 0.0, "hold": 0.0, "thread": None, "watcher": None, "logged": -1}
+USE_WORKER = os.name == "nt"
+_state = {"index": None, "phase": "", "progress": 0.0, "hold": 0.0, "changes": 0, "watching": 0, "thread": None,
+          "watcher": None, "logged": -1, "worker": None, "shared": None, "roots": None}
 _lock = threading.Lock()
 _stop = threading.Event()
+
+
+def _see(name):
+    """hold, phase, progress, changes or watching: shared with the index process if there is one."""
+    shared = _state["shared"]
+    return _state[name] if shared is None else shared[name]
+
+
+def _set(name, value):
+    shared = _state["shared"]
+    if shared is None:
+        _state[name] = value
+    else:
+        shared[name] = value
 
 
 def get():
@@ -878,6 +975,7 @@ def reset():
         if _state["index"] is not None:
             _state["index"].close()
         _state.update(index=None, phase="", progress=0.0, hold=0.0, logged=-1)
+    forget_searches()
     _stop.clear()
     _home["key"] = None
 
@@ -887,8 +985,8 @@ def ready():
 
 
 def running():
-    thread = _state["thread"]
-    return thread is not None and thread.is_alive()
+    worker, thread = _state["worker"], _state["thread"]
+    return worker is not None and worker.running() or thread is not None and thread.is_alive()
 
 
 def ensure():
@@ -903,19 +1001,30 @@ def ensure():
 
 def hold(seconds=8.0):
     """You're using Jarvis: the crawler waits this long."""
-    _state["hold"] = max(_state["hold"], time.monotonic() + seconds)
+    _set("hold", max(_see("hold"), time.monotonic() + seconds))
 
 
 def _turn_hook(event, ctx, value):
-    hold(120.0 if event == "begin" else 0.0)
-    if event == "end":
-        _state["hold"] = time.monotonic() + 6.0
+    if event == "begin":
+        hold(120.0)
+    else:
+        _set("hold", time.monotonic() + 6.0)
+
+
+def _mark_hook(name):
+    """You said "Hey Jarvis" or started talking: the turn itself comes once it's understood."""
+    if name in ("wake", "speech"):
+        hold(15.0)
+
+
+def held():
+    return time.monotonic() < _see("hold")
 
 
 def _rest(worked):
     """Between folders: rest as long as we worked, and wait while you're using Jarvis."""
     _stop.wait(min(0.5, worked))
-    while time.monotonic() < _state["hold"] and not _stop.is_set():
+    while held() and not _stop.is_set():
         _stop.wait(0.25)
 
 
@@ -928,11 +1037,17 @@ def fixed_drives():
     return [Path(f"{letter}:\\") for letter in string.ascii_uppercase if kind(f"{letter}:\\") == 3]  # DRIVE_FIXED
 
 
-def crawl_roots():
-    """[(folder, share of the progress bar)]: your folders first, then the rest of your profile, then the drives."""
+def _my_folders():
+    if _state["roots"] is not None:  # the index process: Jarvis passed them on
+        return [Path(p) for p in _state["roots"]]
     from jarvis.skills import files
 
-    mine = files.index_roots()
+    return files.index_roots()
+
+
+def crawl_roots():
+    """[(folder, share of the progress bar)]: your folders first, then the rest of your profile, then the drives."""
+    mine = _my_folders()
     roots = [(p, 0.5 / len(mine)) for p in mine]
     home = Path.home()
     if home.is_dir():
@@ -943,15 +1058,15 @@ def crawl_roots():
 
 def progress_note(hinglish=False):
     """'Indexing your files… 40%', or '' when it's done."""
-    if _state["phase"] != "crawl":
+    if _see("phase") != "crawl":
         return ""
-    percent = int(_state["progress"] * 100)
+    percent = int(_see("progress") * 100)
     return f"Files index ho rahi hain… {percent}%" if hinglish else f"Indexing your files… {percent}%"
 
 
 def _report(fraction):
-    _state["progress"] = max(_state["progress"], fraction)
-    step = int(_state["progress"] * 10)
+    _set("progress", max(_see("progress"), fraction))
+    step = int(_see("progress") * 10)
     if step != _state["logged"]:
         _state["logged"] = step
         log.info("[files] %s", progress_note() or f"checking for changes… {step * 10}%")
@@ -967,7 +1082,9 @@ def crawl(rest=_rest, full=False):
     if before is not None and before != now_excluded:
         log.info("[files] the exclusions changed: %d folders dropped", index.drop_excluded(skip))
         full = True  # folders that are no longer left out: list everything again
-    _state.update(phase="crawl" if first else "rescan", progress=0.0, logged=-1)
+    _state["logged"] = -1
+    _set("progress", 0.0)
+    _set("phase", "crawl" if first else "rescan")
     started = time.monotonic()
     try:
         if index.count() and index.get("matcher") != str(names.VERSION):
@@ -983,7 +1100,7 @@ def crawl(rest=_rest, full=False):
                      index.count(), time.monotonic() - started)
         return done
     finally:
-        _state["phase"] = ""
+        _set("phase", "")
 
 
 def nightly_due(last, now=None):
@@ -995,10 +1112,7 @@ def nightly_due(last, now=None):
 
 def _low_priority():
     """Below normal, not idle: an idle thread holding Python's lock would make the voice loop stutter."""
-    if os.name == "nt":
-        import ctypes
-
-        ctypes.windll.kernel32.SetThreadPriority(ctypes.windll.kernel32.GetCurrentThread(), -1)
+    priority.set_thread(priority.BELOW_NORMAL)
 
 
 def _background():
@@ -1008,11 +1122,13 @@ def _background():
         pythoncom.CoInitialize()
     except ImportError:
         pass
-    _low_priority()
+    if _state["shared"] is None:
+        _low_priority()
     _stop.wait(5)  # let Jarvis start first
     recent_at = 0.0
     while not _stop.is_set():
         try:
+            _rest(0.0)  # not while you're talking to Jarvis
             if time.monotonic() - recent_at > 1800 or not recent_at:
                 learn_recent(get(), windows_search=ready())
                 recent_at = time.monotonic()
@@ -1026,21 +1142,67 @@ def _background():
 
 def start():
     """Index in the background and keep it live."""
-    from jarvis import router
+    from jarvis import router, timing
 
     if running():
         return
     _stop.clear()
     if _turn_hook not in router.TURN_HOOKS:
         router.TURN_HOOKS.append(_turn_hook)
+    if _mark_hook not in timing.MARK_HOOKS:
+        timing.MARK_HOOKS.append(_mark_hook)
+    if USE_WORKER and _start_worker():
+        threading.Thread(target=_warm_up, name="file-index-warm", daemon=True).start()
+        return
     _state["watcher"] = Watcher()
     _state["watcher"].start()
     _state["thread"] = threading.Thread(target=_background, name="file-index", daemon=True)
     _state["thread"].start()
 
 
+def _start_worker():
+    from jarvis import index_worker
+
+    try:
+        get()  # makes (or repairs) the index file before two processes use it
+        worker = index_worker.Worker(_my_folders())
+        worker.start()
+    except Exception:
+        log.exception("[files] couldn't start the index process: indexing inside Jarvis instead")
+        return False
+    _state.update(worker=worker, shared=worker.shared)
+    get().db.execute(f"PRAGMA busy_timeout = {BUSY_MS}")  # this thread's connection is older than the worker
+    return True
+
+
+def _warm_up():
+    """Read the index into memory, so the first search is as quick as the rest."""
+    try:
+        _user_roots()
+        for said in ("project folder", "resume pdf"):
+            _search(names.parse(said), said, None, None)
+    except Exception:
+        log.debug("warm-up failed", exc_info=True)
+
+
+def work(shared, roots, ended):
+    """The index process: crawl and watch until Jarvis ends."""
+    _state.update(shared=shared, roots=roots)
+    _state["watcher"] = Watcher()
+    _state["watcher"].start()
+    _state["thread"] = threading.Thread(target=_background, name="file-index", daemon=True)
+    _state["thread"].start()
+    ended.wait()
+    stop()
+
+
 def stop():
     _stop.set()
+    worker, _state["worker"] = _state["worker"], None
+    if worker is not None:
+        worker.stop()
+        _state["shared"] = None
+        return
     for name in ("thread", "watcher"):
         thread, _state[name] = _state[name], None
         if thread is not None and thread.is_alive() and thread is not threading.current_thread():
@@ -1055,17 +1217,15 @@ def sources():
     out.append(f"Windows Recent list ({len(index.usage()):,} files used)")
     found = index.get("windows_search")
     out.append("Windows Search" if found else "Windows Search: not used yet" if found is None else "Windows Search: off")
-    out.append("live watching" if _state["watcher"] is not None and _state["watcher"].is_alive() else "not watching")
+    out.append("live watching" if _see("watching") else "not watching")
     return out
 
 
 # ---------------------------------------------------------------- live changes
 def watch_roots():
     """[(folder, with subfolders?)]: everything of yours except AppData and the other left-out folders."""
-    from jarvis.skills import files
-
     skip, home = Skipper(), Path.home()
-    folders = [Path(p) for p in files.index_roots()]
+    folders = [Path(p) for p in _my_folders()]
     items = listing(home) or []
     folders += [home / name for name, is_dir, *_ in items if is_dir and not skip(str(home / name), name)
                 and not name.startswith(".")]
@@ -1119,6 +1279,7 @@ class Watcher(threading.Thread):
             win32file.ReadDirectoryChangesW(handle, watch[4], deep, self.FLAGS, overlapped)
             watches.append(watch)
         self.watching.set()
+        _set("watching", 1)
         try:
             while watches and not self.halt.is_set() and not (self.roots is None and _stop.is_set()):
                 got = win32event.WaitForMultipleObjects([w[3].hEvent for w in watches], False, 250)
@@ -1139,8 +1300,10 @@ class Watcher(threading.Thread):
                         path = os.path.join(root, name)
                         if not SKIP_FILES.search(os.path.basename(path)):
                             dirty.setdefault(os.path.dirname(path), (time.monotonic(), False, root))
-                self._settle(dirty, skip)
+                if dirty and not held():
+                    self._settle(dirty, skip)
         finally:
+            _set("watching", 0)
             for watch in watches:
                 watch[2].Close()
 

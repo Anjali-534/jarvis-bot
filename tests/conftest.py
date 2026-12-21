@@ -267,6 +267,10 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(geo, "FALLBACK_PLACES", {"new delhi": geo.Place("New Delhi", 28.6139, 77.2090),
                                                  "delhi": geo.Place("Delhi", 28.6519, 77.2315)})
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(config, "LOCAL_DIR", tmp_path / "data")
+    from jarvis import file_index as file_index_module
+
+    monkeypatch.setattr(file_index_module, "USE_WORKER", False)  # no second process (tests/test_index_worker.py has one)
     monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "data" / "settings.json")
     _no_real_laptop_control(monkeypatch, tmp_path, forbidden)
     yield

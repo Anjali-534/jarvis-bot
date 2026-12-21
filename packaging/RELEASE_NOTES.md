@@ -1,6 +1,14 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.4.2: find anything by name
+### What's new in 1.4.3: faster search, your own words
+- **Search stays quick on a busy PC.** The file index now runs in a process of its own at low priority, and pauses while you talk or search. On a laptop with every core at 100%, the slowest of 60 test searches took 0.2 seconds; in 1.4.2 it was 1.5. The last 50 searches are remembered.
+- **Teach him the words he hears wrong.** "Galat, acme matlab mera project folder": he finds the folder, asks once, opens it, and knows both the word you said and the one he heard. In file and folder search your words win over everything else. See and change them in **Settings > My words**.
+- **Nothing heavy in a synced folder.** The file index, caches, logs, uploads and voice clips now live in `%LOCALAPPDATA%\Jarvis`, which OneDrive doesn't sync. They're moved once, at the first start; your settings, memory and chats stay where they were.
+- **Telegram in the chat window.** What you send from your phone shows up there too, marked 📱; what you say out loud is marked 🎤.
+- **One link for the newest version:** [JarvisSetup.exe](https://github.com/Anjali-534/jarvis-bot/releases/latest/download/JarvisSetup.exe).
+- Fixed: replies no longer start with the name of your file in brackets, "google folder kholo" is no longer a web search, and the tray tooltip always shows one status.
+
+### Also new in 1.4.2: find anything by name
 - **Just say its name.** "Open the acme folder", "acme pitch deck kholo", "meri resume kholo": any folder, file or app on any fixed drive, however deep. No paths. Jarvis learns the names in the background after the update (names only, never what's inside), pausing while you talk to him, then keeps up as you create, rename and delete things.
 - **Close is close enough.** Names are matched by spelling and by sound, in English, Hinglish or Hindi script: "akme pich deck" finds Acme_Pitch_Deck.pptx, "v two" is v2, "family photo album" finds familyphotoalbum. Add "folder", "pdf", "photo", "excel" or "app" to steer it.
 - **He asks only when it's unclear** (or when he isn't sure he heard the name right), telling you where each one is. Answer "pehla", "the second one", "D drive wala" or "desktop wala", and next time he knows. What you open often comes first. If something is both an app and a folder, he asks once.
@@ -88,7 +96,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup-1.4.0.exe** below and run it. It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup.exe** below and run it (JarvisSetup-1.4.3.exe is the same file). It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 

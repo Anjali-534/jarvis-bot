@@ -39,7 +39,7 @@ def fake_wheel_bytes(package):
 
 
 def test_download_unpacks_into_the_data_folder_and_activates(monkeypatch, tmp_path):
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "LOCAL_DIR", tmp_path)
     packages = [{"name": "fake-whisper-pkg", "version": "1.0"}, {"name": "fake-helper", "version": "2.0"}]
     pypi = {
         "fake-whisper-pkg": [wheel("fake_whisper_pkg-1.0-py3-none-any.whl")],
@@ -66,7 +66,7 @@ def test_download_unpacks_into_the_data_folder_and_activates(monkeypatch, tmp_pa
 
 
 def test_a_missing_wheel_stops_before_downloading(monkeypatch, tmp_path):
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "LOCAL_DIR", tmp_path)
     with pytest.raises(RuntimeError, match="No Windows wheel"):
         offline_speech.download(get_json=lambda url: {"urls": [wheel("x-1-cp313-cp313-macosx.whl")]},
                                 fetch=lambda url, path: pytest.fail("nothing may be downloaded"),
@@ -82,7 +82,7 @@ def test_the_shipped_manifest_is_pinned():
 
 # ---------------------------------------------------------------- crash logs
 def test_crash_log_is_written_to_the_data_folder(monkeypatch, tmp_path):
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "LOCAL_DIR", tmp_path)
     try:
         raise RuntimeError("boom")
     except RuntimeError as exc:
@@ -92,7 +92,7 @@ def test_crash_log_is_written_to_the_data_folder(monkeypatch, tmp_path):
 
 
 def test_unhandled_errors_log_and_show_one_dialog(monkeypatch, tmp_path):
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "LOCAL_DIR", tmp_path)
     shown = []
     monkeypatch.setattr(crash, "show_dialog", lambda path: shown.append(path))
     try:
@@ -105,7 +105,7 @@ def test_unhandled_errors_log_and_show_one_dialog(monkeypatch, tmp_path):
 def test_background_thread_errors_are_logged_without_a_dialog(monkeypatch, tmp_path):
     import threading
 
-    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "LOCAL_DIR", tmp_path)
     monkeypatch.setattr(crash, "show_dialog", lambda path: pytest.fail("no dialog for a background thread"))
     try:
         raise KeyError("worker")

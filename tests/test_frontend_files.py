@@ -170,7 +170,7 @@ def test_names_are_cleaned():
 # ---------------------------------------------------------------- storing and deleting
 def test_saved_in_the_data_folder_by_random_id(tmp_path):
     meta = uploads.save("My Photo.png", png())
-    assert uploads.folder() == config.DATA_DIR / "uploads"
+    assert uploads.folder() == config.LOCAL_DIR / "uploads"
     assert uploads.path_of(meta).parent == uploads.folder()
     assert uploads.path_of(meta).name == f"{meta['id']}.png"   # the name never becomes a path
     assert meta["name"] == "My Photo.png" and meta["consent"] is None

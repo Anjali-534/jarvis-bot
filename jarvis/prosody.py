@@ -129,7 +129,7 @@ class Baseline:
 
 
 def baseline_path():
-    return config.DATA_DIR / "voice_baseline.json"
+    return config.LOCAL_DIR / "voice_baseline.json"
 
 
 def load():

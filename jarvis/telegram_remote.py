@@ -116,11 +116,22 @@ class PhoneVoice:
         self.buffer = []
         self.active = False
         self.aloud = False
+        self.mirror = None   # fn(role, text) while a turn runs: the chat window on the laptop shows it too
+
+    def _show(self, role, text):
+        if self.mirror is not None and text:
+            try:
+                self.mirror(role, text)
+            except Exception:  # the window must never break a phone command
+                log.debug("couldn't show it in the chat window", exc_info=True)
 
     def speak(self, text, wait=True):
+        self._show("jarvis", text)
         if self.aloud and self.owner.laptop_voice is not None:
+            laptop = self.owner.laptop_voice
+            say = getattr(laptop, "_chat_original", None) if self.mirror else None  # don't show it twice
             try:
-                self.owner.laptop_voice.speak(text, wait=False)
+                (say or laptop.speak)(text, wait=False)
             except Exception:
                 log.debug("laptop voice failed", exc_info=True)
         from jarvis import router
@@ -140,7 +151,9 @@ class PhoneVoice:
     def listen(self, *args, **kwargs):
         question = self.buffer.pop() if self.buffer else "Yes or no?"
         self.flush()
-        return self.owner.ask(question)
+        answer = self.owner.ask(question)
+        self._show("user", answer)
+        return answer
 
     def wait_idle(self):
         return None

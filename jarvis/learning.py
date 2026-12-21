@@ -585,6 +585,11 @@ def _matches_a_skill(text):
 def handle_correction(ctx, command):
     """"nahi, mera matlab tha X" right after an action: do X, and remember what the earlier words meant.
     Returns the skill that handled it, or None if this isn't a correction."""
+    from jarvis import my_words
+
+    taught = my_words.handle_correction(ctx, command)  # "galat, gooble matlab mera project folder"
+    if taught:
+        return taught
     last = _state.get("last_action")
     if not last or time.time() - last["at"] > CORRECTION_SECONDS:
         return None
@@ -692,6 +697,18 @@ def propose_alias(ctx, kind, phrase, value, label=None):
     if yes:
         announce(f"'{phrase}' = {label or value}", ("alias", item["id"]))
     return bool(yes)
+
+
+def set_alias(kind, phrase, value):
+    """Learn it without asking (you just confirmed it, or typed it in Settings). An older meaning goes."""
+    data, key = load(), norm(phrase)
+    data["aliases"] = [a for a in data["aliases"] if norm(a["phrase"]) != key]
+    item = {"id": _new_id(data, "a"), "kind": kind, "phrase": phrase.strip(), "value": value, "confirmed": True,
+            "created": now_iso(), "pinned": False}
+    data["aliases"].append(item)
+    save(data)
+    announce(f"'{phrase}' = {value}", ("alias", item["id"]))
+    return item
 
 
 def guess_kind(value):

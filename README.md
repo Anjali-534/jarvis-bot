@@ -8,7 +8,7 @@ Jarvis is a free voice assistant for Windows 10 and 11. Say "Hey Jarvis" and ask
 
 ## Install
 
-1. Download **JarvisSetup-&lt;version&gt;.exe** from the [latest release](https://github.com/Anjali-534/jarvis-bot/releases/latest).
+1. Download **[JarvisSetup.exe](https://github.com/Anjali-534/jarvis-bot/releases/latest/download/JarvisSetup.exe)**. This link always gives the newest version ([all releases](https://github.com/Anjali-534/jarvis-bot/releases)).
 2. Run it. It installs for your Windows user only, so it doesn't need admin rights. You can choose to add a desktop shortcut and to start Jarvis when you log in.
    * Windows may say **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The **setup wizard** opens. It asks your name and city, lets you pick a voice and personality, checks your microphone, and offers optional extras. Every extra can be skipped.
@@ -33,7 +33,7 @@ Each key has a **Test** button in Settings. Keys are stored in the Windows Crede
 
 **Uninstall:** Windows Settings > Apps > Jarvis > Uninstall. It asks whether to keep your data (settings, memories, notes) or delete it.
 
-**If something goes wrong:** Jarvis shows a message and saves a crash log in `%APPDATA%\Jarvis\crashes` (tray > Settings > Open data folder). Nothing is sent anywhere. Attach the log if you report the problem on GitHub.
+**If something goes wrong:** Jarvis shows a message and saves a crash log in `%LOCALAPPDATA%\Jarvis\crashes`. Nothing is sent anywhere. Attach the log if you report the problem on GitHub.
 
 ---
 
@@ -63,7 +63,7 @@ Like ChatGPT's or Claude's memory, but entirely on your PC (`jarvis/learning.py`
 
 * **Facts you mention** ("meri sister Riya Pune mein rehti hai") become "learned" memories: a "(learned: ...)" line appears in the terminal, nothing is said out loud. Sensitive things (numbers, health, money, religion, politics, low moments) are never learned on their own.
 * **Corrections:** "nahi, mera matlab tha X" right after an action runs X and remembers it: next time the same words go straight to X.
-* **Your words:** "mummy" = a contact, "office folder" = `D:\Work`, asked once before using ("jab main office folder bolun to D:\Work samajhna" teaches one).
+* **Your words:** "mummy" = a contact, "office folder" = `D:\Work`, asked once before using ("jab main office folder bolun to D:\Work samajhna" teaches one). For a name that's always heard wrong, say "galat, acme matlab mera project folder": Jarvis finds the folder that sounds like it, asks once, and learns both the word you used and the one it heard. **Settings > My words** lists them all. In file and folder search they win over everything else; elsewhere the word keeps its usual meaning.
 * **Habits:** your usual choices come first, "alarm laga" offers your usual time, and at most once a week it suggests a routine ("Tu roz 10 baje VS Code aur Chrome kholti hai, routine bana doon?"); a "no" is never asked again.
 * **Reply style:** "chhota bol", "English mein bata", and how you usually talk.
 * **Writing style (opt-in):** "Riya ko mere style mein reply likh" drafts in your style, learned only as a short summary of your own sent messages.
@@ -103,10 +103,11 @@ How you talk *to* Jarvis changes how it answers (`jarvis/emotion.py`):
 
 ## Where your data lives
 
-* **Installed app:** everything is in `%APPDATA%\Jarvis`: `settings.json`, memory, notes, contacts, routines, cache, logs and sign-in tokens.
+* **Installed app:** your things are in `%APPDATA%\Jarvis`: `settings.json`, memory, chats, notes, contacts, routines and sign-in tokens.
 * **Developer checkout** (`python main.py --dev`, `JARVIS_DEV=1`, or a checkout that already has `.env` or `data\`): the repo's `data\` folder, so an existing setup keeps working. The first run migrates `.env`: API keys and tokens move into the Windows Credential Manager (and are blanked in `.env`), and the other settings go to `data\settings.json`.
+* **This PC only, in both cases:** the file index, app list, caches, logs, crash logs, voice clips, uploads and offline speech models are in `%LOCALAPPDATA%\Jarvis`. OneDrive doesn't sync that folder. An older version's files are moved there once, at the first start.
 * **Secrets** (AI keys, WAQI, Tavily, Telegram) live in the **Windows Credential Manager** (Control Panel > Credential Manager > Windows Credentials, entries named `Jarvis`), never in plain text.
-* Precedence: real environment variables, then `settings.json` and the Credential Manager, then `.env`. `JARVIS_HOME=<folder>` uses another data folder.
+* Precedence: real environment variables, then `settings.json` and the Credential Manager, then `.env`. `JARVIS_HOME=<folder>` keeps everything in that one folder instead.
 
 ## Setup (Windows)
 
@@ -147,7 +148,7 @@ Free AI keys:
 
 **Gemini as a backup.** Keep Groq as the main AI and also set `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`, default `gemini-3.5-flash-lite`). Then, if Groq returns a rate limit (429), a server error (5xx), times out, or rejects its key or model, the same request (chat or picking an action) is retried once on Gemini, and Jarvis says "Switching to my backup brain" once per switch.
 - Picking an action on Gemini waits up to 8 seconds (`GEMINI_ROUTER_TIMEOUT`) and says "One sec" after 1.5 seconds.
-- After Groq's *daily* limit, Gemini goes first until midnight IST. This is saved in `data/cache.json`, so it survives a restart, and Jarvis goes back to Groq by itself after midnight.
+- After Groq's *daily* limit, Gemini goes first until midnight IST. This is saved in `%LOCALAPPDATA%\Jarvis\cache.json`, so it survives a restart, and Jarvis goes back to Groq by itself after midnight.
 - If both fail, Jarvis says so in one sentence.
 - "Which AI model are you using" says whether the backup is in use, and why.
 
@@ -236,7 +237,7 @@ Control Jarvis on the laptop from your phone, by text or voice note. It uses lon
 5. Restart Jarvis. The terminal says `[telegram] phone remote connected as @your_bot`.
 6. Open your bot on your phone and send `/start`. Jarvis shows a **6-digit pairing code** in the laptop terminal and as a notification. Send that code back to the bot. It's valid for 5 minutes and gives you 3 tries.
 
-Your chat id is saved in `data/telegram.json` (git-ignored). From then on, that one chat is the only one Jarvis listens to. Anyone else gets no reply at all, and is logged in `data/logs/actions.log`. `/unpair` removes the pairing.
+Your chat id is saved in `data/telegram.json` (git-ignored). From then on, that one chat is the only one Jarvis listens to. Anyone else gets no reply at all, and is logged in `%LOCALAPPDATA%\Jarvis\logs\actions.log`. `/unpair` removes the pairing.
 
 **What you can do:** text anything you'd say out loud. It goes through the same router as voice: natural language, memory, web search and the friend personality. Jarvis replies in text and stays silent on the laptop, unless you add "laptop pe bol" or "say it out loud". Voice notes are transcribed with the same speech engine, decoded with ffmpeg if you have it, or otherwise with PyAV (already installed with faster-whisper) or pydub. `/status` gives battery, charging, CPU, RAM, disk and uptime. `/screenshot` or "screenshot bhej" sends a screenshot, after asking first. Reminders set from the phone arrive on the phone.
 
@@ -415,7 +416,7 @@ How it works (`jarvis/skills/browse.py`):
 3. Only if the results don't answer it (or for "tell me more") are the top 3 pages read in parallel (4 s each; PDFs and paywalled sites are skipped), their main text extracted with trafilatura, trimmed to about 1,500 words, and the AI asked again with the rule "answer ONLY from these". It says "I couldn't find a reliable answer" only when the pages don't answer either. Hindi or Hinglish questions get Hinglish answers, with Hindi words in Devanagari.
 4. The answer and the numbered source titles and URLs are printed in the terminal.
 
-The search has an 8-second budget (`SEARCH_BUDGET`). Results are cached for 30 minutes (`SEARCH_CACHE_MINUTES`) in `data/cache.json`. The answer goes through the same AI as chat, so the Gemini backup covers Groq's rate limits. `python main.py --timing` adds `web search`, `page reading`, `AI to first sentence` and `first answer sentence ready` to each turn's line.
+The search has an 8-second budget (`SEARCH_BUDGET`). Results are cached for 30 minutes (`SEARCH_CACHE_MINUTES`) in `%LOCALAPPDATA%\Jarvis\cache.json`. The answer goes through the same AI as chat, so the Gemini backup covers Groq's rate limits. `python main.py --timing` adds `web search`, `page reading`, `AI to first sentence` and `first answer sentence ready` to each turn's line.
 
 Speed on this laptop (free ddgs, no Tavily key), first answer sentence: about 2 to 5 s typically (it was 9 to 13 s before the quick-answer path). It's slower when Yahoo drops the connection (ddgs "auto" then takes 2 to 5 s) or when Groq's Qwen model has one of its occasional 2 to 4 s first-token pauses (`openai/gpt-oss-20b` measured a steadier 0.2 to 0.6 s), and about 4 s more when the pages have to be read.
 
@@ -474,11 +475,11 @@ Reminders only fire while Jarvis is running.
 
 Jarvis can drive the whole laptop, Alexa-style. Each area is its own skill file in `jarvis/skills/` (`app_index`, `windows`, `keyboard_control`, `files`, `settings_control`, `media_session`, `routines`, `history`), and the low-level Windows calls live in `jarvis/desktop.py`, so the tests fake them all.
 
-**Apps.** Jarvis indexes every installed app: Start-menu shortcuts (yours and all users'), Store apps (`Get-StartApps`, launched through `shell:AppsFolder\<AppID>`) and the built-in list. The index is cached in `data/app_index.json`, rebuilt once a day in the background, and rebuilt on "refresh apps". "Open X" fuzzy-matches it and handles speech slips ("what's app", "spotfy", "calculater"). If 2 or 3 apps are equally close ("visual studio": VS Code or Visual Studio 2022?), it asks which one. Typing the name into the Start menu is only the last resort.
+**Apps.** Jarvis indexes every installed app: Start-menu shortcuts (yours and all users'), Store apps (`Get-StartApps`, launched through `shell:AppsFolder\<AppID>`) and the built-in list. The index is cached in `%LOCALAPPDATA%\Jarvis\app_index.json`, rebuilt once a day in the background, and rebuilt on "refresh apps". "Open X" fuzzy-matches it and handles speech slips ("what's app", "spotfy", "calculater"). If 2 or 3 apps are equally close ("visual studio": VS Code or Visual Studio 2022?), it asks which one. Typing the name into the Start menu is only the last resort.
 
 **Files.** Jarvis knows the *name* of every file and folder on your fixed drives, at any depth (never the contents), so a name is enough: "open the acme folder", "akme pich deck kholo", "resume kahan hai?".
 
-- **The index** is `data/file_index.db` (SQLite, with an FTS5 trigram index): name, folder, type, size, and modified / accessed dates. The first pass over the PC runs in the background, your own folders first, resting as long as it works and waiting while you talk to Jarvis ("file index status" says how far it is). After that your folders are watched live (`ReadDirectoryChangesW`), and every night it re-lists only the folders that changed. OneDrive's online-only files are indexed without downloading them. `python -m jarvis.file_index` builds it at full speed.
+- **The index** is `%LOCALAPPDATA%\Jarvis\file_index.db` (SQLite, with an FTS5 trigram index): name, folder, type, size, and modified / accessed dates. It's built by a process of its own (`jarvis/index_worker.py`) at below-normal processor and very low disk priority. The first pass over the PC does your own folders first, rests as long as it works, and waits while you talk to Jarvis or a search is running ("file index status" says how far it is). After that your folders are watched live (`ReadDirectoryChangesW`), and every night it re-lists only the folders that changed. OneDrive's online-only files are indexed without downloading them. The last 50 searches are remembered until something changes. `python -m jarvis.file_index` builds it at full speed.
 - **Left out:** Windows, Program Files, ProgramData, AppData, `node_modules`, `.git`, virtualenvs, caches and temp folders. Change the list in Settings > File search (`INDEX_EXCLUDE`). Build output (`dist`, `.next`, `vendor`...) is indexed but ranked last.
 - **Matching** (`jarvis/names.py`) splits names on `_ - .`, camelCase and digits, turns number words into digits ("v two" = v2, "twenty twenty six" = 2026) and Hindi script into Roman, then compares spelling (trigrams, difflib) and sound (Double Metaphone, and the bare consonants, since Hindi script spells English words by ear: कवर = cover). "Folder", "pdf", "photo", "excel" or "app" steer it.
 - **Ranking:** the exact name, then every word matched, then similar words; then what you opened or changed lately, what you open often through Jarvis, and shallow folders of yours before the rest. A clear winner opens; a weak match is asked about first. Close ones are read out with where they are: say "pehla", "D drive wala" or "desktop wala", and it's remembered.
@@ -494,7 +495,7 @@ Jarvis can drive the whole laptop, Alexa-style. Each area is its own skill file 
 - **No typing into terminals** unless you say "type in terminal ...". Enter and paste are refused there too. Jarvis asks before typing into a **password box**, and never logs what it typed there. **Banking and payment sites** get no typing, pasting or key presses at all. Clipboard text that looks like a password, OTP or API key is never read out.
 - "Close X" closes windows the way the X button does, so the app can still ask you to save. It never force-kills.
 - Turning Wi-Fi off asks first when speech recognition is online (`STT_ENGINE=google`), because Jarvis couldn't hear you afterwards. Muting the mic asks first for the same reason.
-- **Every action is logged** to `data/logs/actions.log`. "What did you just do" reads the last few back, and "undo that" reverts the last action that can be undone (moves, renames, deletes, new folders, zips, dark mode, volume, window changes, Wi-Fi and Bluetooth, deleted routines). It asks first.
+- **Every action is logged** to `%LOCALAPPDATA%\Jarvis\logs\actions.log`. "What did you just do" reads the last few back, and "undo that" reverts the last action that can be undone (moves, renames, deletes, new folders, zips, dark mode, volume, window changes, Wi-Fi and Bluetooth, deleted routines). It asks first.
 
 Needs `pywin32`, `pywinauto`, `pycaw`, `send2trash` and the `winrt-Windows.Media.Control` / `winrt-Windows.Devices.Radios` packages (all in `requirements.txt`; the WinRT ones support Python 3.13). Windows doesn't let apps flip Night light or airplane mode, so Jarvis opens those settings pages instead. Do Not Disturb is switched through the Settings page with UI Automation, and if that fails, the page is left open for you.
 
@@ -521,7 +522,7 @@ The overlay is a transparent, click-through, always-on-top window that never tak
 `tests/live_matrix.yaml` lists about 280 things people say (English and Hinglish, several phrasings each) in 18 areas, each with the skill it should reach, whether it's safe to run for real, and how to check it worked.
 
 ```
-python -m jarvis.audit                     # runs the safe ones on this PC, routes the rest, writes data/audit/<time>.md
+python -m jarvis.audit                     # runs the safe ones on this PC, routes the rest, writes %LOCALAPPDATA%\Jarvis\audit\<time>.md
 python -m jarvis.audit --category browser  # one area     --id sys-volume-set   # one case
 python -m jarvis.audit --route-only        # nothing is run at all
 python -m jarvis.audit --settings-sweep    # also opens every Settings page Jarvis knows
@@ -551,13 +552,13 @@ jarvis/google_contacts.py  Google Contacts (People API): search, create, update,
 jarvis/instance.py      single instance (named mutex) + "wake the running copy" signal
 jarvis/logs.py          rotating log file + console
 jarvis/voice.py         Voice: interruptible TTS on a worker thread, listening (wake word -> record -> STT), text mode
-jarvis/tts.py           neural voice: edge-tts synthesis + mp3 cache (data/tts_cache), pygame playback
+jarvis/tts.py           neural voice: edge-tts synthesis + mp3 cache (%LOCALAPPDATA%\Jarvis\tts_cache), pygame playback
 jarvis/persona.py       friend / professional personality: reply variants, AI style, feelings, late-night nudge
 jarvis/audio.py         always-open 16 kHz mic stream, webrtcvad end-of-speech, openWakeWord "hey jarvis"
 jarvis/stt.py           speech-to-text engines: Google, or faster-whisper loaded in the background
 jarvis/timing.py        per-turn latency log (--timing)
-jarvis/cache.py         small on-disk cache (data/cache.json) for weather, AQI and places
-jarvis/benchmark.py     python -m jarvis.benchmark: Google vs Whisper on data/samples/*.wav
+jarvis/cache.py         small on-disk cache (%LOCALAPPDATA%\Jarvis\cache.json) for weather, AQI and places
+jarvis/benchmark.py     python -m jarvis.benchmark: Google vs Whisper on %LOCALAPPDATA%\Jarvis\samples\*.wav
 jarvis/router.py        @skill / @fallback registry, Context (say/ask/confirm), handle()
 jarvis/translit.py      Hindi (Devanagari) -> English command rewriting
 jarvis/http.py          shared requests.Session with timeouts: get_json / get_text / post_json
@@ -565,7 +566,7 @@ jarvis/geo.py           area name / pincode -> Place(name, lat, lon), location_f
 jarvis/timeparse.py     spoken durations ("an hour and 30 minutes") and clock times ("at 6 pm")
 jarvis/telegram_remote.py  Telegram phone remote: pairing, buttons for risky actions, text/voice notes, /status
 jarvis/desktop.py       low-level Windows calls: windows, focus, WM_CLOSE, Unicode typing, clipboard, password box
-jarvis/actions.py       action log (data/logs/actions.log), undo stack, protected-folder guard
+jarvis/actions.py       action log (%LOCALAPPDATA%\Jarvis\logs\actions.log), undo stack, protected-folder guard
 jarvis/hinglish.py      regex pieces for verb-last Hinglish ("wifi band kar de", "chrome pe switch kar")
 jarvis/skills/
     __init__.py         the skill ORDER (earlier wins): general, notes, history, media_session, whatsapp, gmail,
@@ -580,7 +581,7 @@ jarvis/skills/
     keyboard_control.py type, keys, shortcuts, scroll, clipboard
     windows.py          switch, minimize/maximize/restore, snap, full screen, other screen, virtual desktops
     files.py            open/find by name, where is it, create folder, rename, move, zip, delete to Recycle Bin
-    app_index.py        installed-apps index (data/app_index.json), fuzzy match, is open / list / restart / close
+    app_index.py        installed-apps index (%LOCALAPPDATA%\Jarvis\app_index.json), fuzzy match, is open / list / restart / close
     general.py          exit, sleep, help, greetings, time, date, calculator, jokes
     notes.py            notes file, reminders, timers
     gmail.py            unread count, read/search email, drafts only; "connect google"

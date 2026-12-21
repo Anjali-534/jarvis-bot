@@ -72,7 +72,12 @@ def current():
     return _current
 
 
+MARK_HOOKS = []     # fn(name): the file index pauses when you start talking
+
+
 def mark(name):
+    for fn in list(MARK_HOOKS):
+        fn(name)
     if _current:
         _current.mark(name)
 

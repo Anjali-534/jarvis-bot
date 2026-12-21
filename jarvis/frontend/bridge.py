@@ -59,6 +59,8 @@ class Bridge:
         self._asking = False
         self._turn_ids = itertools.count(1)
         self.turn = None          # {"id", "source"} while a turn runs
+        self.phone_turn = None    # the id of the Telegram turn that runs, beside this one
+        self._phone_said = False
         self.last_state = None
         self._stop = threading.Event()
         router.TURN_HOOKS.append(self._hook)
@@ -125,6 +127,11 @@ class Bridge:
     def said(self, text, source, wait=True, speak_aloud=True):
         if not text:
             return
+        from jarvis.skills import ai
+
+        text = ai.strip_labels(text)  # "[notes.pdf] ..."
+        if not text:
+            return
         filler = router._is_one_sec(text)  # "Hmm...", "One sec.": a typing hint, not a message
         if not filler:
             self.chats.add("jarvis", text, source)
@@ -138,9 +145,38 @@ class Bridge:
             except Exception:
                 log.debug("speaking a typed reply failed", exc_info=True)
 
+    # ------------------------------------------------------------ what you and Jarvis say on Telegram
+    def _phone_hook(self, event, ctx, value):
+        """Shown here too, with a phone icon. It stays its own conversation: the AI here doesn't answer from it."""
+        if event == "begin":
+            self.phone_turn, self._phone_said = next(self._turn_ids), False
+            ctx.voice.mirror = self.from_phone
+            self.from_phone("user", value)
+        else:
+            self.publish({"type": "turn_end", "turn": self.phone_turn, "skill": value})
+            self.phone_turn = ctx.voice.mirror = None
+
+    def from_phone(self, role, text):
+        from jarvis.skills import ai
+
+        text = (text if role == "user" else ai.strip_labels(text) or "").strip()
+        if not text:
+            return
+        if role == "user" and self._phone_said:  # an answer to a question: the next reply goes below it
+            self.phone_turn = next(self._turn_ids)
+        self._phone_said = role != "user"
+        filler = role != "user" and router._is_one_sec(text)
+        if not filler:
+            self.chats.add(role, text, "telegram")
+        event = {"type": "user"} if role == "user" else {"type": "say", "filler": filler}
+        self.publish({**event, "text": text, "source": "telegram", "turn": self.phone_turn})
+
     def _hook(self, event, ctx, value):
+        if ctx.state.get("remote") and hasattr(ctx.voice, "mirror"):
+            self._phone_hook(event, ctx, value)
+            return
         if self.voice_ctx is None or ctx.state is not self.voice_ctx.state:
-            return  # another conversation (the Telegram remote)
+            return  # another conversation
         if event == "begin":
             source = "web" if ctx is self.web else "voice"
             self.turn = {"id": next(self._turn_ids), "source": source}
@@ -280,7 +316,7 @@ class Bridge:
         if chat is None:
             return None
         history = [{"role": "user" if m["role"] == "user" else "assistant", "content": m["text"]}
-                   for m in chat["messages"]]
+                   for m in chat["messages"] if m.get("source") != "telegram"]  # that's another conversation
         self.state["ai_history"] = history[-ai.MAX_TURNS * 2:]
         return chat
 

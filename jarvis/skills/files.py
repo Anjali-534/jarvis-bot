@@ -29,6 +29,7 @@ FOLDER_NAMES = {"desktop": "Desktop", "documents": "Documents", "document": "Doc
 _FOLDER = r"(desktop|documents|docs|downloads|pictures|photos|videos|music|onedrive|one drive)"
 RUNNABLE = {".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".scr", ".com", ".reg", ".hta",
             ".lnk", ".jar", ".appx", ".msix"}
+YOUR_WORD = 2.0     # the score of what your own word means (Settings, My words): above any name
 
 
 # ---------------------------------------------------------------- folders
@@ -88,9 +89,21 @@ def drop_from_index(path):
 
 def rank(query, items=None, within=None, now=None):
     """[(score, Entry)] best first, from the whole index (or just the given entries)."""
+    from jarvis import my_words
+
     if items is not None:
-        return file_index.rank(query, items, now)
-    return file_index.search(query, within, now)
+        return file_index.rank(my_words.in_index_words(query), items, now)
+    mine = my_words.place_for(query) if within is None else None  # your own word for it wins over any name
+    if mine is None:
+        place, rest = my_words.inside(query) if within is None else (None, query)
+        if place:  # "google pitch deck": the pitch deck in your gooble folder, if there is one
+            found = file_index.search(rest, place, now)
+            if found and found[0][0] >= file_index.GOOD:
+                return found
+        return file_index.search(my_words.in_index_words(query), within, now)
+    entry = Entry(mine, os.stat(mine).st_mtime, os.path.isdir(mine))
+    return [(YOUR_WORD, entry)] + [pair for pair in file_index.search(query, within, now)[:3]
+                             if file_index.key(pair[1].path) != file_index.key(mine)]
 
 
 TIE = 0.05
@@ -315,11 +328,11 @@ def looks_like_path(text):
 
 def resolve(ctx, query, verb="open", wants_dir=None):
     """The one file or folder the user means (asking if unclear). SpokenError if there's none."""
-    from jarvis import learning
+    from jarvis import learning, my_words
 
     query = query.strip(" .?!\"'")
-    taught = learning.alias_for("path", query)  # your word for it: "office folder" -> D:\Work (confirmed once)
-    if taught and Path(taught).exists():
+    taught = my_words.place_for(query)  # your word for it: "office folder" -> D:\Work (confirmed once)
+    if taught:
         query = taught
     if looks_like_path(query):
         path = actions.guard(Path(query), verb)
@@ -357,8 +370,17 @@ def open_entry(ctx, entry):
     return f"Opening {entry.name}."
 
 
+_last_opened = {"path": None, "at": 0.0}
+
+
+def just_opened(seconds=120):
+    """What Jarvis opened a moment ago (the wrong thing, if you say "galat"), or None."""
+    return _last_opened["path"] if time.monotonic() - _last_opened["at"] < seconds else None
+
+
 def opened(entry):
     """What you open often comes first next time."""
+    _last_opened.update(path=entry.path, at=time.monotonic())
     try:
         file_index.get().note_opened(entry.path)
     except Exception:
@@ -601,10 +623,13 @@ def open_file(ctx, command, match):
     app = 0.0 if fileish else 1.0 if _stated_app(key) else _app_score(key)
     if query.app and app:
         return None  # "X app": the installed apps
-    taught = _taught(target)
-    ranked = [(2.0, taught)] if taught else rank(target)
+    ranked = rank(target)
     if not ranked:
         ranked = rank(target, fresh_matches(target))  # made a moment ago
+    if ranked and ranked[0][0] == YOUR_WORD:
+        if not fileish and (app >= 0.95 or key in apps.WEBSITES or key in apps.APPS):
+            return None  # "open google" is still the website; "open google folder" is what you taught
+        return open_entry(ctx, ranked[0][1])
     if app:
         mine = _yours_exactly(query, ranked)
         if mine is None:
@@ -628,18 +653,6 @@ def open_file(ctx, command, match):
         return hl("Theek hai, kuch nahi khola.", "Okay, I didn't open anything.")
     actions.guard(entry.path, "open")
     return open_entry(ctx, entry)
-
-
-def _taught(target):
-    """Your word for a place ("office folder" -> D:\\Work), confirmed once."""
-    from jarvis import learning
-
-    path = learning.alias_for("path", target)
-    if path and Path(path).exists() and learning.norm(target) == learning.norm(next(
-            (a["phrase"] for a in learning.aliases("path") if a["value"] == path), "")):
-        info = Path(path).stat()
-        return Entry(str(path), info.st_mtime, Path(path).is_dir())
-    return None
 
 
 def _show(ctx, target):

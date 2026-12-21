@@ -166,6 +166,7 @@ def test_private_cases_hide_what_was_said():
 
 def test_save_writes_markdown_and_json(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "LOCAL_DIR", tmp_path)
     paths = audit.save([R("apps", "pass")], "unit")
     files = list((tmp_path / "audit").iterdir())
     assert {p.suffix for p in files} == {".md", ".json"} and all("unit" in p.name for p in files)

@@ -48,7 +48,7 @@ def config_in(env):
     """Import config in a fresh Python with these environment variables; return its paths."""
     code = ("import json, config; print(json.dumps({'dev': config.DEV, 'data': str(config.DATA_DIR), "
             "'settings': str(config.SETTINGS_FILE), 'notes': str(config.NOTES_FILE), 'logs': str(config.LOG_DIR), "
-            "'memory': str(config.MEMORY_FILE), 'base': str(config.BASE_DIR), 'version': config.VERSION}))")
+            "'memory': str(config.MEMORY_FILE), 'index': str(config.FILE_INDEX_DB), 'local': str(config.LOCAL_DIR), 'base': str(config.BASE_DIR), 'version': config.VERSION}))")
     clean = {k: v for k, v in os.environ.items() if not k.startswith("JARVIS_")}
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60,
                          env={**clean, "JARVIS_NO_VAULT": "1", **env})
@@ -57,22 +57,27 @@ def config_in(env):
 
 
 def test_the_installed_app_keeps_everything_in_appdata(tmp_path):
-    paths = config_in({"JARVIS_DEV": "0", "APPDATA": str(tmp_path)})
+    paths = config_in({"JARVIS_DEV": "0", "APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path / "local")})
     home = tmp_path / "Jarvis"
     assert paths["dev"] is False and paths["data"] == str(home)
-    for key in ("settings", "notes", "logs", "memory"):
+    for key in ("settings", "notes", "memory"):
         assert paths[key].startswith(str(home)), key
+    for key in ("logs", "index", "local"):  # not in the profile that roams
+        assert paths[key].startswith(str(tmp_path / "local" / "Jarvis")), key
     assert paths["base"] == str(ROOT)  # bundled files (COMMANDS.md, examples) stay with the program
 
 
 def test_jarvis_home_overrides_the_data_folder(tmp_path):
     paths = config_in({"JARVIS_HOME": str(tmp_path / "portable")})
     assert paths["data"] == str(tmp_path / "portable") and paths["notes"].startswith(str(tmp_path / "portable"))
+    assert paths["local"] == paths["data"] and paths["logs"].startswith(paths["data"])  # portable: all in one place
 
 
 def test_dev_mode_keeps_the_repo_data_folder():
     paths = config_in({"JARVIS_DEV": "1", "JARVIS_TESTING": "1"})
     assert paths["dev"] is True and paths["data"] == str(ROOT / "data")
+    local = str(Path(os.environ["LOCALAPPDATA"]) / "Jarvis")
+    assert paths["local"] == local and paths["logs"].startswith(local) and paths["index"].startswith(local)
 
 
 def test_one_version_number():
@@ -153,8 +158,8 @@ def test_no_personal_defaults(monkeypatch):
     code = ("import config; print(repr(config.USER_NAME), repr(config.USER_GENDER), repr(config.DEFAULT_LOCATION), "
             "repr(config.LANGUAGE), [str(p) for p in config.PROJECT_ROOTS])")
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60,
-                         env={**clean, "JARVIS_DEV": "0", "APPDATA": str(Path(os.environ.get("TEMP", ".")) /
-                                                                         "jarvis-fresh-user-test"),
+                         env={**clean, "JARVIS_DEV": "0", "APPDATA": str(Path(os.environ.get("TEMP", ".")) / "jarvis-fresh-user-test"),
+                              "LOCALAPPDATA": str(Path(os.environ.get("TEMP", ".")) / "jarvis-fresh-user-test" / "local"),
                               "JARVIS_NO_VAULT": "1"})
     assert out.returncode == 0, out.stderr
     assert out.stdout.startswith("'' 'neutral' '' 'english'")

@@ -5,7 +5,7 @@
     uploads.set_consent(id, True)            # may its content go to Groq / Gemini? (see config.UPLOAD_SEND)
     uploads.delete(id), uploads.delete_all(), uploads.clear_old()
 
-Files live in DATA_DIR/uploads (never the repo), named by a random id; the original name is only kept in the
+Files live in LOCAL_DIR/uploads (never the repo), named by a random id; the original name is only kept in the
 id's small .json next to it. Nothing here sends anything anywhere.
 """
 import io
@@ -46,7 +46,7 @@ class Rejected(Exception):
 
 
 def folder():
-    return config.DATA_DIR / "uploads"
+    return config.LOCAL_DIR / "uploads"
 
 
 def extension(name):

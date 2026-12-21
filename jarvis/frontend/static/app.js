@@ -14,7 +14,13 @@ const STATES = {
   speaking: "Speaking…", sleeping: "Sleeping", "mic-off": "Mic muted", "mic-problem": "Mic problem",
 };
 const DOC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>';
-const MIC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+// where a message came from, if it wasn't typed here
+const FROM = { voice: { icon: "\u{1F3A4}", mine: "said out loud", his: "voice" },
+  telegram: { icon: "\u{1F4F1}", mine: "from your phone", his: "Telegram" } };
+function fromLine(source, whose) {
+  const from = FROM[source];
+  return from ? `<div class="meta"><span class="from" aria-hidden="true">${from.icon}</span> ${from[whose]}</div>` : "";
+}
 const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const TRASH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
 
@@ -75,7 +81,7 @@ function addMine(text, source, files) {
   const el = document.createElement("div");
   el.className = "msg me";
   el.innerHTML = `<div class="col">${attachedHtml(files)}<div class="bubble">${esc(text)}</div>` +
-    (source === "voice" ? `<div class="meta">${MIC_ICON} said out loud</div>` : "") + "</div>";
+    fromLine(source, "mine") + "</div>";
   $("messages").appendChild(el);
   ui.lastHim = null;
   scrollDown();
@@ -99,7 +105,7 @@ function himBubble(turn, source) {
   el.className = "msg him";
   el.dataset.open = "1";
   el.innerHTML = '<div class="avatar" aria-hidden="true"><span class="eye"></span><span class="eye"></span></div>' +
-    '<div class="col"><div class="bubble"></div>' + (source === "voice" ? `<div class="meta">${MIC_ICON} voice</div>` : "") + "</div>";
+    '<div class="col"><div class="bubble"></div>' + fromLine(source, "his") + "</div>";
   $("messages").appendChild(el);
   if (turn != null) ui.turnBubbles.set(turn, el);
   ui.lastHim = el;
@@ -163,7 +169,7 @@ function onEvent(event) {
   switch (event.type) {
     case "state": setState(event.value); break;
     case "user":
-      if (event.answer || event.source === "voice") addMine(event.text, event.source, event.files);
+      if (event.answer || event.source in FROM) addMine(event.text, event.source, event.files);
       if (event.answer) { ui.asking = false; $("asking").hidden = true; }
       break;
     case "say":

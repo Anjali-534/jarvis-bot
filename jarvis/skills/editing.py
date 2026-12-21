@@ -313,7 +313,7 @@ def delete_selected(ctx):
 
 
 def backup_dir():
-    return config.DATA_DIR / "backups"
+    return config.LOCAL_DIR / "backups"
 
 
 def _read_text(path):

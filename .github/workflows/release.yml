@@ -1,4 +1,5 @@
-# On a version tag (v1.2.3): build on Windows, run the tests, and upload JarvisSetup-<version>.exe to a GitHub Release.
+# On a version tag (v1.2.3): build on Windows, run the tests, and upload JarvisSetup-<version>.exe to a GitHub Release,
+# and the same file as JarvisSetup.exe, so releases/latest/download/JarvisSetup.exe is always the newest version.
 #   git tag v1.0.1 && git push origin v1.0.1     (after bumping __version__ in jarvis/__init__.py)
 # Optional signing: add repository secrets SIGN_CERT_BASE64 (a .pfx, base64) and SIGN_CERT_PASSWORD.
 name: Release
@@ -70,9 +71,16 @@ jobs:
           JARVIS_SIGN_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: ./scripts/build.ps1 -SkipTests
 
+      - name: The same installer under a name that never changes
+        shell: pwsh
+        run: Copy-Item "dist/JarvisSetup-${{ env.VERSION }}.exe" "dist/JarvisSetup.exe"
+
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
           name: Jarvis ${{ env.VERSION }}
-          files: dist/JarvisSetup-${{ env.VERSION }}.exe
+          files: |
+            dist/JarvisSetup-${{ env.VERSION }}.exe
+            dist/JarvisSetup.exe
+          fail_on_unmatched_files: true
           body_path: packaging/RELEASE_NOTES.md

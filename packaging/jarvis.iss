@@ -92,5 +92,8 @@ begin
     { the app removes its saved keys from the Credential Manager and empties its data folder }
     Exec(ExpandConstant('{app}\{#AppExe}'), '--reset-data', '', SW_HIDE, ewWaitUntilTerminated, Code);
   if (CurUninstallStep = usPostUninstall) and DeleteData then
+  begin
     DelTree(ExpandConstant('{userappdata}\Jarvis'), True, True, True);
+    DelTree(ExpandConstant('{localappdata}\Jarvis'), True, True, True);
+  end;
 end;

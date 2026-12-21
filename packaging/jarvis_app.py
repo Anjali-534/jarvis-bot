@@ -51,6 +51,28 @@ def wake_models():
     return names
 
 
+def index_process():
+    """The file index's own process starts, watches, and ends when asked."""
+    import tempfile
+
+    from jarvis import index_worker
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        worker = index_worker.Worker([folder])
+        worker.start()
+        try:
+            end = time.monotonic() + 60
+            while not worker.shared["watching"]:
+                if worker.process.poll() is not None or time.monotonic() > end:
+                    raise RuntimeError(f"it isn't watching (exit code {worker.process.poll()})")
+                time.sleep(0.2)
+        finally:
+            worker.stop()
+        if worker.process.poll() != 0:
+            raise RuntimeError(f"it ended with {worker.process.poll()}")
+    return "ok"
+
+
 def selftest(out):
     """Import everything the app needs, run a few commands with no keys, and report (exit code 0 = all good)."""
     started = time.monotonic()
@@ -67,6 +89,7 @@ def selftest(out):
     import config
 
     report.update(version=config.VERSION, frozen=config.FROZEN, dev=config.DEV, data_dir=str(config.DATA_DIR),
+                  local_dir=str(config.LOCAL_DIR),
                   base_dir=str(config.BASE_DIR), python=sys.version.split()[0], executable=sys.executable)
     check("skills", lambda: __import__("jarvis.skills") and len(__import__("jarvis.router").router.SKILLS))
     check("commands_md", lambda: (config.BASE_DIR / "COMMANDS.md").exists())
@@ -113,6 +136,7 @@ def selftest(out):
     check("openpyxl", lambda: __import__("openpyxl").__version__)
     check("ocr", lambda: __import__("jarvis.frontend.ocr", fromlist=["x"]).available())
     check("faster_whisper_absent", lambda: __import__("importlib.util").util.find_spec("faster_whisper") is None)
+    check("index_process", index_process)
     check("tts_cache_seeded", lambda: (seed_data(), len(list(config.TTS_CACHE_DIR.glob("*.mp3"))))[1])
 
     from jarvis.router import Context, handle
@@ -178,6 +202,10 @@ def main(argv=None):
         index = argv.index("--selftest")
         out = argv[index + 1] if len(argv) > index + 1 else str(Path.cwd() / "jarvis-selftest.json")
         return selftest(out)
+    if "--index-worker" in argv:  # the running Jarvis starts this one: the file index, at a low priority
+        from jarvis import index_worker
+
+        os._exit(index_worker.main())
     if "--alarm" in argv:  # Task Scheduler: ring one alarm, then exit
         from jarvis import alarm_runner
 

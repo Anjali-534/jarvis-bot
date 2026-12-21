@@ -35,7 +35,7 @@ from jarvis.router import on_startup
 log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).resolve().parent / "static"
-URL_FILE = "frontend.json"     # in DATA_DIR: the running window's address, for "--chat" from a second launch
+URL_FILE = "frontend.json"     # in LOCAL_DIR: the running window's address, for "--chat" from a second launch
 HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; style-src 'self'; font-src 'self'; "
                                "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -297,8 +297,8 @@ def serve(bridge=None, port=None, token=None):
 
 def _save_url(url):
     try:
-        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-        (config.DATA_DIR / URL_FILE).write_text(json.dumps({"url": url, "pid": os.getpid()}), encoding="utf-8")
+        config.LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+        (config.LOCAL_DIR / URL_FILE).write_text(json.dumps({"url": url, "pid": os.getpid()}), encoding="utf-8")
     except OSError:
         log.debug("couldn't save the chat address", exc_info=True)
 
@@ -306,7 +306,7 @@ def _save_url(url):
 def saved_url():
     """The running Jarvis's chat address (a second launch with --chat opens it)."""
     try:
-        return json.loads((config.DATA_DIR / URL_FILE).read_text(encoding="utf-8")).get("url")
+        return json.loads((config.LOCAL_DIR / URL_FILE).read_text(encoding="utf-8")).get("url")
     except (OSError, ValueError):
         return None
 

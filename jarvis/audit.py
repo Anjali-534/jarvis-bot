@@ -174,7 +174,7 @@ def _would_act(what):
 def _write_roots():
     import tempfile
 
-    return [_norm(p) for p in (config.DATA_DIR, getattr(config, "LOG_DIR", config.DATA_DIR), tempfile.gettempdir())]
+    return [_norm(p) for p in (config.DATA_DIR, config.LOCAL_DIR, config.LOG_DIR, tempfile.gettempdir())]
 
 
 def _norm(path):
@@ -1433,7 +1433,7 @@ def render(results, title, machine=None):
 
 
 def save(results, label, machine=None):
-    folder = config.DATA_DIR / "audit"
+    folder = config.LOCAL_DIR / "audit"
     folder.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     name = f"{stamp}-{label}" if label else stamp

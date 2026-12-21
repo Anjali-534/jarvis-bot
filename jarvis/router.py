@@ -363,8 +363,11 @@ def _top_level(ctx, command, run):
         roast.start_turn(ctx, command)  # may this reply end with a roast? (now and then, never twice in a row)
         ctx.state["_handling"] = True
         _hooks("begin", ctx, command)
+    from jarvis import priority
+
     try:
-        result = run(ctx, command)
+        with priority.ahead():  # you're waiting for this: ahead of builds and browsers on a busy PC
+            result = run(ctx, command)
         return result
     finally:
         if top:

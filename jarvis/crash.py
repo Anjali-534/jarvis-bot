@@ -20,7 +20,7 @@ _shown = threading.Event()  # one dialog per run, however many threads fail
 def crash_dir():
     import config
 
-    return config.DATA_DIR / "crashes"
+    return config.LOCAL_DIR / "crashes"
 
 
 def write_report(exc_type, exc, tb, where="main thread"):
