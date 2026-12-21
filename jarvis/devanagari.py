@@ -73,7 +73,7 @@ _HINDI_TABLE = """
 मिलती milti | खा kha khaa | खाओ khao | खाना khana khaana | खाया khaya | खा लो | पी pi pee | पियो piyo | पीना peena
 पीएगी piyegi | सोना sona | सोया soya | सो so | सोच soch | सोचो socho | सोचा socha | सोचता sochta | समझ samajh samjh
 समझा samjha | समझो samjho | समझाओ samjhao | रख rakh | रखो rakho | रखा rakha | रखना rakhna | रखने rakhne | भेज bhej
-भेजो bhejo | भेजा bheja | भेजूँ bhejun | भेजे bheje | खोल khol | खोलो kholo | खोला khola | खोली kholi | खोलते kholte
+भेजो bhejo | भेजा bheja | भेजूँ bhejun | भेजे bheje | खोल khol | खोलो kholo | खोलूँ kholun | खोला khola | खोली kholi | खोलते kholte
 खोलती kholti | खोलता kholta | खुल khul | खुला khula | खुली khuli | खुलेगा khulega | बंद band | छोड़ chhod chod
 छोड़ो chhodo chodo | छेड़ा chheda | ढूँढ dhoondh dhundh | ढूँढो dhundo dhoondho | लिख likh | लिखो likho | लिखा likha
 लिखी likhi | लिखने likhne | पढ़ padh | पढ़ो padho | पढ़ा padha | बना bana | बनाओ banao | बनाया banaya | बनाता banata

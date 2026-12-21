@@ -476,7 +476,13 @@ Jarvis can drive the whole laptop, Alexa-style. Each area is its own skill file 
 
 **Apps.** Jarvis indexes every installed app: Start-menu shortcuts (yours and all users'), Store apps (`Get-StartApps`, launched through `shell:AppsFolder\<AppID>`) and the built-in list. The index is cached in `data/app_index.json`, rebuilt once a day in the background, and rebuilt on "refresh apps". "Open X" fuzzy-matches it and handles speech slips ("what's app", "spotfy", "calculater"). If 2 or 3 apps are equally close ("visual studio": VS Code or Visual Studio 2022?), it asks which one. Typing the name into the Start menu is only the last resort.
 
-**Files.** A background index keeps the *names and modified dates* of everything in Desktop, Documents, Downloads, Pictures, Videos, Music, OneDrive and `PROJECT_ROOTS` (never the contents). It skips `node_modules`, `.git`, virtualenvs and AppData, and is rebuilt every 6 hours (`FILE_INDEX_HOURS`). Matching is fuzzy: "cv" finds a resume, and "deck" prefers .pptx. When several files match, Jarvis reads out the top 3 and asks which one.
+**Files.** Jarvis knows the *name* of every file and folder on your fixed drives, at any depth (never the contents), so a name is enough: "open the acme folder", "akme pich deck kholo", "resume kahan hai?".
+
+- **The index** is `data/file_index.db` (SQLite, with an FTS5 trigram index): name, folder, type, size, and modified / accessed dates. The first pass over the PC runs in the background, your own folders first, resting as long as it works and waiting while you talk to Jarvis ("file index status" says how far it is). After that your folders are watched live (`ReadDirectoryChangesW`), and every night it re-lists only the folders that changed. OneDrive's online-only files are indexed without downloading them. `python -m jarvis.file_index` builds it at full speed.
+- **Left out:** Windows, Program Files, ProgramData, AppData, `node_modules`, `.git`, virtualenvs, caches and temp folders. Change the list in Settings > File search (`INDEX_EXCLUDE`). Build output (`dist`, `.next`, `vendor`...) is indexed but ranked last.
+- **Matching** (`jarvis/names.py`) splits names on `_ - .`, camelCase and digits, turns number words into digits ("v two" = v2, "twenty twenty six" = 2026) and Hindi script into Roman, then compares spelling (trigrams, difflib) and sound (Double Metaphone, and the bare consonants, since Hindi script spells English words by ear: कवर = cover). "Folder", "pdf", "photo", "excel" or "app" steer it.
+- **Ranking:** the exact name, then every word matched, then similar words; then what you opened or changed lately, what you open often through Jarvis, and shallow folders of yours before the rest. A clear winner opens; a weak match is asked about first. Close ones are read out with where they are: say "pehla", "D drive wala" or "desktop wala", and it's remembered.
+- **Other sources:** [Everything](https://www.voidtools.com)'s `es.exe`, if it's installed and running, for whole-disk results; Windows' Recent list and the Windows Search index for what you used lately.
 
 **Routines** live in `data/routines.json`, which is copied from [routines.example.json](routines.example.json) the first time. A routine is a list of ordinary Jarvis commands, plus optional `{"wait": seconds}` and `{"say": "..."}` steps. The built-in ones are work mode, break time, movie mode and the shutdown routine. Schedules ("every weekday at 9:30 start work mode") are saved in the same file and run while Jarvis is running. A scheduled run never says yes for you, so a step that needs a confirmation (closing apps, shutting down) is skipped, and Jarvis tells you so.
 
@@ -573,7 +579,7 @@ jarvis/skills/
     routines.py         routines and schedules (data/routines.json)
     keyboard_control.py type, keys, shortcuts, scroll, clipboard
     windows.py          switch, minimize/maximize/restore, snap, full screen, other screen, virtual desktops
-    files.py            file-name index, open/find, create folder, rename, move, zip, delete to Recycle Bin
+    files.py            open/find by name, where is it, create folder, rename, move, zip, delete to Recycle Bin
     app_index.py        installed-apps index (data/app_index.json), fuzzy match, is open / list / restart / close
     general.py          exit, sleep, help, greetings, time, date, calculator, jokes
     notes.py            notes file, reminders, timers

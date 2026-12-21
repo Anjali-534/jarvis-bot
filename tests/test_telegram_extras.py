@@ -72,9 +72,8 @@ def test_system_folders_are_refused(paired, documents, monkeypatch):
     (windows / "System32").mkdir(parents=True)
     (windows / "System32" / "hosts.txt").write_text("x")
     monkeypatch.setenv("SystemRoot", "D:\\testhome\\Windows")
-    files._index.update(entries=files.scan([documents]) + [files.Entry(str(windows / "System32" / "hosts.txt"),
-                                                                      time.time(), False)],
-                        built=datetime.now().isoformat())
+    hosts = files.Entry(str(windows / "System32" / "hosts.txt"), time.time(), False)
+    monkeypatch.setattr(files, "rank", lambda *a, **k: [(1.0, hosts)])  # even if one got into the index
     send(paired, "send me hosts.txt")
     assert paired.transport.documents == [] and paired.transport.asked == []
     assert "system folders" in paired.transport.texts()[-1]

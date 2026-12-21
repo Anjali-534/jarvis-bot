@@ -24,7 +24,7 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
 
 ## What stays on your PC
 
-* Settings, your profile and photo, memories, everything learned, voice training clips, notes, reminders, contacts, routines, the action log, file and app indexes (names only, never file contents), caches and crash logs are all in `%APPDATA%\Jarvis` (or the repo's `data\` folder in developer mode).
+* Settings, your profile and photo, memories, everything learned, voice training clips, notes, reminders, contacts, routines, the action log, file and app indexes (the names, folders, sizes and dates of the files on this PC and which ones you opened, never file contents), caches and crash logs are all in `%APPDATA%\Jarvis` (or the repo's `data\` folder in developer mode).
 * API keys and tokens are in the **Windows Credential Manager**, not in plain-text files.
 * Jarvis never saves passwords, OTPs, card or bank numbers, Aadhaar or PAN, even if you ask it to remember them.
 

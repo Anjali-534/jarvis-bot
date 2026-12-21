@@ -241,6 +241,7 @@ def test_the_file_search_uses_your_word(learn_on, tmp_path, monkeypatch):
     from jarvis.skills import files
 
     monkeypatch.setattr(actions, "is_protected", lambda path: False)  # pytest's temp folder is under AppData
+    monkeypatch.setattr(actions, "is_system", lambda path: False)
 
     work = tmp_path / "Work"
     work.mkdir()

@@ -261,9 +261,10 @@ def test_the_fix_runs_on_spoken_replies():
 @pytest.fixture
 def temp_is_safe(monkeypatch, tmp_path):
     """pytest's temp folder is under AppData, which Jarvis rightly refuses: allow it for these tests only."""
-    real = actions.is_protected
-    monkeypatch.setattr(actions, "is_protected", lambda path: False if str(path).startswith(str(tmp_path)) else
-                        real(path))
+    for name in ("is_protected", "is_system"):
+        real = getattr(actions, name)
+        monkeypatch.setattr(actions, name, lambda path, real=real: False if str(path).startswith(str(tmp_path)) else
+                            real(path))
 
 
 @pytest.fixture
@@ -479,7 +480,6 @@ def test_a_file_made_after_the_last_index_scan_is_still_found(monkeypatch, tmp_p
     made = tmp_path / "jarvis-test.txt"
     made.write_text("x")
     monkeypatch.setattr(files, "known_folders", lambda: {"Desktop": tmp_path})
-    monkeypatch.setattr(files, "entries", lambda refresh=False: [])
-    monkeypatch.setattr(files, "add_to_index", lambda path: None)
+    monkeypatch.setattr(files, "index_roots", lambda: [])  # the index knows nothing about it yet
     entry = files.resolve(make_ctx(), "jarvis-test", "open")
     assert entry.path == str(made)

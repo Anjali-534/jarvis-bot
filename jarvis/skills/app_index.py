@@ -225,17 +225,32 @@ def score(query, name):
     return best
 
 
-def match(query, apps=None):
-    """[(score, entry)] best first, only those above MATCH_CUTOFF."""
+def sounds_like(query, name):
+    """0..0.9 when every word said sounds like a word of the app's name ("telly" -> Tally), else 0."""
+    from jarvis import names, translit
+
+    if translit.has_devanagari(query):
+        query = names.romanize(query)
+    of_said, of_name = names.compare(names.Query(names.split_name(norm(query))), names.split_name(norm(name)))
+    return round(0.9 * (0.75 * of_said + 0.25 * of_name), 3) if of_said >= 0.85 else 0.0
+
+
+def match(query, apps=None, sounds=False):
+    """[(score, entry)] best first, only those above MATCH_CUTOFF. sounds: if the spelling finds nothing, go by sound
+    (only for "open X": a looser match would make other commands think they're about an app)."""
     query = spoken_query(query)
     apps = load() if apps is None else apps
     ranked = sorted(((score(query, a["name"]), a) for a in apps), key=lambda pair: -pair[0])
-    return [(s, a) for s, a in ranked if s >= MATCH_CUTOFF]
+    found = [(s, a) for s, a in ranked if s >= MATCH_CUTOFF]
+    if not found and sounds:
+        ranked = sorted(((sounds_like(query, a["name"]), a) for a in apps), key=lambda pair: -pair[0])
+        found = [(s, a) for s, a in ranked if s >= MATCH_CUTOFF]
+    return found
 
 
-def candidates(query, apps=None):
+def candidates(query, apps=None, sounds=False):
     """The app to open, or several equally-close ones to ask about: (entry or None, [entries])."""
-    ranked = match(query, apps)
+    ranked = match(query, apps, sounds)
     if not ranked:
         return None, []
     top = ranked[0][0]
@@ -251,14 +266,24 @@ ORDINAL = {"first": 0, "1": 0, "one": 0, "pehla": 0, "pehli": 0, "second": 1, "2
            "dusra": 1, "doosri": 1, "third": 2, "3": 2, "three": 2, "teesra": 2, "teesri": 2, "last": -1}
 
 
+def ordinal(answer, count):
+    """'the second one' -> 1, 'pehla' -> 0, 'number two' -> 1; None if no position was said. Real ordinals go first:
+    in "the second one", "one" isn't a number."""
+    words = sorted(ORDINAL, key=lambda w: w in ("1", "2", "3", "one", "two", "three"))
+    for word in words:
+        if re.search(rf"\b{word}\b", answer) and (ORDINAL[word] < 0 or ORDINAL[word] < count):
+            return ORDINAL[word]
+    return None
+
+
 def pick(answer, options, label=lambda o: o["name"]):
     """Which of the options did the user mean? By position ("the second one") or by name."""
     answer = (answer or "").lower().strip(" .?!")
     if not answer:
         return None
-    for word, index in ORDINAL.items():
-        if re.search(rf"\b{word}\b", answer) and abs(index) <= len(options):
-            return options[index]
+    index = ordinal(answer, len(options))
+    if index is not None:
+        return options[index]
     scored = sorted(((score(answer, label(o)), o) for o in options), key=lambda p: -p[0])
     if scored and scored[0][0] >= 0.6 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
         return scored[0][1]
@@ -289,7 +314,7 @@ def launch(entry):
 def open_app(ctx, query):
     """Open the best-matching installed app. Returns its name, or None if nothing in the index fits.
     Asks which one when 2-3 apps are equally close ("visual studio": VS Code or Visual Studio 2022?)."""
-    entry, close = candidates(query)
+    entry, close = candidates(query, sounds=True)
     if entry is None and close:
         if ctx is None:
             entry = close[0]

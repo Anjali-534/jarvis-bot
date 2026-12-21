@@ -41,6 +41,8 @@ keyring
 customtkinter
 # the capability audit (python -m jarvis.audit) reads its command matrix from YAML
 PyYAML
+# finding files by how their name sounds (jarvis/names.py)
+Metaphone
 # the chat window (jarvis/frontend): reading documents, scanned PDF pages, and Windows' offline OCR
 pypdf
 pypdfium2

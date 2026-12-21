@@ -1,6 +1,14 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.4.0: a chat window that reads photos and documents
+### What's new in 1.4.2: find anything by name
+- **Just say its name.** "Open the acme folder", "acme pitch deck kholo", "meri resume kholo": any folder, file or app on any fixed drive, however deep. No paths. Jarvis learns the names in the background after the update (names only, never what's inside), pausing while you talk to him, then keeps up as you create, rename and delete things.
+- **Close is close enough.** Names are matched by spelling and by sound, in English, Hinglish or Hindi script: "akme pich deck" finds Acme_Pitch_Deck.pptx, "v two" is v2, "family photo album" finds familyphotoalbum. Add "folder", "pdf", "photo", "excel" or "app" to steer it.
+- **He asks only when it's unclear** (or when he isn't sure he heard the name right), telling you where each one is. Answer "pehla", "the second one", "D drive wala" or "desktop wala", and next time he knows. What you open often comes first. If something is both an app and a folder, he asks once.
+- **"Resume kahan hai?"** says where it is and shows it selected in Explorer. "Open the folder of X" does too.
+- **Settings > File search** lists the folders that are left out (Windows, Program Files, AppData, node_modules, caches...); add your own.
+- Fixed: answering "the second one" to a list picked the first.
+
+### Also new in 1.4.0: a chat window that reads photos and documents
 - **Type to Jarvis.** Open the chat window from the tray (**Open chat**), with **Ctrl+Alt+Space**, or with `Jarvis.exe --chat`. It's the same Jarvis: typing and talking share one conversation, the same memory, mood and jokes, and what you say out loud shows up in the chat too. Replies appear sentence by sentence as he speaks them. A mic button listens like "Hey Jarvis", a speaker button mutes him, and the top bar shows Listening, Thinking or Speaking. Past chats are in the sidebar. Light and dark mode; it fits a small laptop window too.
 - **Show him a photo.** Attach, drag in or paste (Ctrl+V) a png, jpg or webp and ask "what's in this?", "read the text", "explain this diagram" or "solve this".
 - **Hand him a document.** pdf, docx, pptx, xlsx, csv, txt or md: "summarise this", "key points", or any question. Long files are read in pieces, and he tells you when he only read part ("I only read pages 1 to 40 of 95"). Scanned pages are read by the AI, or by Windows' own offline text recognition (Hindi too, once you add Windows' Hindi OCR; the window tells you how).

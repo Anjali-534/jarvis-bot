@@ -308,7 +308,7 @@ def dry_run(ctx=None):
         stop_all(m["jarvis.google_auth"], ("service",), "google")
         stop_all(m["jarvis.skills.app_agent"], ("ask_ai",), "app agent")
         stop_all(m["jarvis.skills.vscode"], ("shell", "git"), "vscode")
-        stop_all(m["jarvis.skills.files"], ("open_path", "trash", "restore_from_bin"), "files")
+        stop_all(m["jarvis.skills.files"], ("open_path", "reveal", "trash", "restore_from_bin"), "files")
         stop_all(m["jarvis.skills.click_anything"], ("click_at", "drag", "move_cursor", "_key"), "click")
         stop_all(m["jarvis.overlay"], ("show_numbers", "show_grid", "renumber"), "overlay")
         overlay = m.get("jarvis.overlay")

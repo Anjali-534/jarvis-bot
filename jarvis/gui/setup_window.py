@@ -646,6 +646,42 @@ class WellbeingSection(Section):
         return {key: bool(switch.get()) for key, switch in self.switches.items()}, {}
 
 
+# ---------------------------------------------------------------- File search (Settings only)
+class FileSearchSection(Section):
+    title = "File search"
+    hint = ("Jarvis knows the name of every file and folder on your fixed drives (names only, never what's inside), so "
+            "'open the acme folder' works however deep it is. These folders are left out, one per line: a name "
+            "(node_modules), a wildcard (*_cache), or a place (D:\\Backups, ?:\\Windows).")
+    settings_only = True
+
+    def build(self):
+        self.label("Folders to leave out", bold=True)
+        self.box = self.ctk.CTkTextbox(self.frame, width=420, height=220, wrap="none")
+        self.fill(self.app.values.get("INDEX_EXCLUDE") or config.INDEX_EXCLUDE)
+        self.box.pack(anchor="w", padx=16, pady=(2, 0))
+        self.error = self.ctk.CTkLabel(self.frame, text="", text_color="#d9534f")
+        self.error.pack(anchor="w", padx=16)
+        self.errors["INDEX_EXCLUDE"] = self.error
+        self.buttons(("Usual list", lambda: self.fill(logic.default_exclusions())), ("Check the index", self.check))
+        self.state = self.status()
+
+    def fill(self, patterns):
+        self.box.delete("1.0", "end")
+        self.box.insert("1.0", "\n".join(p.strip() for p in patterns.split(";") if p.strip()))
+
+    def check(self):
+        from jarvis import file_index
+
+        self.state.configure(text="Looking...")
+        self.background(lambda: "\n".join(file_index.sources()[:-1]),  # Jarvis itself does the watching, not this window
+                        lambda r: self.state.configure(text=f"Couldn't read it: {r}" if isinstance(r, Exception) else r))
+
+    def collect(self):
+        clean, errors = logic.validate_exclusions(self.box.get("1.0", "end"))
+        self.show_errors(errors)
+        return clean, errors
+
+
 # ---------------------------------------------------------------- 4. AI
 class AISection(Section):
     title = "AI brain (optional)"
@@ -835,9 +871,9 @@ class SystemCheckSection(Section):
 
 
 SECTIONS = [SystemCheckSection, ProfileSection, AssistantSection, MicSection, WakeSection, LearnedSection,
-            WellbeingSection, AISection, ConnectionsSection, StartupSection]
-TAB_NAMES = ["System check", "Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "Wellbeing", "AI brain",
-             "Connections", "Startup & data"]
+            WellbeingSection, FileSearchSection, AISection, ConnectionsSection, StartupSection]
+TAB_NAMES = ["System check", "Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "Wellbeing",
+             "File search", "AI brain", "Connections", "Startup & data"]
 
 
 def _safe(fn, default):

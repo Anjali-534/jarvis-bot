@@ -1,83 +1,34 @@
-"""Find, open and tidy your files by name: "open my resume", "find the acme pitch deck", "zip the jarvis folder".
+"""Find, open and tidy your files by name: "open my resume", "acme pitch deck kholo", "zip the jarvis folder".
 
-A background index keeps the NAMES and modified dates (never the contents) of everything in Desktop, Documents,
-Downloads, Pictures, Videos, Music, OneDrive and PROJECT_ROOTS, skipping node_modules, .git, virtualenvs and
-AppData. It's saved in data/file_index.json and rebuilt every 6 hours.
+Finding is jarvis/file_index.py's job: every file and folder name on this PC (never the contents), any depth, kept
+live, matched by spelling, sound and what you usually open. This module is what you can say about them.
 
 Changing files always asks first and can be undone ("undo that"): create folder, rename, move, zip, delete.
 Delete only ever sends to the Recycle Bin. Nothing in Windows, Program Files, AppData or other system folders
 is ever touched.
 """
-import difflib
-import json
 import logging
 import os
 import re
 import shutil
-import threading
+import subprocess
 import time
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import config
-from jarvis import actions, desktop, hinglish as hi
+from jarvis import actions, desktop, file_index, hinglish as hi, names
+from jarvis.file_index import SKIP_FILES, Entry
 from jarvis.router import SpokenError, on_startup, skill, speak_list
 
 log = logging.getLogger(__name__)
 
-MAX_DEPTH = 8
-MAX_ENTRIES = 300_000
-SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", "env", "site-packages", "appdata", ".idea",
-             ".vscode", ".next", ".nuxt", "dist", "build", ".cache", ".tox", ".mypy_cache", ".pytest_cache",
-             ".gradle", "target", "bower_components", "$recycle.bin", ".svn", ".hg", "vendor", ".expo"}
-SKIP_FILES = re.compile(r"^(?:desktop\.ini|thumbs\.db|~\$.*|\.ds_store)$|\.(?:tmp|crdownload|part|partial|lnk~)$",
-                        re.IGNORECASE)
 FOLDER_NAMES = {"desktop": "Desktop", "documents": "Documents", "document": "Documents", "docs": "Documents",
                 "downloads": "Downloads", "download": "Downloads", "pictures": "Pictures", "photos": "Pictures",
                 "videos": "Videos", "music": "Music", "onedrive": "OneDrive", "one drive": "OneDrive"}
 _FOLDER = r"(desktop|documents|docs|downloads|pictures|photos|videos|music|onedrive|one drive)"
-
-DOCS = {".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".md", ".pages"}
-SLIDES = {".pptx", ".ppt", ".key", ".odp", ".pdf"}
-SHEETS = {".xlsx", ".xls", ".csv", ".ods", ".numbers"}
-IMAGES = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".bmp", ".svg"}
-VIDEOS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".wmv"}
-AUDIO = {".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"}
-ARCHIVES = {".zip", ".rar", ".7z", ".tar", ".gz"}
-# Spoken type words -> the extensions they mean. These words are optional in the name.
-TYPE_WORDS = {
-    "deck": SLIDES, "presentation": SLIDES, "slides": SLIDES, "ppt": SLIDES, "powerpoint": SLIDES,
-    "pdf": {".pdf"}, "document": DOCS, "doc": DOCS, "word file": {".doc", ".docx"}, "sheet": SHEETS,
-    "spreadsheet": SHEETS, "excel": SHEETS, "excel file": SHEETS, "photo": IMAGES, "picture": IMAGES,
-    "image": IMAGES, "pic": IMAGES, "screenshot": IMAGES, "video": VIDEOS, "song": AUDIO, "audio": AUDIO,
-    "recording": AUDIO, "zip": ARCHIVES, "archive": ARCHIVES,
-}
-SYNONYMS = {"resume": {"resume", "cv", "biodata"}, "cv": {"resume", "cv", "biodata"}, "photo": {"photo", "img", "image"},
-            "pic": {"pic", "img", "image", "photo"}}
-FILLER = {"my", "the", "a", "an", "file", "files", "that", "this", "called", "named", "latest", "new", "old",
-          "meri", "mera", "mere", "wali", "wala", "wale", "ki", "ka", "ke", "please"}
 RUNNABLE = {".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".jse", ".wsf", ".scr", ".com", ".reg", ".hta",
             ".lnk", ".jar", ".appx", ".msix"}
-
-
-@dataclass(frozen=True)
-class Entry:
-    path: str
-    mtime: float
-    is_dir: bool = False
-
-    @property
-    def name(self):
-        return os.path.basename(self.path)
-
-    @property
-    def stem(self):
-        return self.name if self.is_dir else os.path.splitext(self.name)[0]
-
-    @property
-    def ext(self):
-        return "" if self.is_dir else os.path.splitext(self.name)[1].lower()
 
 
 # ---------------------------------------------------------------- folders
@@ -105,6 +56,7 @@ def folder(name):
 
 
 def index_roots():
+    """Your own folders: indexed first, and watched for changes."""
     roots, seen = [], set()
     for path in [*known_folders().values(), *config.PROJECT_ROOTS]:
         key = os.path.normcase(str(path))
@@ -114,226 +66,76 @@ def index_roots():
     return roots
 
 
-# ---------------------------------------------------------------- the index
-def _is_venv(path):
-    return os.path.exists(os.path.join(path, "pyvenv.cfg"))
-
-
-def scan(roots=None, max_depth=MAX_DEPTH):
-    """[Entry] for every file and folder name under the roots. Never opens a file."""
-    entries, seen = [], set()
-    stack = [(Path(r), 0) for r in (roots if roots is not None else index_roots())]
-    while stack and len(entries) < MAX_ENTRIES:
-        path, depth = stack.pop()
-        key = os.path.normcase(str(path))
-        if key in seen or actions.is_system(path):
-            continue
-        seen.add(key)
-        try:
-            with os.scandir(path) as listing:
-                items = list(listing)
-        except OSError:
-            continue
-        for item in items:
-            name = item.name
-            try:
-                is_dir = item.is_dir(follow_symlinks=False)
-                mtime = item.stat(follow_symlinks=False).st_mtime
-            except OSError:
-                continue
-            if is_dir:
-                if name.lower() in SKIP_DIRS or name.startswith((".", "$")) or _is_venv(item.path) or \
-                        actions.is_system(item.path):
-                    continue
-                entries.append(Entry(item.path, mtime, True))
-                if depth < max_depth:
-                    stack.append((Path(item.path), depth + 1))
-            elif not SKIP_FILES.search(name) and not name.startswith("."):
-                entries.append(Entry(item.path, mtime, False))
-    return entries
-
-
-_index = {"entries": None, "built": None}
-_index_lock = threading.Lock()
-
-
-def build():
-    started = time.monotonic()
-    entries = scan()
-    data = {"built": datetime.now().isoformat(timespec="seconds"),
-            "entries": [[e.path, round(e.mtime), int(e.is_dir)] for e in entries]}
-    try:
-        config.FILE_INDEX_FILE.parent.mkdir(parents=True, exist_ok=True)
-        config.FILE_INDEX_FILE.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-    except OSError:
-        log.warning("Couldn't save the file index", exc_info=True)
-    log.info("[files] indexed %d names in %.1f s", len(entries), time.monotonic() - started)
-    return data["built"], entries
-
-
-def _stale(built):
-    try:
-        return datetime.now() - datetime.fromisoformat(built) > timedelta(hours=config.FILE_INDEX_HOURS)
-    except (TypeError, ValueError):
-        return True
-
-
-def entries(refresh=False):
-    """The indexed names: memory, then data/file_index.json, then a fresh scan."""
-    if _index["entries"] is not None and not refresh and not _stale(_index["built"]):
-        return _index["entries"]
-    with _index_lock:
-        if _index["entries"] is not None and not refresh and not _stale(_index["built"]):
-            return _index["entries"]
-        built, found = None, None
-        if not refresh:
-            try:
-                data = json.loads(config.FILE_INDEX_FILE.read_text(encoding="utf-8"))
-                if not _stale(data.get("built")):
-                    built, found = data["built"], [Entry(p, m, bool(d)) for p, m, d in data["entries"]]
-            except (OSError, ValueError, KeyError, TypeError):
-                pass
-        if found is None:
-            built, found = build()
-        _index.update(entries=found, built=built)
-        return found
-
-
+# ---------------------------------------------------------------- the index (jarvis/file_index.py)
 def reset_index():
-    _index.update(entries=None, built=None)
+    file_index.reset()
 
 
 def add_to_index(path):
-    """Keep the index right after Jarvis creates, renames or moves something (no full rescan)."""
-    if _index["entries"] is None:
-        return
-    p = Path(path)
+    """Keep the index right after Jarvis creates, renames or moves something (no waiting for the watcher)."""
     try:
-        _index["entries"].append(Entry(str(p), p.stat().st_mtime, p.is_dir()))
-    except OSError:
-        pass
+        file_index.get().add(path)
+    except Exception:
+        log.warning("[files] couldn't add %s to the index", path, exc_info=True)
 
 
 def drop_from_index(path):
-    if _index["entries"] is None:
-        return
-    key = os.path.normcase(str(path))
-    _index["entries"] = [e for e in _index["entries"] if os.path.normcase(e.path) != key]
-
-
-# ---------------------------------------------------------------- search and ranking
-_CAMEL = re.compile(r"([a-z])([A-Z])")
-_DIGITS = re.compile(r"(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])")
-_SPLIT = re.compile(r"[^a-z0-9]+")
-
-
-def name_words(text):
-    """'AcmePitchDeck_v2' -> ['acme', 'pitch', 'deck', 'v', '2']"""
-    text = _DIGITS.sub(" ", _CAMEL.sub(r"\1 \2", text))
-    return [w for w in _SPLIT.split(text.lower()) if w]
-
-
-def parse_query(query):
-    """'the acme pitch deck' -> (['acme', 'pitch'], {'.pptx', ...}, ['pitch', 'deck'], wants_folder)."""
-    text = (query or "").lower().strip(" .?!")
-    text = re.sub(r"\s+dot\s+(\w{2,4})$", r".\1", text)       # "main dot py"
-    wants_folder = bool(re.search(r"\bfolders?\b", text))
-    text = re.sub(r"\bfolders?\b", " ", text)
-    exts, type_words = set(), []
-    explicit = re.search(r"\.(\w{1,5})$", text)
-    if explicit:
-        exts = {"." + explicit.group(1)}
-        text = text[:explicit.start()]
-    for phrase in sorted(TYPE_WORDS, key=len, reverse=True):
-        if re.search(rf"\b{re.escape(phrase)}s?\b", text):
-            exts |= TYPE_WORDS[phrase] if not explicit else set()
-            type_words += phrase.split()
-            text = re.sub(rf"\b{re.escape(phrase)}s?\b", " ", text)
-    words = [w for w in name_words(text) if w not in FILLER]
-    return words, exts, type_words, wants_folder
-
-
-_words_cache = {"key": None, "names": [], "vocabulary": ()}
-
-
-def _names_of(items):
-    """Each entry's name words, and every word in the index, computed once per index (5,000+ names)."""
-    key = (id(items), len(items))  # add_to_index appends to the same list
-    if _words_cache["key"] != key:
-        names = [name_words(e.stem) for e in items]
-        _words_cache.update(key=key, names=names, vocabulary=sorted({w for ws in names for w in ws}))
-    return _words_cache["names"], _words_cache["vocabulary"]
-
-
-def _word_matches(word, vocabulary):
-    """{index word: how well it matches the spoken word}: exact/synonym 1.0, prefix 0.9, close spelling 0.8."""
-    found = {w: 1.0 for w in SYNONYMS.get(word, {word})}
-    if len(word) >= 3:
-        for w in vocabulary:
-            if w.startswith(word) and w not in found:
-                found[w] = 0.9
-    for w in difflib.get_close_matches(word, vocabulary, n=20, cutoff=0.85):
-        found.setdefault(w, 0.8)
-    return found
-
-
-def _word_score(word, names):
-    """How well one spoken word matches a name (used by tests and small lists)."""
-    matches = _word_matches(word, sorted(set(names)))
-    return max((matches.get(n, 0.0) for n in names), default=0.0)
+    try:
+        file_index.get().remove(path)
+    except Exception:
+        log.warning("[files] couldn't drop %s from the index", path, exc_info=True)
 
 
 def rank(query, items=None, within=None, now=None):
-    """[(score, Entry)] best first. Name words matter most; the file type, recency and depth break ties."""
-    words, exts, type_words, wants_folder = parse_query(query)
-    if not words and not type_words:
-        return []
-    now = now or time.time()
-    items = entries() if items is None else items
-    all_names, vocabulary = _names_of(items)
-    wanted = [_word_matches(w, vocabulary) for w in words]
-    within = os.path.normcase(str(within)) if within else None
-    scored = []
-    for entry, names in zip(items, all_names):
-        if wants_folder and not entry.is_dir:
-            continue
-        if within and not os.path.normcase(entry.path).startswith(within):
-            continue
-        if not names:
-            continue
-        if words:
-            word_score = sum(max((m.get(n, 0.0) for n in names), default=0.0) for m in wanted) / len(words)
-            if word_score < (0.8 if len(words) == 1 else 0.6):
-                continue
-            ratio = difflib.SequenceMatcher(None, "".join(words), "".join(names)).ratio()
-        else:  # only a type: "open my latest pdf"
-            if not exts or entry.ext not in exts:
-                continue
-            word_score, ratio = 0.6, 0.0
-        total = 0.7 * word_score + 0.25 * ratio
-        total += 0.05 * sum(1 for w in type_words if w in names)
-        if exts:
-            total += 0.12 if entry.ext in exts else (-0.08 if entry.is_dir else -0.15)
-        elif entry.is_dir and not wants_folder:
-            total -= 0.03
-        age_days = (now - entry.mtime) / 86400
-        total += 0.06 if age_days < 7 else 0.03 if age_days < 60 else 0.0
-        total -= min(0.06, 0.008 * entry.path.count(os.sep))
-        scored.append((round(total, 4), entry))
-    scored.sort(key=lambda pair: (-pair[0], -pair[1].mtime))
-    return scored
+    """[(score, Entry)] best first, from the whole index (or just the given entries)."""
+    if items is not None:
+        return file_index.rank(query, items, now)
+    return file_index.search(query, within, now)
 
 
 TIE = 0.05
 
 
+def hl(hinglish, english):
+    from jarvis import persona
+
+    return hinglish if persona.hinglish() else english
+
+
+def _known_parent(path):
+    """('Desktop', 'Work\\\\jarvis'): the main folder something is in, and the rest of the way down."""
+    folders = sorted(known_folders().items(), key=lambda kv: -len(str(kv[1])))
+    for name, base in folders:
+        if file_index.key(path) == file_index.key(base):
+            return name, ""
+        if file_index.key(path).startswith(file_index.key(base) + os.sep):
+            return name, os.path.relpath(path, base)
+    return "", str(path)
+
+
 def where(entry):
-    """'in Documents' / 'in the jarvis folder'."""
+    """'in Documents' / 'in the jarvis folder on Desktop' / 'in the Work folder on the D drive'."""
     parent = Path(entry.path).parent
-    for name, path in known_folders().items():
-        if os.path.normcase(str(parent)) == os.path.normcase(str(path)):
-            return f"in {name}"
-    return f"in the {parent.name} folder" if parent.name else ""
+    known, rest = _known_parent(parent)
+    if known and not rest:
+        return f"in {known}"
+    drive = parent.drive.rstrip(":").upper()
+    if not parent.name:
+        return f"on the {drive} drive"
+    place = f" in {known}" if known else f" on the {drive} drive" if drive else ""
+    return f"in the {parent.name} folder{place}"
+
+
+def where_hi(entry):
+    """'Desktop pe' / 'Desktop pe Work mein' / 'Documents ke Work folder mein' / 'D drive pe Work mein'."""
+    parent = Path(entry.path).parent
+    known, rest = _known_parent(parent)
+    if not known:
+        drive = f"{parent.drive[:1].upper()} drive"
+        return f"{drive} pe {parent.name} mein" if parent.name else f"{drive} mein"
+    if known == "Desktop":
+        return f"Desktop pe {parent.name} mein" if rest else "Desktop pe"
+    return f"{known} ke {parent.name} folder mein" if rest else f"{known} mein"
 
 
 def when(entry, now=None):
@@ -349,30 +151,106 @@ def when(entry, now=None):
 
 
 def describe(entry):
-    return f"{entry.name} {where(entry)}".strip()
+    return f"{entry.name} {hl(where_hi(entry), where(entry))}".strip()
+
+
+_DRIVE_SAID = re.compile(r"\b([a-z])\s*[:-]?\s*(?:drive|colon)\b")
+_NONE = re.compile(r"\b(?:none|neither|nothing|no|nahi|nahin|cancel|koi nahi|rehne do|chhodo|chodo)\b")
+
+
+def pick_place(answer, options):
+    """'pehla' / 'the second one' / 'D drive wala' / 'desktop pe jo hai' / 'jarvis wala' / 'the pdf' -> an Entry."""
+    from jarvis import translit
+    from jarvis.skills import app_index
+
+    answer = (answer or "").lower().strip(" .?!")
+    if translit.has_devanagari(answer):
+        answer = translit._PHRASE_RE.sub(lambda m: translit._ENTRY_MAP[m.group(1)][0],
+                                         " ".join(translit.tokenize(translit.norm(answer))))
+        answer = translit.to_roman(answer)
+        answer = re.sub(r"\bpahal\w*|\bpehal\w*", "pehla", answer)
+        answer = re.sub(r"\bd[u]?sar\w*", "doosra", answer)
+        answer = re.sub(r"\bt[i]?sar\w*", "teesra", answer)
+    if not answer or _NONE.search(answer):
+        return None
+
+    def only(found):
+        return found[0] if len(found) == 1 else None
+
+    drive = _DRIVE_SAID.search(answer)
+    if drive:
+        return only([o for o in options if Path(o.path).drive.lower() == drive.group(1) + ":"])
+    index = app_index.ordinal(answer, len(options))
+    if index is not None:
+        return options[index]
+    if re.search(r"\bfolder\b", answer):
+        hit = only([o for o in options if o.is_dir])
+        if hit:
+            return hit
+    kinds = names.parse(answer)
+    if kinds.exts:
+        hit = only([o for o in options if o.ext in kinds.exts])
+        if hit:
+            return hit
+    said = [w for w in names.split_name(answer) if w not in names.FILLER | {"one", "jo", "hai", "pe", "mein", "me", "in",
+                                                                           "on", "folder"}]
+    best = []
+    for option in options:  # by the folder it's in, then by its name
+        parent = Path(option.path).parent
+        known, _ = _known_parent(parent)
+        places = names.split_name(parent.name) + [known.lower()]
+        own = names.split_name(option.stem)
+        near = sum(max((names.similarity(w, p) for p in places), default=0.0) for w in said)
+        best.append((near, sum(max((names.similarity(w, p) for p in own), default=0.0) for w in said), option))
+    for position in (0, 1):
+        ranked = sorted(best, key=lambda b: -b[position])
+        if ranked[0][position] >= 0.8 and (len(ranked) == 1 or ranked[0][position] > ranked[1][position] + 0.1):
+            return ranked[0][2]
+    return app_index.pick(answer, options, label=lambda e: e.stem)
+
+
+ORDINALS_HI = ("pehla", "doosra", "teesra")
 
 
 def choose(ctx, query, ranked, verb="open"):
-    """One clear winner, or read out the top 3 and ask which. Returns an Entry or None."""
-    from jarvis.skills import app_index
-
+    """One clear winner, or read out the top 3 with where they are and ask which. Returns an Entry or None."""
     if not ranked:
         return None
     top = ranked[0][0]
     close = [e for s, e in ranked[:3] if top - s <= TIE]
-    if len(close) == 1:
+    if len(close) == 1 and top < file_index.SURE and ctx is not None:  # part of it was misheard: don't guess
+        entry = close[0]
+        return entry if ctx.confirm(hl(f"{describe(entry)} mila. Yahi wala?",
+                                       f"The closest is {describe(entry)}. Is that the one?")) else None
+    if len(close) == 1 or ctx is None:
         return close[0]
-    options = [e for _, e in ranked[:3]]
-    listing = "; ".join(f"{n}, {describe(e)}" for n, e in enumerate(options, 1))
-    answer = ctx.ask(f"I found {len(ranked)} matches. {listing}. Which one should I {verb}?")
-    if not answer or re.search(r"\b(?:none|neither|nothing|no|nahi|cancel)\b", answer):
-        return None
-    return app_index.pick(answer, options, label=lambda e: e.stem)
+    options = [e for _, e in ranked[:3] if top - _ <= 3 * TIE]
+    many = len([1 for s, _ in ranked if top - s <= 3 * TIE])
+    from jarvis import persona
+
+    if persona.hinglish():
+        listing = "; ".join(f"{ORDINALS_HI[n]}, {describe(e)}" for n, e in enumerate(options))
+        prompt = f"{many} mile. {listing}. Kaunsa?"
+    else:
+        listing = "; ".join(f"{n}, {describe(e)}" for n, e in enumerate(options, 1))
+        prompt = f"I found {many} matches. {listing}. Which one should I {verb}?"
+    entry = pick_place(ctx.ask(prompt), options)
+    if entry is not None:
+        try:
+            file_index.get().picked(query, entry.path)  # said again, this one comes first
+        except Exception:
+            log.debug("couldn't remember the pick", exc_info=True)
+    return entry
 
 
 # ---------------------------------------------------------------- side effects (tests replace these)
 def open_path(path):
     desktop.start(str(path))
+
+
+def reveal(path):
+    """Open Explorer with this file or folder selected."""
+    subprocess.Popen(f'explorer /select,"{os.path.normpath(str(path))}"')
 
 
 def trash(path):
@@ -448,7 +326,7 @@ def resolve(ctx, query, verb="open", wants_dir=None):
         if not path.exists():
             raise SpokenError(f"I can't find {query}.")
         return Entry(str(path), path.stat().st_mtime, path.is_dir())
-    known = folder(re.sub(r"^(?:my|the)\s+", "", query).replace(" folder", ""))
+    known = folder(re.sub(r"^(?:my|the|mera|meri)\s+", "", query).replace(" folder", ""))
     if known is not None and verb == "open":
         return Entry(str(known), known.stat().st_mtime, True)
     if re.search(r"\.\w{1,5}$", query):  # an exact file name ("audit-rename-a.txt") in a main folder wins outright
@@ -459,8 +337,6 @@ def resolve(ctx, query, verb="open", wants_dir=None):
     ranked = rank(query + (" folder" if wants_dir else ""))
     if not ranked:
         ranked = rank(query, fresh_matches(query))  # made after the last index scan (seen live: a new Desktop file)
-    if len(ranked) > 1:  # the files you use most break ties (habits)
-        ranked = sorted(ranked, key=lambda pair: -(pair[0] + 0.05 * min(10, learning.habit_count(pair[1].name))))
     entry = choose(ctx, query, ranked, verb)
     if entry is None:
         raise SpokenError(f"I couldn't find anything called {query}." if not ranked else "Okay, I left it.")
@@ -476,13 +352,40 @@ def open_entry(ctx, entry):
         actions.note(f"Didn't run {entry.path} (you said no)")
         return "Okay, I didn't run it."
     open_path(entry.path)
+    opened(entry)
     actions.record(f"Opened {entry.path}")
     return f"Opening {entry.name}."
 
 
+def opened(entry):
+    """What you open often comes first next time."""
+    try:
+        file_index.get().note_opened(entry.path)
+    except Exception:
+        log.debug("couldn't note the open", exc_info=True)
+
+
+def show_in_folder(entry):
+    """Say where it is, with Explorer open and it selected."""
+    actions.guard(entry.path, "show")
+    reveal(entry.path)
+    actions.record(f"Showed {entry.path} in its folder")
+    return hl(f"{entry.name} {where_hi(entry)} hai. Folder khol diya.",
+              f"{entry.name} is {where(entry)}. I've opened the folder.")
+
+
+def not_found(name):
+    """Nothing matched: say so, and say if the index is still being built."""
+    note = file_index.progress_note(hl("1", "") == "1")
+    if note:
+        return hl(f"{name} abhi nahi mila. {note}, thodi der mein phir poochna.",
+                  f"I couldn't find {name} yet. {note}, so try again in a bit.")
+    return hl(f"{name} naam ki koi cheez nahi mili.", f"I couldn't find anything called {name}.")
+
+
 def is_fileish(text):
-    words, exts, type_words, wants_folder = parse_query(text)
-    return bool(exts or type_words or wants_folder or re.search(r"\b(?:files?|resume|cv|biodata|notes? file)\b", text)
+    query = names.parse(text)
+    return bool(query.exts or query.file or query.folder or re.search(r"\b(?:resume|cv|biodata)\b", text.lower())
                 or looks_like_path(text))
 
 
@@ -623,56 +526,159 @@ def downloads_today(ctx, command, match):
                       [e.name for e in files])
 
 
+# Hindi script that didn't translate to a command ("एक्मे पिच डेक वाला फोल्डर खोलो", more than three words)
+_OPEN_DEV = (r"^(.+?)\s+(?:को\s+)?(?:खोलो|खोल\s+दो|खोल\s+दे|खोल|खोलना|खोलिए|ओपन\s+करो|ओपन\s+कर\s+दो|ओपन)$")
+_WHERE_DEV = r"^(.+?)\s+(?:कहां|कहाँ|कहा|किधर)\s+(?:है|हैं|पड़ा है|पड़ी है|रखा है|रखी है)\??$"
+_NOT_A_NAME = re.compile(r"^(?:it|this|that|ye|yeh|wo|woh|isko|usko|ise|use|something|kuch)$")
+
+
+def _stated_app(key):
+    """An app or website said by its own name: "chrome", "youtube", "what's app", "visual studio code"."""
+    from jarvis.skills import app_index, apps
+
+    if apps.is_known_target(key) and not (app_index.match(key) and app_index.match(key)[0][0] < app_index.CLEAR_WIN
+                                          and key not in apps.APPS and key not in apps.WEBSITES
+                                          and app_index.spoken_query(key) not in apps.APPS):
+        return True
+    return False
+
+
+def _app_score(key):
+    from jarvis.skills import app_index
+
+    found = app_index.match(key, sounds=True)
+    return found[0][0] if found else 0.0
+
+
+def _yours_exactly(query, ranked):
+    """A folder or file of yours with exactly this name, near the surface: as likely as the app of that name."""
+    for points, entry in ranked[:3]:
+        yours, depth = file_index._depth(entry.path)
+        if yours and depth <= 3 and not entry.noisy and names.is_exact(query, names.split_name(entry.stem)) \
+                and entry.ext not in RUNNABLE:
+            return entry
+    return None
+
+
+def _app_or(ctx, key, entry):
+    """'jarvis' is an app and a folder: ask once, then remember. True = the app."""
+    index = file_index.get()
+    before = index.picked(key)
+    if before is None:
+        kind = "folder" if entry.is_dir else "file"
+        answer = ctx.ask(hl(f"{key} app bhi hai aur {kind} bhi, {where_hi(entry)}. App kholun ya {kind}?",
+                            f"{key} is an app and also a {kind} {where(entry)}. Open the app or the {kind}?"))
+        if not answer or _NONE.search(answer):
+            return None
+        before = "app" if re.search(r"\b(?:app|application|software|first|pehla|pehli)\b", answer) else entry.path
+        index.picked(key, before)
+    return before == "app"
+
+
 @skill("open file", r"^(?:please\s+)?(?:open|launch)\s+(?:up\s+)?(.+)$",
-       rf"{hi.LEAD}{hi.MY}(.+?){hi.OPEN}$",
-       category="files", help=["open my resume", "meri resume khol"],
+       rf"{hi.LEAD}{hi.MY}(.+?){hi.OPEN}$", _OPEN_DEV,
+       category="files", help=["open my resume", "meri resume khol", "acme pitch deck kholo", "open the acme folder"],
        tool="open_file", params={"name": "file name the user said, e.g. my resume, acme pitch deck"},
        command="open my {name} file", keywords=('file khol', 'resume khol'))
 def open_file(ctx, command, match):
-    from jarvis.skills import apps, app_index
+    from jarvis.skills import apps
 
     target = match.group(1).strip(" .?!")
     if re.search(r"\b(?:in|on|with)\s+(?:vs\s?code|visual studio(?: code)?|code|chrome|edge|firefox|youtube|spotify)$|"
                  r"\bproject$|\bsettings$|\bsettings page$|"
                  r"^(?:vs\s?code|visual studio(?: code)?|code)\s+(?:mein|me|main|mai|pe|par)\b|"
-                 r"\b(?:vs\s?code|visual studio(?: code)?)\s+(?:mein|me|main|mai)$", target):
+                 r"\b(?:vs\s?code|visual studio(?: code)?)\s+(?:mein|me|main|mai)$", target) or _NOT_A_NAME.match(target):
         return None  # VS Code ("Visual Studio mein Projects folder kholo"), a browser, a project or a settings page
     if re.fullmatch(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|in|org|net|io|co|ai|app|dev|edu|gov|me|tv|uk|us|"
                     r"info|biz|xyz|so|gg|ly)(?:/\S*)?", target.lower().replace(" dot ", ".")):
         return None  # "open youtube.com" is a website (".com" would otherwise look like an old DOS program)
+    inside = re.match(r"(?:the\s+)?folder\s+(?:of|for|containing|with|that has)\s+(.+)$", target)
+    if inside:  # "open the folder of my resume": where it is, with it selected
+        return _show(ctx, inside.group(1))
+    query = names.parse(target)
     fileish = is_fileish(target) or bool(re.match(r"(?:my|meri|mera|mere)\s", command.split(" ", 1)[-1]))
     key = re.sub(r"^(?:the|my|meri|mera|mere)\s+", "", target)
-    if not fileish:
-        if apps.is_known_target(key) or app_index.candidates(key)[0] or app_index.candidates(key)[1]:
-            return None  # an app or a website
-    ranked = rank(target)
+    app = 0.0 if fileish else 1.0 if _stated_app(key) else _app_score(key)
+    if query.app and app:
+        return None  # "X app": the installed apps
+    taught = _taught(target)
+    ranked = [(2.0, taught)] if taught else rank(target)
     if not ranked:
-        if fileish and not apps.is_known_target(key) and not app_index.match(key):
-            return f"I couldn't find a file called {key}."
+        ranked = rank(target, fresh_matches(target))  # made a moment ago
+    if app:
+        mine = _yours_exactly(query, ranked)
+        if mine is None:
+            if app >= 0.95 or not ranked or ranked[0][0] < file_index.GOOD + 0.15 or app >= ranked[0][0]:
+                return None  # an app or a website
+        elif app >= 0.95:
+            use_app = _app_or(ctx, key, mine)
+            if use_app is None:
+                return hl("Theek hai, kuch nahi khola.", "Okay, I didn't open anything.")
+            if use_app:
+                return None
+            return open_entry(ctx, mine)
+    if not ranked:
+        if fileish and not apps.is_known_target(key):
+            return not_found(key)
         return None  # "open figma": the app skill tries the Start menu
-    if not fileish and ranked[0][0] < 0.75:
+    if not fileish and ranked[0][0] < file_index.GOOD:
         return None
     entry = choose(ctx, target, ranked)
     if entry is None:
-        return "Okay, I didn't open anything."
+        return hl("Theek hai, kuch nahi khola.", "Okay, I didn't open anything.")
     actions.guard(entry.path, "open")
     return open_entry(ctx, entry)
 
 
-@skill("find file", r"^(?:please\s+)?(?:find|locate|look for|search my (?:laptop|pc|computer|files) for|where(?:'s| is) my)\s+"
+def _taught(target):
+    """Your word for a place ("office folder" -> D:\\Work), confirmed once."""
+    from jarvis import learning
+
+    path = learning.alias_for("path", target)
+    if path and Path(path).exists() and learning.norm(target) == learning.norm(next(
+            (a["phrase"] for a in learning.aliases("path") if a["value"] == path), "")):
+        info = Path(path).stat()
+        return Entry(str(path), info.st_mtime, Path(path).is_dir())
+    return None
+
+
+def _show(ctx, target):
+    """'resume kahan hai?': the place, and Explorer with it selected. None if nothing is really called that."""
+    ranked = rank(target) or rank(target, fresh_matches(target))
+    if not ranked or (not is_fileish(target) and ranked[0][0] < file_index.GOOD):
+        return not_found(target) if is_fileish(target) else None
+    entry = choose(ctx, target, ranked, verb="show")
+    if entry is None:
+        return hl("Theek hai.", "Okay, I left them.")
+    return show_in_folder(entry)
+
+
+_WHERE = re.compile(r"^(?:please\s+)?where\b|\b(?:kahan|kaha|kidhar)\b|कह[ाा]|किधर")
+
+
+@skill("find file", r"^(?:please\s+)?(?:find|locate|look for|search my (?:laptop|pc|computer|files) for|"
+                    r"where(?:'s| is| are)(?: my| the)?)\s+"
                     r"(?:me\s+)?(.+?)(?:\s+(?:on|in)\s+my\s+(?:laptop|pc|computer|files))?\??$",
-       rf"{hi.LEAD}{hi.MY}(.+?){hi.FIND}$", rf"{hi.LEAD}{hi.MY}(.+?)\s+kahan\s+(?:hai|h|padi hai|pada hai)\??$",
+       rf"{hi.LEAD}{hi.MY}(.+?){hi.FIND}$",
+       rf"{hi.LEAD}{hi.MY}(.+?)\s+(?:kahan|kaha|kidhar)\s+(?:hai|h|hain|padi hai|pada hai|rakha hai|rakhi hai)\??$",
+       _WHERE_DEV,
        category="files", help=["find the acme pitch deck", "where is my resume", 'meri resume kahan hai'],
        tool="find_file", params={"name": "file or folder name, e.g. acme pitch deck"}, command="find my {name} file", keywords=('file dhoondh', 'kahan hai', 'file kahan'))
 def find_file(ctx, command, match):
     target = match.group(1).strip(" .?!")
     if re.search(r"\bout\b|^(?:a|an|some|me a|nearby|good)\b|\b(?:near me|nearby|online|restaurant|job|flight)\b", target):
         return None  # "find a good restaurant": the web
-    ranked = rank(target)
+    if _WHERE.search(command):  # "where is X": only something really called that, else it's a question for the AI
+        if not is_fileish(target) and not re.search(r"^where(?:'s| is) my\b|\b(?:meri|mera|mere)\b", command):
+            ranked = rank(target)
+            if not ranked or not names.is_exact(names.parse(target), names.split_name(ranked[0][1].stem)):
+                return None
+        return _show(ctx, target)
+    ranked = rank(target) or rank(target, fresh_matches(target))
     if not ranked:
         if not is_fileish(target):
-            return None  # "where is my order": not a file, let the AI answer
-        return f"I couldn't find anything called {re.sub(r'^(?:my|the) +', '', target)}."
+            return None  # not a file, let the AI answer
+        return not_found(re.sub(r'^(?:my|the) +', '', target))
     top = ranked[0][0]
     close = [e for s, e in ranked[:3] if top - s <= TIE]
     if len(close) == 1:
@@ -691,8 +697,18 @@ def find_file(ctx, command, match):
 @skill("refresh files", r"^(?:please\s+)?(?:refresh|rescan|re-?index|rebuild|update)\s+(?:the\s+|my\s+)?(?:files?|file index)$",
        category="files", help=["refresh files"])
 def refresh_files(ctx, command, match):
-    found = entries(refresh=True)
-    return f"Done. I know the names of {len(found):,} files and folders now."
+    index = file_index.get()
+    index.scan(index_roots())  # your own folders now; the rest of the PC is checked every night
+    return f"Done. I know the names of {index.count():,} files and folders now."
+
+
+@skill("file index status", r"^(?:what(?:'s| is)\s+the\s+)?(?:file\s+)?index(?:ing)?\s+(?:status|progress)\??$",
+       rf"{hi.LEAD}(?:files?\s+)?index(?:ing)?\s+(?:kitn[ai]|kahan tak)\s+(?:hu[ai]|ho gay[ai]|pahunch[ai])(?:\s+hai)?\??$",
+       category="files", help=["file index status"])
+def index_status(ctx, command, match):
+    note = file_index.progress_note(hl("1", "") == "1")
+    count = file_index.get().count()
+    return note or hl(f"Poora index taiyaar hai: {count:,} naam.", f"The index is ready: {count:,} names.")
 
 
 # ---------------------------------------------------------------- skills: changing files (always asks first)
@@ -887,25 +903,11 @@ def delete_file(ctx, command, match):
 
 
 # ---------------------------------------------------------------- the background index
-_stop = threading.Event()
-
-
 @on_startup
 def _index_in_background(ctx):
-    if not desktop.IS_WINDOWS:
-        return
-    _stop.clear()
-
-    def loop():
-        while not _stop.is_set():
-            try:
-                _names_of(entries())  # warm the name-word cache too, so the first search is instant
-            except Exception:
-                log.exception("[files] couldn't build the file index")
-            _stop.wait(max(600, config.FILE_INDEX_HOURS * 3600 / 4))
-
-    threading.Thread(target=loop, name="file-index", daemon=True).start()
+    if desktop.IS_WINDOWS:
+        file_index.start()
 
 
 def stop_indexing():
-    _stop.set()
+    file_index.stop()

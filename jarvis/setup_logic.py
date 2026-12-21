@@ -149,6 +149,20 @@ def validate_assistant(values):
     return clean, errors
 
 
+# ---------------------------------------------------------------- file search
+def default_exclusions():
+    return config.DEFAULT_INDEX_EXCLUDE
+
+
+def validate_exclusions(text):
+    """The folders left out of the file index, one per line -> ({"INDEX_EXCLUDE": "a;b"}, errors)."""
+    patterns = list(dict.fromkeys(p.strip().strip('"') for p in re.split(r"[;\n]", text or "") if p.strip()))
+    for pattern in patterns:
+        if re.search(r'[<>|"]', pattern) or re.fullmatch(r"[*?.\\/:\s]+|[A-Za-z?]:[\\/]?\*?", pattern):
+            return {}, {"INDEX_EXCLUDE": f"'{pattern}' would leave out everything, or isn't a folder name."}
+    return {"INDEX_EXCLUDE": ";".join(patterns) or default_exclusions()}, {}
+
+
 def voice_gender(voice):
     for name, _, gender in VOICES:
         if name == voice:

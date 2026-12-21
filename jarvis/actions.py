@@ -163,8 +163,9 @@ def is_system(path):
 
 
 def guard(path, verb="touch"):
-    """Refuse (SpokenError) to act on anything in a system folder."""
-    if is_protected(path):
+    """Refuse (SpokenError) to act on anything in a system folder. Jarvis's own folder, your user folder and a whole
+    drive may be opened or shown, never changed."""
+    if is_system(path) if verb in ("open", "show") else is_protected(path):
         note(f"Refused to {verb} {path} (system folder)")
         raise SpokenError(f"I won't {verb} anything in system folders like Windows, Program Files or AppData. "
                           "That's off limits.")

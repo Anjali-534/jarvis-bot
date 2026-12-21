@@ -1,6 +1,7 @@
 """Every test runs offline, without real apps, and without the user's real data files, settings or secrets."""
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 # Before config loads: no settings.json, no .env, no Credential Manager, no migration
 os.environ["JARVIS_TESTING"] = "1"
 os.environ["JARVIS_NO_VAULT"] = "1"
+# ...and its own empty data folder: a background thread that outlives its test must never write to the real one
+# (seen live: an empty app index and file index in data/ after a test run)
+_HOME = tempfile.TemporaryDirectory(prefix="jarvis-tests-", ignore_cleanup_errors=True)
+os.environ["JARVIS_HOME"] = _HOME.name
 
 import config  # noqa: E402
 import jarvis.skills  # noqa: E402,F401
@@ -42,7 +47,8 @@ def _no_real_laptop_control(monkeypatch, tmp_path, forbidden):
         monkeypatch.setattr(desktop, name, forbidden)
     monkeypatch.setattr(desktop, "focused_is_password", lambda: False)
     monkeypatch.setattr(config, "APP_INDEX_FILE", tmp_path / "data" / "app_index.json")
-    monkeypatch.setattr(config, "FILE_INDEX_FILE", tmp_path / "data" / "file_index.json")
+    monkeypatch.setattr(config, "FILE_INDEX_DB", tmp_path.with_name(tmp_path.name + "-index") / "file_index.db")  # not in
+    # tmp_path: tests index that folder
     monkeypatch.setattr(config, "ROUTINES_FILE", tmp_path / "data" / "routines.json")
     monkeypatch.setattr(config, "MEMORY_FILE", tmp_path / "data" / "memory.json")
     monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "")  # the phone remote never starts in tests
@@ -83,9 +89,16 @@ def _no_real_laptop_control(monkeypatch, tmp_path, forbidden):
     app_index.reset_cache()
     monkeypatch.setattr(files, "known_folders", lambda: {})
     monkeypatch.setattr(files, "index_roots", lambda: [])
-    for name in ("open_path", "trash", "restore_from_bin"):
+    for name in ("open_path", "reveal", "trash", "restore_from_bin"):
         monkeypatch.setattr(files, name, forbidden)
     files.reset_index()
+    from jarvis import file_index
+
+    monkeypatch.setattr(file_index, "es_path", lambda: None)  # never the real Everything, drives or Recent list
+    monkeypatch.setattr(file_index, "start", lambda: None)
+    monkeypatch.setattr(file_index, "fixed_drives", lambda: [])
+    monkeypatch.setattr(file_index, "recent_items", lambda since=0.0: [])
+    monkeypatch.setattr(file_index, "windows_search_recent", lambda *a, **k: None)
     monkeypatch.setattr(keyboard_control, "scroll_by", forbidden)
     monkeypatch.setattr(media_session, "sessions", lambda: [])  # no media session: the media keys are used
     for name in ("radio_states", "set_radio", "get_theme", "set_theme", "set_dnd", "empty_bin", "clear_temp",
@@ -259,6 +272,9 @@ def offline(monkeypatch, tmp_path):
     yield
     from jarvis.skills import notes
 
+    from jarvis import file_index
+
+    file_index.reset()  # close the database before its folder goes
     notes.cancel_all_timers()  # a reminder must not fire into a later test (or pop a real toast)
     calendar.stop_reminders()
     from jarvis.skills import briefing

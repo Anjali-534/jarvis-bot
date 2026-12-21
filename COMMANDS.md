@@ -174,9 +174,9 @@ Jarvis reads the app's controls through Windows UI Automation and does **one ste
 - "Undo that" undoes any of these.
 
 ## Files
-Jarvis knows the **names** of your files in Desktop, Documents, Downloads, Pictures, Videos, Music, OneDrive and your project folders (never their contents), refreshed every 6 hours.
-- "Open my resume" / "meri resume khol" / "open the bogie pitch deck": when several files match, Jarvis reads out the top 3 and asks which one
-- "Find the bogie pitch deck" / "where is my resume" / "meri resume kahan hai"
+Jarvis knows the **name** of every file and folder on your fixed drives, at any depth (never the contents), and keeps up as you create, rename and delete things. Just say the name, or part of it, in English, Hinglish or Hindi; close is close enough ("akme pich deck", "v two", "family photo album").
+- "Open the acme folder" / "meri resume kholo" / "acme pitch deck ppt kholo": add "folder", "file", "pdf", "photo", "video", "excel" or "app" to say what kind. When several match, Jarvis reads out the top 3 and where they are: answer "pehla", "the second one", "D drive wala" or "desktop wala", and next time he knows. If he isn't sure he heard the name right, he asks first
+- "Find the bogie pitch deck" / "where is my resume" / "meri resume kahan hai" / "open the folder of my resume": says where it is and shows it selected in Explorer
 - "Open the latest download" (programs and installers ask before running)
 - "Show files I downloaded today" / "yesterday" / "this week"
 - "Open my Downloads folder" / "open documents"
@@ -185,7 +185,7 @@ Jarvis knows the **names** of your files in Desktop, Documents, Downloads, Pictu
 - "Delete this file" / "ye file delete kar": the file selected in File Explorer
 - "Edit notes.txt and change 5 to 6" / "notes.txt mein 5 ko 6 kar de": text files directly (a backup is kept; "undo that" restores it); Word, Excel and PowerPoint files through the app agent
 - "Undo that": puts it back (moves, renames, deletes, new folders, zips)
-- "Refresh files" (rescans now)
+- "Refresh files" (checks for changes now) / "file index status" (how far the first pass is, and which sources are used)
 - Windows, Program Files, ProgramData, AppData and other system folders are never touched.
 
 ## Settings

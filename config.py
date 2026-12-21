@@ -223,7 +223,12 @@ def _float(name, default):
 
 
 ROAST_CHANCE = _float("ROAST_CHANCE", 0.3)            # see ROAST above (0.3, minus "never twice in a row": ~1 in 4.3)
-FILE_INDEX_HOURS = _float("FILE_INDEX_HOURS", 6.0)    # how often the file-name index is rebuilt
+# Folders left out of the file-name index (jarvis/file_index.py): names, wildcards, or places. Settings > File search.
+DEFAULT_INDEX_EXCLUDE = ";".join((
+    r"?:\Windows", r"?:\Windows.old", r"?:\Program Files*", r"?:\ProgramData", "AppData", "$*", "System Volume Information",
+    r"?:\Recovery", "node_modules", ".git", "venv", ".venv", "__pycache__", "cache", "caches", ".cache", "*_cache", "temp",
+    "tmp", ".gradle", ".m2", ".nuget", ".npm", ".cargo", ".rustup", r"go\pkg\mod"))
+INDEX_EXCLUDE = _str("INDEX_EXCLUDE", DEFAULT_INDEX_EXCLUDE)
 TYPE_CONFIRM_CHARS = _int("TYPE_CONFIRM_CHARS", 200)   # "type ..." longer than this asks first
 VISION_CLICK = _bool("VISION_CLICK", True)  # "click X" can ask the AI to find X on a screenshot (needs an AI key)
 GROQ_VISION_MODEL = _str("GROQ_VISION_MODEL")  # empty: the main AI_MODEL reads images (qwen3.x on Groq does)
@@ -268,7 +273,7 @@ PROJECTS_FILE = _path("PROJECTS_FILE", "data/projects.json")
 
 # Laptop control: the installed-apps index, the file-name index, routines and the action log
 APP_INDEX_FILE = _path("APP_INDEX_FILE", "data/app_index.json")      # refreshed daily and on "refresh apps"
-FILE_INDEX_FILE = _path("FILE_INDEX_FILE", "data/file_index.json")   # names + modified dates only, never contents
+FILE_INDEX_DB = _path("FILE_INDEX_DB", "data/file_index.db")         # file and folder names only, never contents
 ROUTINES_FILE = _path("ROUTINES_FILE", "data/routines.json")
 # Telegram phone remote: a bot token from @BotFather turns it on; only the paired chat can control Jarvis
 TELEGRAM_BOT_TOKEN = _str("TELEGRAM_BOT_TOKEN")

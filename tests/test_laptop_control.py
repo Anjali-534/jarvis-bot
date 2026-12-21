@@ -363,6 +363,7 @@ def home(monkeypatch, tmp_path, desk):
     as_if_on_d_drive(monkeypatch, tmp_path)
     root = tmp_path / "home"
     folders = make_tree(root)
+    monkeypatch.setattr(config, "LANGUAGE", "english")
     monkeypatch.setattr(files, "known_folders", lambda: folders)
     monkeypatch.setattr(files, "index_roots", lambda: list(folders.values()))
     opened, trashed, restored = [], [], []
@@ -374,12 +375,19 @@ def home(monkeypatch, tmp_path, desk):
     return {"root": root, "opened": opened, "trashed": trashed, "restored": restored, **folders}
 
 
+def indexed(roots):
+    from jarvis import file_index
+
+    file_index.get().scan(roots)
+    return {name for name, in file_index.get().db.execute("SELECT name FROM files")}
+
+
 def test_index_skips_node_modules_git_and_venvs_and_never_reads_contents(home, monkeypatch):
     def no_reading(*args, **kwargs):
         raise AssertionError("the index must never open files")
 
     monkeypatch.setattr("builtins.open", no_reading)
-    names = {Path(e.path).name for e in files.scan(list(files.index_roots()))}
+    names = indexed(files.index_roots())
     assert {"main.py", "Resume_Kavita_2026.pdf"} <= names
     assert not names & {"index.js", "HEAD", "pyvenv.cfg", "lib.py", "node_modules", ".git", ".venv", "env2"}
 
@@ -393,7 +401,7 @@ def test_index_refuses_system_folders(tmp_path, monkeypatch):
     (tmp_path / "AppData" / "Roaming" / "secret.json").write_text("x")
     (tmp_path / "mine.txt").write_text("x")
     monkeypatch.setenv("SystemRoot", "D:\\testhome\\Windows")
-    names = {Path(e.path).name for e in files.scan([tmp_path])}
+    names = indexed([tmp_path])
     assert names == {"mine.txt"}  # nothing from Windows or AppData, not even the folder names
 
 
