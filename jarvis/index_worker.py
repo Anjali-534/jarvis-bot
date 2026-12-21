@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from pathlib import Path
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +64,9 @@ class Worker:
                    LOG_DIR=str(config.LOG_DIR), INDEX_EXCLUDE=config.INDEX_EXCLUDE, PYTHONUTF8="1",
                    JARVIS_INDEX=json.dumps({"shared": self.shared.name, "roots": self.roots}))
         command = [sys.executable, "--index-worker"] if config.FROZEN else [sys.executable, "-m", "jarvis.index_worker"]
-        self.process = subprocess.Popen(command, cwd=str(config.REPO_DIR if not config.FROZEN else config.LOCAL_DIR), env=env,
+        folder = Path(config.LOCAL_DIR if config.FROZEN else config.REPO_DIR)
+        folder.mkdir(parents=True, exist_ok=True)  # a first start: Windows won't start it in a folder that isn't there
+        self.process = subprocess.Popen(command, cwd=str(folder), env=env,
                                         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                         creationflags=NO_WINDOW)
         log.info("[files] the index runs in its own low-priority process (%d)", self.process.pid)

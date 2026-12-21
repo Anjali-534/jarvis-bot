@@ -95,6 +95,21 @@ def test_the_worker_waits_while_you_talk(home, worker):
 
 
 @windows
+def test_the_installed_app_starts_it_on_a_brand_new_pc(monkeypatch, tmp_path):
+    """The packaged app's self-test caught this: its folder didn't exist yet, so Windows refused to start it."""
+    started = []
+
+    class Process:
+        pid = 1
+
+    monkeypatch.setattr(config, "FROZEN", True)
+    monkeypatch.setattr(config, "LOCAL_DIR", tmp_path / "not" / "there yet")
+    monkeypatch.setattr(subprocess, "Popen", lambda command, cwd, **k: started.append((command, os.path.isdir(cwd))) or Process())
+    index_worker.Worker([tmp_path])._launch()
+    assert started == [([sys.executable, "--index-worker"], True)]
+
+
+@windows
 def test_it_ends_when_jarvis_dies(tmp_path):
     code = ("import sys, time, config, pathlib\nfrom jarvis import index_worker\n"
             "w = index_worker.Worker([config.LOCAL_DIR]); w.start(); print(w.process.pid, flush=True); time.sleep(60)")
