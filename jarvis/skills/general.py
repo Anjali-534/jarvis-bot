@@ -84,6 +84,8 @@ CATEGORIES = {
                             "github"}),
     "briefing": ("daily briefing", {"briefing", "daily briefing", "morning briefing", "morning", "good morning",
                                     "good night", "night", "brief"}),
+    "fun": ("fun voices", {"fun voices", "fun", "voices", "voice", "mimicry", "parrot", "parrot mode", "characters",
+                           "character", "nakal", "my voice", "impressions"}),
     "general": ("general questions", {"general questions", "general", "questions", "maths", "math", "calculator",
                                       "jokes", "joke", "ai", "chat", "hindi", "language", "languages", "other",
                                       "personality", "friend mode", "mood", "feelings"}),
@@ -92,12 +94,12 @@ CATEGORIES = {
 SHORT_HELP = (
     "I can help with air quality, time and weather, remembering things for you, apps (and doing things inside them), "
     "windows, typing, files, settings, routines, laptop controls, web, notes, reminders and alarms, contacts, WhatsApp, "
-    "email, calendar, Spotify, VS Code, your daily briefing, and general questions. Say 'help with' and a category to hear its commands."
+    "email, calendar, Spotify, VS Code, your daily briefing, fun voices, and general questions. Say 'help with' and a category to hear its commands."
 )
 
 
 # Never in the help list: the crisis response is there when it's needed, not advertised.
-NOT_LISTED = {"crisis", "done venting", "i'm fine", "brush off check-in"}  # replies to a check-in or listening mode
+NOT_LISTED = {"crisis", "done venting", "i'm fine", "brush off check-in", "clone refusal"}  # replies to a check-in or listening mode
 
 # Housekeeping skills: listed in the printed help, but not worth speaking as examples.
 NOT_SPOKEN = {"exit", "sleep", "help", "help category", "greet", "who are you", "how are you", "thanks",

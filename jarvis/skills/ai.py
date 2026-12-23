@@ -891,8 +891,11 @@ def ai(ctx, command, match=None, attach=None):
     recent, summary = compact_history(history)
     from jarvis.skills import memory
 
+    from jarvis import mimicry
+
+    character = mimicry.prompt_for(ctx)  # a character / "talk like me": instead of the roast (the token budget)
     system = (system_prompt() + memory.context_for(command) + _learned(command) + (f" {summary}." if summary else "")
-              + mood.prompt_for(ctx, command) + roast.prompt_for(ctx)
+              + mood.prompt_for(ctx, command) + (character or roast.prompt_for(ctx))
               + (attach.system if attach else "")
               + language.closing_rule(persona.nickname()))  # last on purpose: "reply in Roman Hinglish"
     from jarvis import timing

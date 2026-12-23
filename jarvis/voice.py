@@ -83,6 +83,9 @@ class Voice:
         self._spoke = True            # Jarvis said something since the last listen: drop that audio first
         self.rate_delta = 0           # speaking-rate change for the mood (jarvis.mood sets a callable)
         self.prosody = None           # Jarvis's own emotion: rate / pitch / volume (jarvis.emotion sets a callable)
+        self.style = None             # a character's voice / an effect / your own voice (jarvis.mimicry sets a callable)
+        self._styles = {}             # done event -> the mimicry.VoiceStyle that sentence was made with
+        self._style_now = None        # ... the one playing now (the offline voice applies its effect too)
         self.last_tone = None         # the voice-tone guess for the last thing heard (jarvis.prosody), or None
         self.last_shout = False       # the last thing heard was shouted (jarvis.prosody)
         self._clips = {}              # done event -> (samples, rate, level): a sound or a sung line to play in turn
@@ -193,6 +196,7 @@ class Voice:
                 part = Part(part, "en") if part else None
             text = part.text if part is not None else ""
             audio = self._pending.pop(done, None)
+            self._style_now = getattr(self, "_styles", {}).pop(done, None)
             try:
                 if self._stop_speech.is_set() or not text:
                     continue
@@ -295,6 +299,13 @@ class Voice:
         if self._stop_speech.is_set():
             return True
         started = time.perf_counter()
+        if isinstance(mp3, tuple) and mp3 and mp3[0] == "pcm":  # an effect or your own voice: samples, not mp3
+            import numpy as np
+
+            _, samples, rate = mp3
+            self._player.play_pcm(np.asarray(samples, dtype=np.int16).tobytes(), rate, self._stop_speech,
+                                  self._control, text, source=f"neural-{getattr(part, 'lang', 'en')}")
+            return True
         if self._control is not None:
             self._player.play(mp3, self._stop_speech, self._control, text,
                               source=f"neural-{getattr(part, 'lang', 'en')}")
@@ -331,11 +342,33 @@ class Voice:
             return False
         if not pcm:
             return False
+        effect = getattr(getattr(self, "_style_now", None), "effect", None)
+        if effect:  # a character's effect on the offline voice too
+            try:
+                import numpy as np
+
+                from jarvis import voice_fx
+
+                pcm = voice_fx.apply(np.frombuffer(pcm, dtype=np.int16), 24000, effect).tobytes()
+            except Exception as exc:
+                log.debug("[voice] couldn't apply %s: %s", effect, exc)
         self._player.play_pcm(pcm, 24000, self._stop_speech, self._control, text, source=source)
         return True
 
+    def _style(self):
+        """The mimicry style for the next reply (jarvis.mimicry.VoiceStyle), or None for the normal voice."""
+        found = getattr(self, "style", None)
+        try:
+            return found() if callable(found) else found
+        except Exception:
+            log.debug("[voice] couldn't read the voice style", exc_info=True)
+            return None
+
     def _prosody(self):
-        """Jarvis's emotion right now (jarvis.emotion.Prosody), or None."""
+        """Jarvis's emotion right now (jarvis.emotion.Prosody), or a character's voice instead; or None."""
+        style = self._style()
+        if style is not None and getattr(style, "prosody", None) is not None and not style.prosody.plain:
+            return style.prosody
         found = getattr(self, "prosody", None)
         try:
             found = found() if callable(found) else found
@@ -353,8 +386,9 @@ class Voice:
         feel = self._prosody()
         return delta + (feel.rate if feel is not None else 0)
 
-    def _synthesise(self, part):
-        """Start downloading this sentence's audio now, so it's ready when its turn comes (None: offline voice)."""
+    def _synthesise(self, part, style=None):
+        """Start downloading this sentence's audio now, so it's ready when its turn comes (None: offline voice).
+        style: a character's effect is applied to the audio; your own voice is used if that line is ready."""
         from jarvis import tts
 
         neural = getattr(self, "_neural", None)
@@ -362,6 +396,16 @@ class Voice:
             return None
         text = getattr(part, "text", part)
         voice = tts.hindi_voice() if getattr(part, "lang", "en") == "hi" else neural.voice
+        if style is not None and getattr(style, "own_voice", False):
+            mine = self._own_voice_audio(text, voice, neural)
+            if mine is not None:
+                return mine
+        effect = getattr(style, "effect", None) if style is not None else None
+        if effect:
+            plain = self._synthesise(part)
+            if plain is None:
+                return None
+            return self._synth_pool.submit(self._with_effect, plain, effect)
         try:
             delta = self._rate_delta()
             feel = self._prosody()
@@ -375,6 +419,33 @@ class Voice:
             return self._synth_pool.submit(neural.synth, text)
         except RuntimeError:  # pool shut down
             return None
+
+    def _with_effect(self, audio, effect):
+        """The sentence's mp3 (a Future) -> ("pcm", samples, 24000) with the character's effect (jarvis.voice_fx)."""
+        from jarvis import tts, voice_fx
+
+        mp3 = audio.result(timeout=self._wait_for())
+        return "pcm", voice_fx.apply(tts.decode(mp3, 24000), 24000, effect), 24000
+
+    def _own_voice_audio(self, text, voice, neural):
+        """Your own voice for this line (jarvis.my_voice): a Future with ("pcm", samples, rate) if it's ready (made
+        ahead), else None (the normal voice says it, and a short line is made in the background for next time)."""
+        from concurrent.futures import Future
+
+        try:
+            from jarvis import my_voice
+
+            found = my_voice.cached(text, voice)
+            if found is not None:
+                done = Future()
+                done.set_result(("pcm", found[0], found[1]))
+                return done
+            if my_voice.live_ok(text):  # a fast PC: made on the spot
+                return self._synth_pool.submit(lambda: ("pcm", *my_voice.render(text, neural, voice, threads=2)))
+            my_voice.queue_line(text, neural, busy=self._busy)
+        except Exception as exc:
+            log.debug("[voice] my voice isn't available for this line: %s", exc)
+        return None
 
     # ---------------------------------------------------------------- sounds and songs
     def sound(self, kind):
@@ -469,11 +540,14 @@ class Voice:
             return
         self._stop_speech.clear()
         last = None
+        style = self._style()
         for part in devanagari.plan(text, language.lean()):
             done = threading.Event()
-            audio = self._synthesise(part)
+            audio = self._synthesise(part, style) if style is not None else self._synthesise(part)
             if audio is not None:
                 self._pending[done] = audio
+            if style is not None:
+                self.__dict__.setdefault("_styles", {})[done] = style
             self._queue.put((part, done))
             last = done
         if wait and last is not None:
@@ -519,6 +593,7 @@ class Voice:
             except queue.Empty:
                 break
             self._pending.pop(done, None)
+            getattr(self, "_styles", {}).pop(done, None)
             done.set()
 
     def cancel_wait(self):
@@ -1002,6 +1077,26 @@ class Voice:
 
         self.mic.flush()
         return audio.record_phrase(self.mic.read, self.detector, timeout=8, phrase_limit=seconds_limit)
+
+    def record_user(self, seconds_limit=8.0, timeout=6.0):
+        """One phrase from the user as 16 kHz PCM, for parrot mode: recorded live from the microphone, never
+        transcribed here and never saved. b"" without a microphone (text mode, the chat window, the phone)."""
+        if self.text_mode or self.mic is None or self.detector is None:
+            return b""
+        from jarvis import audio
+
+        if getattr(self, "_watcher", None) is not None:
+            self._release_watcher()
+        self.pending_command = None  # parrot mode wants the audio, not a command said over the playback
+        self._hushed = False
+        self.mic.flush()  # not the playback that just ended
+        self._spoke = False
+        self._listening = True
+        try:
+            return audio.record_phrase(self.mic.read, self.detector, timeout=timeout, phrase_limit=seconds_limit,
+                                       should_stop=self._cancel_wait.is_set)
+        finally:
+            self._listening = False
 
     def close(self):
         watcher = getattr(self, "_watcher", None)

@@ -802,6 +802,7 @@ CATEGORY_SUMMARY = {
     "vs code": "VS Code projects, git pull",
     "time and weather": "time, weather",
     "air quality": "AQI",
+    "fun": "parrot mode, character voices",
 }
 
 

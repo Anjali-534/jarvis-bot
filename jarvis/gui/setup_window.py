@@ -504,6 +504,188 @@ class WakeSection(Section):
         return {"WAKE_LEVEL": self.level()}, {}
 
 
+# ---------------------------------------------------------------- Voice > My voice (Settings only)
+class MyVoiceSection(Section):
+    title = "My voice"
+    hint = ("Optional, off by default: Jarvis can say short lines in YOUR OWN voice. You read a consent sentence "
+            "(checked against your 'Hey Jarvis' training, so it must be you), then about a minute of sentences. "
+            "Only your live voice from the microphone, never files. It plays on this PC only (never in WhatsApp, "
+            "Telegram or calls), and 'Delete my voice' removes everything.")
+    settings_only = True
+
+    def build(self):
+        from jarvis import my_voice
+
+        self.switch = self.ctk.CTkSwitch(self.frame, text="Speak short lines in my voice")
+        if str(self.app.values.get("MY_VOICE", False)).lower() in ("true", "1", "yes"):
+            self.switch.select()
+        self.switch.pack(anchor="w", padx=16, pady=8)
+        self.state = self.status()
+        self.prompt = self.ctk.CTkLabel(self.frame, text="", font=self.ctk.CTkFont(size=18, weight="bold"),
+                                        wraplength=560, justify="left")
+        self.prompt.pack(anchor="w", padx=16, pady=(8, 2))
+        self.progress = self.ctk.CTkProgressBar(self.frame, width=420)
+        self.progress.set(0)
+        self.progress.pack(anchor="w", padx=16, pady=6)
+        self.stop_flag = threading.Event()
+        self.running = False
+        self.buttons((f"Download engine ({my_voice.engine_mb()} MB)", self.download),
+                     ("Set up my voice", self.set_up), ("Stop", self.stop_flag.set))
+        self.buttons(("Play a test line", self.test_line), ("Delete my voice", self.delete))
+        self.label("Engine: " + my_voice.LICENCES, bold=False)
+        self.show_state()
+
+    def show_state(self):
+        from jarvis import my_voice
+
+        status = _safe(my_voice.status, "no_engine")
+        rtf = _safe(lambda: my_voice.speed().get("rtf"), None)
+        speed = f" Speed on this PC: {rtf:.1f}x real time" + (", so only short lines made ahead are used."
+                                                               if rtf > my_voice.LIVE_RTF else ".") if rtf else ""
+        self.state.configure(text={
+            "no_engine": "Not set up. Download the engine first (it isn't part of the installer).",
+            "no_consent": "Engine downloaded. Press 'Set up my voice' and read the consent sentence.",
+            "no_samples": "Consent given. Press 'Set up my voice' again to record the sentences.",
+            "ready": "Set up. Turn the switch on to use it.",
+            "on": "On.",
+        }.get(status, "") + speed)
+        if status not in ("ready", "on"):
+            self.switch.deselect()
+            self.switch.configure(state="disabled")
+        else:
+            self.switch.configure(state="normal")
+
+    def download(self):
+        from jarvis import my_voice
+
+        if self.running:
+            return
+        self.running = True
+        self.prompt.configure(text="Starting the download...")
+        self.background(lambda: my_voice.download_engine(
+            lambda text: self.app.later(lambda: self.prompt.configure(text=text))), self._finished)
+
+    def _finished(self, result):
+        self.running = False
+        if isinstance(result, Exception):
+            self.prompt.configure(text=f"That didn't work: {result}")
+        self.show_state()
+
+    def set_up(self):
+        if self.running:
+            return
+        self.running = True
+        self.stop_flag.clear()
+        say = lambda text: self.app.later(lambda: self.prompt.configure(text=text))  # noqa: E731
+
+        def job():
+            import numpy as np
+
+            from jarvis import audio, my_voice, speaker, stt
+
+            if not my_voice.engine_installed():
+                return "Download the engine first."
+            enrolled = speaker.enrolled()
+            if enrolled is None:
+                return "First train 'Hey Jarvis' in the Hey Jarvis tab: that's how Jarvis knows the consent is you."
+            recognizer = stt.make(language=config.SPEECH_LANGUAGE)
+            mic = audio.MicStream()
+            try:
+                detector = audio.SpeechDetector()
+                detector.calibrate([mic.read() for _ in range(25)])
+
+                def record():
+                    mic.flush()
+                    return audio.record_phrase(mic.read, detector, timeout=8, phrase_limit=15,
+                                               should_stop=self.stop_flag.is_set)
+
+                if my_voice.consent() is None:
+                    sentence = my_voice.consent_sentence()
+                    for _ in range(2):
+                        say(f"Read this aloud:\n\n{sentence}")
+                        pcm = record()
+                        if self.stop_flag.is_set():
+                            return "Stopped. Nothing was kept."
+                        heard = recognizer.transcribe(pcm, config.SPEECH_LANGUAGE) if pcm else ""
+                        result = my_voice.verify_consent(np.frombuffer(pcm, dtype=np.int16), heard or "", sentence,
+                                                         reference=enrolled)
+                        if result.ok:
+                            my_voice.save_consent(sentence, heard, result)
+                            break
+                        say("That didn't match the sentence." if not result.text_ok else
+                            "That didn't sound like your enrolled voice.")
+                        import time
+
+                        time.sleep(2)
+                    if my_voice.consent() is None:
+                        return "The consent couldn't be verified, so nothing was kept."
+                lines = my_voice.SAMPLE_LINES
+                for i, line in enumerate(lines):
+                    if my_voice.sample_seconds() >= 75:
+                        break
+                    self.app.later(lambda i=i: self.progress.set(i / len(lines)))
+                    say(f"Read this ({i + 1} of {len(lines)}):\n\n{line}")
+                    pcm = record()
+                    if self.stop_flag.is_set():
+                        return "Stopped. Press 'Set up my voice' to continue later."
+                    if pcm and not my_voice.add_sample(np.frombuffer(pcm, dtype=np.int16), "mic",
+                                                       reference=enrolled).same:
+                        say("That didn't sound like you, so it was skipped.")
+            finally:
+                mic.close()
+            say("Working out your voice...")
+            if not my_voice.finish_setup():
+                return "A bit more recording is needed: press 'Set up my voice' again."
+            self.app.later(lambda: self.progress.set(1))
+            return "Done! Turn the switch on, then Save."
+
+        def done(result):
+            self.running = False
+            self.prompt.configure(text=str(result) if not isinstance(result, Exception)
+                                  else f"Setting up didn't work: {result}")
+            self.show_state()
+
+        self.background(job, done)
+
+    def test_line(self):
+        if self.running:
+            return
+        self.running = True
+        self.prompt.configure(text="Making a test line in your voice (slow on this PC, please wait)...")
+
+        def job():
+            from jarvis import my_voice, tts
+
+            if not my_voice.ready():
+                return "Set up your voice first."
+            engine = tts.EdgeTTS()
+            samples, rate = my_voice.render("Hello! This is how I sound in your voice.", engine, threads=4)
+            tts.Player().play_pcm(samples.tobytes(), rate, threading.Event(), even=True)
+            return f"Played. Speed: {my_voice.speed().get('rtf', 0):.1f}x real time."
+
+        self.background(job, lambda r: (setattr(self, "running", False), self.prompt.configure(
+            text=str(r) if not isinstance(r, Exception) else f"Couldn't play it: {r}"), self.show_state()))
+
+    def delete(self):
+        from tkinter import messagebox
+
+        from jarvis import my_voice
+
+        if not messagebox.askyesno("Delete my voice", "Delete all your voice samples, the model and the consent? "
+                                                      "This can't be undone."):
+            return
+        my_voice.delete_all()
+        self.app.values["MY_VOICE"] = False
+        self.prompt.configure(text="Deleted: samples, voice model, cache, consent and engine.")
+        self.show_state()
+
+    def collect(self):
+        from jarvis import my_voice
+
+        on = bool(self.switch.get()) and _safe(my_voice.ready, False)
+        return {"MY_VOICE": on}, {}
+
+
 # ---------------------------------------------------------------- Learned (Settings only)
 LEARN_SWITCHES = {
     "LEARN_CONVERSATIONS": "Learn from conversations (people, places, likes, routines you mention)",
@@ -937,9 +1119,9 @@ class SystemCheckSection(Section):
         self.background(job, lambda _: self.run())
 
 
-SECTIONS = [SystemCheckSection, ProfileSection, AssistantSection, MicSection, WakeSection, LearnedSection,
+SECTIONS = [SystemCheckSection, ProfileSection, AssistantSection, MicSection, WakeSection, MyVoiceSection, LearnedSection,
             MyWordsSection, WellbeingSection, FileSearchSection, AISection, ConnectionsSection, StartupSection]
-TAB_NAMES = ["System check", "Profile", "Assistant", "Microphone", "Hey Jarvis", "Learned", "My words",
+TAB_NAMES = ["System check", "Profile", "Assistant", "Microphone", "Hey Jarvis", "My voice", "Learned", "My words",
              "Wellbeing", "File search", "AI brain", "Connections", "Startup & data"]
 
 

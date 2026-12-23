@@ -272,14 +272,16 @@ def _deliver(ctx, sk, result):
     ctx.last_skill = sk.name
     if isinstance(result, str) and result:
         if sk is not FALLBACK:  # fixed skill replies get the friend's openers; the AI already has the style
-            from jarvis import language
+            from jarvis import language, mimicry
 
             result = persona.restyle(language.localize(result))
+            if mimicry.mode(ctx) is not None and not sk.module.endswith(".mimicry"):
+                result = mimicry.restyle(ctx, result)  # "cricket commentator ki tarah": the weather, commentated
         ctx.say(result)
         if sk is not FALLBACK:
             from jarvis import roast  # the answer first, then now and then one playful line ("Your hands were busy")
 
-            line = roast.after_skill(ctx, sk, result)
+            line = roast.after_skill(ctx, sk, result) if mimicry.mode(ctx) is None else None
             if line:
                 ctx.say(line)
     if sk is not FALLBACK and sk.category not in NO_CARING and result is not None:

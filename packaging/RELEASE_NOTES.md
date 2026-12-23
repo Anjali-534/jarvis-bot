@@ -1,6 +1,13 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.4.3: faster search, your own words
+### What's new in 1.4.4: fun voices
+- **Parrot mode.** "Meri nakal kar" or "repeat after me": Jarvis repeats what you say in a chipmunk, giant, robot, echo, hall, radio, alien, slow-mo or fast voice. Then "robot wali awaaz mein", "aur patli", "ulta bol" (backwards), and "bas" to stop. It uses only your live voice from the mic, and nothing is saved.
+- **Characters.** "Cricket commentator ki tarah aaj ka weather bata", "dadi ki tarah samjha recursion kya hai", news anchor, filmy villain, pirate, robot, dramatic narrator, excited YouTuber. Each one has the same facts, its own words and its own voice. "Normal ho ja" ends it.
+- **"Meri tarah bol".** He answers the way you talk: your Hinglish, your fillers, your length.
+- **Never real people.** "Modi ki awaaz mein bol" or "Shah Rukh jaisa bol" gets a friendly no, and a dramatic hero instead if you like.
+- **My voice (optional, off by default).** Short lines in *your own* voice, played on this PC only. You read a consent sentence, which is checked against your Hey Jarvis voice training, then about a minute of sentences. The engine is a separate ~86 MB download. It's slow on a basic laptop (about 9x real time on a Pentium), so only short lines are used, made ahead in the background. It's never used for WhatsApp, Telegram or calls, and "Delete my voice" removes everything. Set it up in **Settings > My voice**.
+
+### Also new in 1.4.3: faster search, your own words
 - **Search stays quick on a busy PC.** The file index now runs in a process of its own at low priority, and pauses while you talk or search. On a laptop with every core at 100%, the slowest of 60 test searches took 0.2 seconds; in 1.4.2 it was 1.5. The last 50 searches are remembered.
 - **Teach him the words he hears wrong.** "Galat, acme matlab mera project folder": he finds the folder, asks once, opens it, and knows both the word you said and the one he heard. In file and folder search your words win over everything else. See and change them in **Settings > My words**.
 - **Nothing heavy in a synced folder.** The file index, caches, logs, uploads and voice clips now live in `%LOCALAPPDATA%\Jarvis`, which OneDrive doesn't sync. They're moved once, at the first start; your settings, memory and chats stay where they were.
@@ -96,7 +103,7 @@ Already have Jarvis? The next time Jarvis starts (it checks at most once a day),
 - **Voice stop:** say "Hey Jarvis, ruk" (or press Ctrl+Alt+J) to stop a long action: typing, a routine, or a task inside an app.
 
 ### Install
-1. Download **JarvisSetup.exe** below and run it (JarvisSetup-1.4.3.exe is the same file). It installs for your Windows user only (no admin rights needed).
+1. Download **JarvisSetup.exe** below and run it (JarvisSetup-1.4.4.exe is the same file). It installs for your Windows user only (no admin rights needed).
 2. Windows may show **"Windows protected your PC"**, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
 3. The setup wizard asks your name and city, lets you pick a voice and personality, and checks your microphone. Every extra is optional.
 

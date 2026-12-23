@@ -194,6 +194,9 @@ CONVERSATION_SILENCE_SECONDS = _int("CONVERSATION_SILENCE_SECONDS", 120)
 MOOD_JOURNAL = _bool("MOOD_JOURNAL", False)
 WELLBEING_CHECKINS = _bool("WELLBEING_CHECKINS", True)
 VOICE_MOOD_HINTS = _bool("VOICE_MOOD_HINTS", True)
+# Settings > My voice (jarvis.my_voice): speak short lines in YOUR OWN cloned voice. Off until you turn it on, and it
+# only works after your spoken consent and samples on this PC (never from files); played on this PC only.
+MY_VOICE = _bool("MY_VOICE", False)
 STUCK_SECONDS = _int("STUCK_SECONDS", 300)  # a command still running after this long: start a fresh listening loop
 
 SPEECH_LANGUAGE = _str("SPEECH_LANGUAGE", "en-IN")

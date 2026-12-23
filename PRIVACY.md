@@ -10,7 +10,17 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
 * **Near misses:** when something sounds almost like "Hey Jarvis" (or a plain "Jarvis" only your trained voice model caught), the last second or so is sent for transcription once, to check whether it started with "Jarvis". The log counts how many such checks were sent each day; `WAKE_NEAR_MISS=0` turns them off.
 * **Talking over Jarvis** (barge-in, on by default): while Jarvis is answering you, the microphone stays open so you can interrupt it. Its own voice is removed on your PC (echo cancellation). When it hears someone speaking about as loud as you usually are, that speech is sent for transcription like a command; quieter voices (others in the room, the TV) are ignored on the PC. To tell them apart Jarvis keeps one number per phrase you said after "Hey Jarvis" (how loud it was, `voice_level.json`), never the audio. Settings > Assistant > Talking over Jarvis: Off turns it off.
 * **Voice training** ("train my voice", Settings > Hey Jarvis): the clips you record and the model trained from them stay in `%LOCALAPPDATA%\Jarvis\wake`. Nothing is uploaded.
-* Recordings are not saved, except the test samples you make yourself with "record samples".
+* Recordings are not saved, except the test samples you make yourself with "record samples" and the *My voice* samples (below).
+
+## Fun voices and your own voice
+
+* **Parrot mode** ("meri nakal kar") records what you say next from the microphone, adds the effect on your PC and plays it back. The clip stays in memory only, is never saved or sent anywhere, and is gone 5 minutes later or when Jarvis closes. Short clips are sent to speech recognition like any command, so that "bas" and "ulta bol" work; longer clips are not.
+* **Characters and "talk like me"** change how the AI writes its answer. For "talk like me", the style summary Jarvis already learned and a few of your recent messages go to your AI provider with that request, just as for any chat.
+* **My voice is off by default** and needs your spoken consent on this PC. The engine is an optional download from Hugging Face; after that, nothing about your voice leaves the PC.
+  * Stored in `%LOCALAPPDATA%\Jarvis\my_voice`: the consent record (your name, the sentence and what was heard, the date, the speaker-check score, and a code for this PC and Windows user; no audio), your samples (WAV), your voice model (256 numbers) and the lines made in your voice (the cache). The engine is in `%LOCALAPPDATA%\Jarvis\models\my_voice`.
+  * The consent sentence goes to speech recognition (Google by default) to check the words. The speaker check compares the recording with your "Hey Jarvis" training clips **on your PC**; the comparison numbers are kept in memory only.
+  * Your cloned voice only ever plays on this PC's speaker. It is never put into WhatsApp voice notes, Telegram, calls or anything sent to other people. It can't be made from files, links, calls or anyone else's recordings. Copying the folder to another PC or user doesn't work, because the consent is bound to where it was given.
+  * **Deleting it:** say "delete my voice" or press **Delete my voice** in Settings > My voice. That removes the samples, the voice model, the cache, the consent and the engine, and turns the setting off.
 
 ## What you say and ask
 
@@ -59,5 +69,6 @@ Jarvis learns from you over time, like ChatGPT's or Claude's memory. All of it i
 ## Deleting your data
 
 * Settings > Startup & data > **Reset everything** deletes your settings, memories, notes, sign-ins and saved keys.
+* "Delete my voice" removes everything of *My voice* (samples, voice model, cache, consent, engine).
 * Uninstalling asks whether to keep or delete your data.
 * Or delete the `%APPDATA%\Jarvis` and `%LOCALAPPDATA%\Jarvis` folders yourself, and remove the "Jarvis" entries in Credential Manager.

@@ -72,7 +72,9 @@ _HINDI_TABLE = """
 चाहो chaho | चाहे chahe | मिल mil | मिला mila | मिली mili | मिले mile | मिलेगा milega | मिलते milte | मिलता milta
 मिलती milti | खा kha khaa | खाओ khao | खाना khana khaana | खाया khaya | खा लो | पी pi pee | पियो piyo | पीना peena
 पीएगी piyegi | सोना sona | सोया soya | सो so | सोच soch | सोचो socho | सोचा socha | सोचता sochta | समझ samajh samjh
-समझा samjha | समझो samjho | समझाओ samjhao | रख rakh | रखो rakho | रखा rakha | रखना rakhna | रखने rakhne | भेज bhej
+समझा samjha | समझो samjho | समझाओ samjhao | रख rakh | रखो rakho | रखा rakha | रखी rakhi | रखना rakhna | रखने rakhne
+आएगा aayega | आएँगी aayengi | बोलोगे bologe | बोलूँगा bolunga | लगेगा lagega | मिटाने mitaane | नकल nakal naqal
+पढ़ोगी padhogi | रोकने rokne | भेज bhej
 भेजो bhejo | भेजा bheja | भेजूँ bhejun | भेजे bheje | जोड़ jod | खोल khol | खोलो kholo | खोलूँ kholun | खोला khola | खोली kholi | खोलते kholte
 खोलती kholti | खोलता kholta | खुल khul | खुला khula | खुली khuli | खुलेगा khulega | बंद band | छोड़ chhod chod
 छोड़ो chhodo chodo | छेड़ा chheda | ढूँढ dhoondh dhundh | ढूँढो dhundo dhoondho | लिख likh | लिखो likho | लिखा likha
@@ -184,6 +186,7 @@ network signal internet's minute's track playlist album artist podcast channel s
 yes no maybe okay fine done fun funny serious honest simple simply exactly basically actually literally
 seriously anyway anytime somewhere something someone everything everyone nothing nobody anything anyone
 normal roast round
+engine mb parrot sample samples train verify
 """.split()
 
 # Spelled the same in both: the neighbours decide (see _resolve)
