@@ -23,6 +23,8 @@ FRAME_BYTES = FRAME * 2
 ENERGY_FACTOR = 1.3          # speech must be this much louder than the calibrated room level
 MIN_ENERGY = 120.0           # floor so a very quiet room doesn't make every click "speech"
 RECALIBRATE_IDLE_SECONDS = 600
+PEAK_FACTOR = 1.1            # ... and louder than the room's noise peaks (90th percentile of its frames)
+PEAK_CAP = 3.0               # a "peak" over 3x the plain threshold is someone talking during the measurement: capped
 
 
 def rms(frame):
@@ -75,6 +77,79 @@ DEVICE_CHECK_SECONDS = 3.0   # how often the list of microphones is checked for 
 RETRY_SECONDS = 3.0          # a mic that can't be opened is tried again this often
 BUFFER_SECONDS = 10          # audio kept while the listening loop is busy (a network call, a slow moment)
 SILENCE = b"\x00" * FRAME_BYTES
+ROOM_SECONDS = 1.0           # after every (re)open the room is measured on the new mic for this long
+
+
+class MicInfo:
+    """The mic in use: its name, the rate it was opened at (its own rate: resampled to 16 kHz here), channels, and the
+    room level measured on it in the first ROOM_SECONDS (median / 90th percentile of the frame RMS)."""
+
+    def __init__(self, name, rate, channels=1, median=None, p90=None, first=False):
+        self.name, self.rate, self.channels = name, rate, channels
+        self.median, self.p90, self.first = median, p90, first
+
+    def __repr__(self):
+        return f"MicInfo({self.name!r}, {self.rate} Hz, {self.channels} ch, room {self.median}/{self.p90})"
+
+
+def _device_info(pa, device):
+    """PortAudio's info for this device (or the default input), {} if it can't be read."""
+    try:
+        info = pa.get_device_info_by_index(device) if device is not None else pa.get_default_input_device_info()
+        return dict(info or {})
+    except Exception:
+        return {}
+
+
+class Resampler:
+    """Native rate -> 16 kHz for a continuous stream: low-pass first (a windowed-sinc FIR below 8 kHz, so a 44.1 or
+    48 kHz mic's high frequencies don't fold back into the speech band), then linear interpolation at fractional
+    positions carried from one block to the next (no clicks or drift at block edges). Whole 20 ms frames come out;
+    the remainder waits for the next block.
+
+    It replaced per-block np.interp, which restarted at every block and had no anti-aliasing filter."""
+
+    TAPS = 63
+
+    def __init__(self, source_rate, target_rate=RATE):
+        import numpy as np
+
+        self.source, self.target = source_rate, target_rate
+        self.step = source_rate / target_rate
+        cutoff = 0.45 * target_rate / source_rate          # cycles per input sample (0.5 = Nyquist): ~7.2 kHz
+        n = np.arange(self.TAPS) - (self.TAPS - 1) / 2
+        taps = 2 * cutoff * np.sinc(2 * cutoff * n) * np.hamming(self.TAPS)
+        self.taps = (taps / taps.sum()).astype(np.float64)
+        self._history = np.zeros(self.TAPS - 1)             # the input the filter still needs
+        self._filtered = np.zeros(0)                        # filtered input not yet interpolated
+        self._pos = 0.0                                     # next output position in _filtered
+        self._out = bytearray()
+
+    def process(self, raw, channels=1):
+        """16-bit PCM at the source rate in, a list of whole 640-byte frames out (maybe none)."""
+        import numpy as np
+
+        samples = np.frombuffer(raw, dtype=np.int16).astype(np.float64)
+        if channels > 1:
+            samples = samples[:len(samples) // channels * channels].reshape(-1, channels).mean(axis=1)
+        data = np.concatenate([self._history, samples])
+        self._history = data[-(self.TAPS - 1):]
+        filtered = np.concatenate([self._filtered, np.convolve(data, self.taps, mode="valid")])
+        last = len(filtered) - 1
+        if last >= 1 and self._pos <= last:
+            count = int((last - self._pos) // self.step) + 1
+            positions = self._pos + self.step * np.arange(count)
+            out = np.interp(positions, np.arange(len(filtered)), filtered)
+            self._out += np.clip(np.round(out), -32768, 32767).astype(np.int16).tobytes()
+            self._pos = positions[-1] + self.step
+        keep = max(0, int(self._pos) - 1) if last >= 1 else 0
+        self._filtered = filtered[keep:]
+        self._pos -= keep
+        frames = []
+        while len(self._out) >= FRAME_BYTES:
+            frames.append(bytes(self._out[:FRAME_BYTES]))
+            del self._out[:FRAME_BYTES]
+        return frames
 
 
 def input_device_count():
@@ -98,8 +173,9 @@ class MicStream:
 
     Live (2026-12-02), the earlier design (polling get_read_available) stalled after the loop fell behind once."""
 
-    def __init__(self, on_state=None, pyaudio_module=None, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, on_state=None, pyaudio_module=None, clock=time.monotonic, sleep=time.sleep, on_change=None):
         self.on_state = on_state or (lambda state: None)
+        self.on_change = on_change    # on_change(MicInfo) after every (re)open, once the room was measured on it
         self._pyaudio = pyaudio_module
         self._clock, self._sleep = clock, sleep
         self._cond = threading.Condition()
@@ -109,6 +185,10 @@ class MicStream:
         self._closed = False
         self._pa = self._stream = None
         self.native_rate = RATE
+        self.channels = 1
+        self.device_name = ""
+        self.info = None              # MicInfo of the mic in use, once its room level is measured
+        self._opens = 0
         self.frames = 0               # frames captured, for the heartbeat's frames/sec
         self.restarts = 0
         self.last_restart = None      # (wall-clock time, reason)
@@ -129,31 +209,47 @@ class MicStream:
         return self._pyaudio
 
     def _open(self):
+        """Open the chosen mic (or the Windows default) at its OWN rate and resample here. Measured live
+        (2026-12-24): the laptop mic opened at 16 kHz lost about 6% of its audio (46.9 frames/s instead of 50, in
+        gaps) through the driver's own conversion; at its native 44.1 kHz all 50 arrived. A mic that refuses its
+        own rate in mono is tried at 16 kHz, then in stereo (mixed down here)."""
         pyaudio = self._module()
         self._pa = pyaudio.PyAudio()
-        self.native_rate = RATE
         device = input_device_index(self._pa)
-        try:
-            self._stream = self._pa.open(format=pyaudio.paInt16, channels=1, rate=RATE, input=True,
-                                         frames_per_buffer=FRAME, input_device_index=device)
-        except OSError:  # some drivers refuse 16 kHz: record at the device rate and resample
-            info = (self._pa.get_device_info_by_index(device) if device is not None
-                    else self._pa.get_default_input_device_info())
-            self.native_rate = int(info["defaultSampleRate"])
-            self._stream = self._pa.open(format=pyaudio.paInt16, channels=1, rate=self.native_rate, input=True,
-                                         frames_per_buffer=int(FRAME * self.native_rate / RATE),
-                                         input_device_index=device)
-            log.info("[audio] microphone opened at %s Hz (resampling to 16 kHz)", self.native_rate)
+        info = _device_info(self._pa, device)
+        native = int(float(info.get("defaultSampleRate") or RATE))
+        tries = [(native, 1)] + ([(RATE, 1)] if native != RATE else [])
+        if int(info.get("maxInputChannels") or 1) >= 2:
+            tries.append((native, 2))
+        error = None
+        for rate, channels in tries:
+            try:
+                self._stream = self._pa.open(format=pyaudio.paInt16, channels=channels, rate=rate, input=True,
+                                             frames_per_buffer=int(FRAME * rate / RATE), input_device_index=device)
+            except OSError as exc:
+                error = exc
+                continue
+            self.native_rate, self.channels = rate, channels
+            self.device_name = str(info.get("name", "") or "").strip() or "default microphone"
+            self._opens += 1
+            log.info("[audio] microphone: %s at %d Hz, %d channel%s%s", self.device_name, rate, channels,
+                     "s" if channels > 1 else "", "" if rate == RATE else " (resampled to 16 kHz)")
+            return
+        raise error
 
     def _start_reader(self):
         with self._cond:
             self._generation += 1
             self._error = None
-            generation, stream, rate = self._generation, self._stream, self.native_rate
-        threading.Thread(target=self._reader, args=(generation, stream, rate), name="mic-reader", daemon=True).start()
+            generation, stream = self._generation, self._stream
+            info = MicInfo(self.device_name, self.native_rate, self.channels, first=self._opens <= 1)
+        threading.Thread(target=self._reader, args=(generation, stream, info), name="mic-reader", daemon=True).start()
 
-    def _reader(self, generation, stream, rate):
-        need = FRAME if rate == RATE else int(FRAME * rate / RATE)
+    def _reader(self, generation, stream, info):
+        rate, channels = info.rate, info.channels
+        need = int(FRAME * rate / RATE)
+        converter = None if rate == RATE and channels == 1 else Resampler(rate)
+        room, room_frames = [], int(ROOM_SECONDS * 1000 / FRAME_MS)
         while generation == self._generation and not self._closed:
             try:
                 raw = stream.read(need, exception_on_overflow=False)
@@ -163,20 +259,39 @@ class MicStream:
                         self._error = exc
                         self._cond.notify_all()
                 return
-            frame = raw if rate == RATE else resample(raw, rate, RATE)
-            processor = self.processor
-            if processor is not None:
-                try:
-                    frame = processor(frame)
-                except Exception as exc:  # never lose the mic over the echo canceller
-                    log.warning("[audio] frame processing failed (%s); turning it off", exc)
-                    self.processor = None
-            with self._cond:
-                if generation != self._generation:
-                    return
-                self._queue.append(frame)
-                self.frames += 1
-                self._cond.notify_all()
+            for frame in ([raw] if converter is None else converter.process(raw, channels)):
+                if room is not None:
+                    room.append(rms(frame))
+                    if len(room) >= room_frames:
+                        self._room_measured(generation, info, room)
+                        room = None
+                processor = self.processor
+                if processor is not None:
+                    try:
+                        frame = processor(frame)
+                    except Exception as exc:  # never lose the mic over the echo canceller
+                        log.warning("[audio] frame processing failed (%s); turning it off", exc)
+                        self.processor = None
+                with self._cond:
+                    if generation != self._generation:
+                        return
+                    self._queue.append(frame)
+                    self.frames += 1
+                    self._cond.notify_all()
+
+    def _room_measured(self, generation, info, levels):
+        """The first second on a newly opened mic: its room level, then on_change (the listener recalibrates)."""
+        levels = sorted(levels)
+        info.median = round(levels[len(levels) // 2], 1)
+        info.p90 = round(levels[min(len(levels) - 1, int(len(levels) * 0.9))], 1)
+        if generation != self._generation:
+            return
+        self.info = info
+        if self.on_change is not None:
+            try:
+                self.on_change(info)
+            except Exception:
+                log.exception("mic change callback failed")
 
     @staticmethod
     def _close_quietly(stream, pa):
@@ -212,7 +327,7 @@ class MicStream:
         self.restarts += 1
         self.last_restart = (datetime.now(), reason)
         self._devices = input_device_count()
-        log.warning("[audio] mic restarted (%s)", reason)
+        log.warning("[audio] mic restarted (%s): now %s at %d Hz", reason, self.device_name, self.native_rate)
         if self.broken:
             self.broken = False
             self._notify("ok")
@@ -277,6 +392,7 @@ class MicStream:
 
 
 def resample(raw, source_rate, target_rate):
+    """One-off resampling of a whole clip (no filter state). The live mic uses Resampler."""
     import numpy as np
 
     samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
@@ -300,18 +416,34 @@ class SpeechDetector:
         except Exception as exc:  # ImportError, or a broken build
             log.info("[audio] webrtcvad unavailable (%s); using the energy threshold only", exc)
         self.ambient = MIN_ENERGY / ENERGY_FACTOR
+        self.peak = 0.0                # the room's noise peaks (p90 of the frame levels), capped
         self.calibrated_at = 0.0
         self._quiet = collections.deque(maxlen=250)  # recent non-speech frame levels (5 s)
 
     @property
     def threshold(self):
-        return max(MIN_ENERGY, self.ambient * ENERGY_FACTOR)
+        """Speech must be louder than the room's usual level x 1.3 and its noise peaks. Live (2026-12-24): on the
+        laptop mic (fan, typing) the median was ~45 but a tenth of the frames reached 120-220, over the 120 floor:
+        a 40 ms blip of noise became a "phrase" with no words, four times in a row."""
+        return max(MIN_ENERGY, self.ambient * ENERGY_FACTOR, self.peak * PEAK_FACTOR)
+
+    def set_room(self, ambient, p90=None):
+        """A room level measured elsewhere (the first second on a new mic): the speech threshold follows it."""
+        self.ambient = float(ambient)
+        self.peak = self._capped(p90) if p90 is not None else 0.0
+        self.calibrated_at = time.monotonic()
+        self._quiet.clear()
+        return self.threshold
+
+    def _capped(self, p90):
+        return min(float(p90), PEAK_CAP * max(MIN_ENERGY, self.ambient * ENERGY_FACTOR))
 
     def calibrate(self, frames):
         """Set the room level from a list of frames (e.g. 0.5 s of quiet)."""
         levels = sorted(rms(f) for f in frames)
         if levels:
             self.ambient = levels[len(levels) // 2]
+            self.peak = self._capped(levels[min(len(levels) - 1, int(len(levels) * 0.9))])
         self.calibrated_at = time.monotonic()
         log.debug("[audio] calibrated: ambient %.0f, threshold %.0f", self.ambient, self.threshold)
         return self.threshold
@@ -335,6 +467,8 @@ class SpeechDetector:
             return False
         levels = sorted(self._quiet)
         self.ambient = levels[len(levels) // 2]
+        # quiet frames are the ones under the threshold: their peaks can only lower it (the noise stopped)
+        self.peak = min(self.peak, levels[int(len(levels) * 0.9)] * PEAK_FACTOR)
         self.calibrated_at = time.monotonic()
         log.debug("[audio] idle recalibration: threshold %.0f", self.threshold)
         return True

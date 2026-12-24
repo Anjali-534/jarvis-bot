@@ -188,12 +188,18 @@ def _db(level):
 class VoiceLevel:
     """The user's usual speaking level at the mic (dB, median of the voiced frames of phrases they said after "Hey
     Jarvis": certainly them, at their usual distance). Live: people talking in the room interrupted Jarvis and became
-    commands; they're much quieter at the mic than the user. Kept in data/voice_level.json (one number per phrase)."""
+    commands; they're much quieter at the mic than the user. Kept in voice_level.json (one number per phrase).
+
+    One profile per mic (use_device): a close-talk headset hears the user far louder than the laptop's own mic, so
+    a level learned on one would turn the user away on the other. A mic seen for the first time starts unlearned
+    (everything counts as near) until LEVEL_SAMPLES phrases were heard on it."""
 
     def __init__(self, path=None):
         self.path = path
         self._levels = collections.deque(maxlen=20)
         self._lock = threading.Lock()
+        self.device = None                 # the mic these levels belong to (None: before any use_device)
+        self._by_device = {}               # mic name -> [dB, ...]
         self._load()
 
     def _load(self):
@@ -203,7 +209,8 @@ class VoiceLevel:
             import json
 
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            self._levels.extend(float(x) for x in data.get("levels", [])[-20:])
+            self._levels.extend(float(x) for x in data.get("levels", [])[-20:])  # older files: one mic, unnamed
+            self._by_device = {str(k): [float(x) for x in v][-20:] for k, v in (data.get("by_device") or {}).items()}
         except Exception:
             pass
 
@@ -213,10 +220,30 @@ class VoiceLevel:
         try:
             import json
 
+            with self._lock:
+                if self.device is not None:
+                    self._by_device[self.device] = list(self._levels)
+                data = {"by_device": {k: [round(x, 1) for x in v] for k, v in self._by_device.items()}}
+                if self.device is None:
+                    data["levels"] = [round(x, 1) for x in self._levels]
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"levels": [round(x, 1) for x in self._levels]}), encoding="utf-8")
+            self.path.write_text(json.dumps(data), encoding="utf-8")
         except Exception as exc:
             log.debug("[duplex] couldn't save the voice level: %s", exc)
+
+    def use_device(self, name):
+        """Switch to this mic's own profile (a new mic: unlearned). Returns its learned level in dB, or None."""
+        name = str(name or "")
+        with self._lock:
+            if name == self.device:
+                pass
+            else:
+                if self.device is not None:
+                    self._by_device[self.device] = list(self._levels)
+                self.device = name
+                self._levels.clear()
+                self._levels.extend(self._by_device.get(name, []))
+        return self.level_db
 
     @property
     def level_db(self):
@@ -460,6 +487,19 @@ class Processor:
 
     def cpu_percent(self):
         return 100.0 * self.busy / (self.frames * FRAME / RATE) if self.frames else 0.0
+
+    def device_changed(self):
+        """Another mic (or speaker) is in use: the echo path is new. The echo levels are learned afresh, the
+        canceller starts over (in the background: building one takes a moment) and the headphone check is redone,
+        so barge-in thresholds from the earphones never apply to the laptop's speakers and mic."""
+        self.voice_changed()
+        self.talked = 0
+        _headphones["at"] = -1e9
+        if self.canceller is not None:
+            def rebuild():
+                self.canceller = make_canceller()
+
+            threading.Thread(target=rebuild, name="aec-reset", daemon=True).start()
 
     def voice_changed(self):
         """Another voice is playing (neural <-> offline): its echo level is learned afresh. Until FLOOR_MIN_FRAMES of

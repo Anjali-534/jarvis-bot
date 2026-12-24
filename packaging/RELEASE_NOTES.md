@@ -1,6 +1,12 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.4.6
+### What's new in 1.4.7
+- **Switching mics just works.** Plug earphones in or out mid-conversation and Jarvis takes a second to listen to the room on the new mic, then sets everything for it: how loud speech must be, how loud *your* voice usually is on that mic (each mic keeps its own), and the echo canceller for the new speakers. Each mic is opened at its own sample rate and converted cleanly, so the laptop mic no longer drops bits of audio. The log says which mic, its rate and the room level on every change.
+- **No more words-less "phrases" from fan or typing noise.** The speech threshold now sits above the room's noise peaks, not just its average. And if three things in a row come back with no words, Jarvis re-measures the room and tells you once ("Mic badla hai, ek second… ab bol").
+- **No more copied example lines.** Asked "where were you?", he once asked "Kaunsa match? India wala?", a line copied from his own instructions. The instructions now describe what to do instead of giving sample replies, a reply that copies one is redone, and small talk about him ("kahan the?", "miss me?", "what were you doing?") always goes straight to a friendly chat.
+- **English words written properly in Hindi replies.** India is इंडिया, not इंदिअ; match, phone, file, WhatsApp and laptop are spelled the standard way. Names he doesn't know are spelled by how they sound (using the CMU pronouncing dictionary), not letter by letter.
+
+### Also new in 1.4.6
 - **My voice setup shows every step.** 'Set up my voice' now downloads the engine first if it's missing, with the MB and a moving progress bar, then the consent sentence, then the sentences ("Step 1 of 3"...). Stop works during the download. If something fails you see why (no internet, timed out, not enough disk space, a broken download), not a silent stop.
 - **A failed consent try tells you why:** how close your voice was to your Hey Jarvis training, or exactly what was heard.
 - **Everything is in the log** (tray > Open logs): each consent try's voice score and both transcripts, and every download step or error.

@@ -22,6 +22,14 @@ from jarvis import timing
 log = logging.getLogger(__name__)
 
 CALIBRATE_SECONDS = 0.5
+RECALIBRATE_SECONDS = 1.0       # the room re-measured after UNCLEAR_STREAK phrases in a row came back without words
+UNCLEAR_STREAK = 3
+MIC_CHANGE_RECENT = 300.0       # "the mic changed" is said if it changed this recently (else a plain "say again")
+UNCLEAR_LINES = {   # said once per run of unclear phrases, around a fresh room measurement
+    "changed": {"hi": ("Mic badla hai, ek second…", "ab bol."), "en": ("The mic changed, one second…", "go ahead.")},
+    "same": {"hi": ("Theek se sunai nahi diya, ek second…", "ab bol."),
+             "en": ("I couldn't hear that clearly, one second…", "go ahead.")},
+}
 WAKE_POLL_SECONDS = 1.0  # listen(wake=True) returns "" this often so the main loop can check its flags
 NEAR_MISS_PREROLL_FRAMES = 75   # 1.5 s of 20 ms frames: "hey jarvis" itself, for the second chance
 NEAR_MISS_SETTLE = 0.3          # a near-miss is over once the score has stayed low this long
@@ -38,6 +46,10 @@ def speakable(text, hindi_voice=False):
     if hindi_voice:
         return text
     return translit.to_roman(text) if translit.has_devanagari(text) else text
+
+
+def _num(value):
+    return "?" if value is None else f"{value:.0f}"
 
 
 def beep():
@@ -102,6 +114,9 @@ class Voice:
         self.last_interruption = None # duplex.Interruption (timings, for the log and the tests)
         self._played = []             # sentences spoken in full since the last listen
         self._current = ""            # the sentence playing now
+        self._unclear = 0             # phrases in a row heard as speech but with no words (a mic or level problem)
+        self._unclear_said = False    # the "mic changed, one second" line was said in this run of them
+        self._mic_changed_at = None   # time.monotonic() of the last mic switch (not the first open)
 
         tts_ready = threading.Event()
         if not mute:
@@ -657,6 +672,7 @@ class Voice:
         self._control = tts.Control(reference, on_switch=self._voice_switched)
         self.mic.processor = self.duplex
         self.voice_level = duplex.VoiceLevel(config.LOCAL_DIR / "voice_level.json")
+        self.voice_level.use_device(getattr(self.mic, "device_name", "") or "")
 
         def load():
             self.duplex.canceller = duplex.make_canceller()
@@ -725,7 +741,7 @@ class Voice:
         from jarvis import audio, stt
 
         try:
-            self.mic = audio.MicStream(on_state=self._on_mic_state)
+            self.mic = audio.MicStream(on_state=self._on_mic_state, on_change=self._on_mic_change)
         except Exception as exc:
             log.warning(f"[voice] Couldn't open the 16 kHz microphone stream ({exc}); trying the basic one.")
             self._init_legacy_microphone()
@@ -744,6 +760,36 @@ class Voice:
 
     def _on_mic_state(self, state):
         self.mic_state = state
+
+    def _on_mic_change(self, info):
+        """A mic was opened (at startup, or another one after a plug / unplug) and its first second measured (on the
+        mic reader thread). Everything tuned to the old mic is redone for this one: the speech threshold from its own
+        room level, the user's voice level from this mic's own profile, the echo canceller and barge-in levels.
+
+        Live (2026-12-24): earphones unplugged -> laptop mic; the speech threshold was still the earphones' (a quiet
+        close-talk mic), the laptop mic was opened at 16 kHz and lost audio in gaps, and four phrases in a row came
+        back without words."""
+        detector = getattr(self, "detector", None)
+        before = detector.threshold if detector is not None else None
+        after = (detector.set_room(info.median, info.p90) if detector is not None and info.median is not None
+                 else before)
+        level = getattr(self, "voice_level", None)
+        learned = level.use_device(info.name) if level is not None else None
+        processor = getattr(self, "duplex", None)
+        if processor is not None and not info.first:
+            processor.device_changed()
+        wake = getattr(self, "wake", None)
+        if wake is not None and not info.first:
+            try:
+                wake.reset()
+            except Exception:
+                pass
+        if not info.first:
+            self._mic_changed_at = time.monotonic()
+        log.info("[audio] %s %s: %d Hz -> 16 kHz, %d ch; room level %s median / %s p90; speech threshold %s -> %s; "
+                 "your voice level on this mic: %s", "mic in use:" if info.first else "mic changed to", info.name,
+                 info.rate, info.channels, _num(info.median), _num(info.p90), _num(before), _num(after),
+                 f"{learned:.1f} dB" if learned is not None else "not learned yet (any voice counts)")
 
     def _load_wake(self):
         from jarvis import audio
@@ -782,11 +828,11 @@ class Voice:
         r.pause_threshold = 0.5
         r.non_speaking_duration = 0.3
 
-    def calibrate(self):
+    def calibrate(self, seconds=CALIBRATE_SECONDS):
         """Measure the room's background level (about half a second). Returns the new threshold."""
         if self.detector is not None and self.mic is not None:
             self.mic.flush()
-            frames = [self.mic.read() for _ in range(int(CALIBRATE_SECONDS * 1000 / 20))]
+            frames = [self.mic.read() for _ in range(int(seconds * 1000 / 20))]
             return self.detector.calibrate(frames)
         if self.recognizer is not None and self._legacy_source is not None:
             self.recognizer.adjust_for_ambient_noise(self._legacy_source, duration=CALIBRATE_SECONDS)
@@ -877,12 +923,44 @@ class Voice:
             return ""
         if text:
             log.info(f"You said: {text}")
+            self._unclear, self._unclear_said = 0, False
             level = getattr(self, "voice_level", None)
             if level is not None and self.last_wake:  # after "Hey Jarvis" it's certainly the user, at their usual spot
                 level.learn(pcm, self.detector.threshold)
         else:  # diagnosis: these used to leave no trace at all
             log.info("[listen] heard %.1f s of speech but couldn't make out words", len(pcm) / 32000)
+            self._unclear_phrase()
         return text.strip().lower()
+
+    def _unclear_phrase(self):
+        """Another phrase with no words. UNCLEAR_STREAK in a row: something about the mic is off (it changed, the
+        room got louder): re-measure the room for a second and tell the user once, then let them speak again."""
+        self._unclear = getattr(self, "_unclear", 0) + 1
+        if self._unclear < UNCLEAR_STREAK or self.detector is None or self.mic is None:
+            return
+        self._unclear = 0
+        changed = getattr(self, "_mic_changed_at", None)
+        recent = changed is not None and time.monotonic() - changed < MIC_CHANGE_RECENT
+        say = not getattr(self, "_unclear_said", False) and not self.mute
+        log.warning("[listen] %d phrases in a row without words%s: measuring the room again for %.0f s",
+                    UNCLEAR_STREAK, " since the mic changed" if recent else "", RECALIBRATE_SECONDS)
+        first, then = (None, None)
+        if say:
+            from jarvis import language
+
+            first, then = UNCLEAR_LINES["changed" if recent else "same"]["hi" if language.lean() == "hi" else "en"]
+            self._unclear_said = True
+            self.speak(first, wait=True)
+        before = self.detector.threshold
+        processor = getattr(self, "duplex", None)
+        if processor is not None:
+            processor.voice_changed()  # the echo level is learned afresh too
+        after = self.calibrate(RECALIBRATE_SECONDS)
+        mic = getattr(self.mic, "device_name", "") or "the mic"
+        log.info("[audio] recalibrated on %s: speech threshold %s -> %s", mic, _num(before), _num(after))
+        if then:
+            self.speak(then, wait=True)
+            self._spoke = True
 
     @staticmethod
     def _tone(pcm):
