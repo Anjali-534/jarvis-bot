@@ -24,7 +24,9 @@ ENERGY_FACTOR = 1.3          # speech must be this much louder than the calibrat
 MIN_ENERGY = 120.0           # floor so a very quiet room doesn't make every click "speech"
 RECALIBRATE_IDLE_SECONDS = 600
 PEAK_FACTOR = 1.1            # ... and louder than the room's noise peaks (90th percentile of its frames)
-PEAK_CAP = 3.0               # a "peak" over 3x the plain threshold is someone talking during the measurement: capped
+PEAK_CAP = 2.0               # a "peak" over 2x the plain threshold is someone talking during the measurement: capped,
+PEAK_MAX = 400.0             # ... and never over this (a loud room is handled by its median, as before). Live: a
+                             # measurement during talk gave 1205 with a 3x cap: a voice at the mic could be missed.
 
 
 def rms(frame):
@@ -425,7 +427,12 @@ class SpeechDetector:
         """Speech must be louder than the room's usual level x 1.3 and its noise peaks. Live (2026-12-24): on the
         laptop mic (fan, typing) the median was ~45 but a tenth of the frames reached 120-220, over the 120 floor:
         a 40 ms blip of noise became a "phrase" with no words, four times in a row."""
-        return max(MIN_ENERGY, self.ambient * ENERGY_FACTOR, self.peak * PEAK_FACTOR)
+        return max(self.plain, self.peak * PEAK_FACTOR)
+
+    @property
+    def plain(self):
+        """The threshold from the room's usual level alone (no noise peaks): what 'quiet' means here."""
+        return max(MIN_ENERGY, self.ambient * ENERGY_FACTOR)
 
     def set_room(self, ambient, p90=None):
         """A room level measured elsewhere (the first second on a new mic): the speech threshold follows it."""
@@ -436,7 +443,7 @@ class SpeechDetector:
         return self.threshold
 
     def _capped(self, p90):
-        return min(float(p90), PEAK_CAP * max(MIN_ENERGY, self.ambient * ENERGY_FACTOR))
+        return min(float(p90), PEAK_CAP * self.plain, PEAK_MAX)
 
     def calibrate(self, frames):
         """Set the room level from a list of frames (e.g. 0.5 s of quiet)."""
@@ -598,11 +605,14 @@ class WakeWord:
         self.model = self._load()
         self._buffer = []
         self.last_score = 0.0   # the latest 80 ms chunk's score (near-miss logging, "test wake word")
+        self.chunks = 0         # 80 ms chunks scored so far
         self.base_score = 0.0   # the hey_jarvis model's own score for it
         self._recent_base = collections.deque(maxlen=12)  # its scores over the last second
         self._pending = None    # chunks since the verifier fired, while waiting for the base model
         self.verifier = None    # the personal verifier ("train my voice"), when there is one
         self._verifier_stamp = None
+        self.trained_threshold = None  # the verifier's own threshold (from training)
+        self.mic_threshold = None      # ... recalibrated for the mic in use (jarvis.wake_mic), when it has been
         if load_verifier:
             self.reload_verifier()
 
@@ -628,11 +638,22 @@ class WakeWord:
             self.sensitivity = wake_training.level_threshold(self.base_sensitivity, level)
             return False
         self.verifier, info = loaded
-        self.sensitivity = wake_training.level_threshold(float(info.get("threshold", 0.5)), level)
+        self.trained_threshold = float(info.get("threshold", 0.5))
+        self.sensitivity = wake_training.level_threshold(self.mic_threshold or self.trained_threshold, level)
         self.confirm_base = float(info.get("confirm_base", wake_training.CONFIRM_BASE))
         log.info("[wake] your personal wake word model is on (threshold %.2f, %s sensitivity)", self.sensitivity,
                  level)
         return True
+
+    def set_mic_threshold(self, threshold):
+        """The personal verifier's threshold for the mic in use (None: back to the trained one). Settings > Hey
+        Jarvis sensitivity still moves it."""
+        from jarvis import wake_training
+
+        self.mic_threshold = threshold
+        if self.verifier is not None:
+            base = threshold or self.trained_threshold or 0.5
+            self.sensitivity = wake_training.level_threshold(base, getattr(config, "WAKE_LEVEL", "medium"))
 
     def maybe_reload(self):
         """Pick up a model trained in the Settings window (another process) without a restart."""
@@ -663,6 +684,7 @@ class WakeWord:
         chunk = np.frombuffer(b"".join(self._buffer), dtype=np.int16)
         self._buffer = []
         scores = self.model.predict(chunk)
+        self.chunks = getattr(self, "chunks", 0) + 1
         base = float(max(scores.values())) if scores else 0.0
         self.base_score = score = base
         self._recent_base.append(base)
@@ -689,6 +711,11 @@ class WakeWord:
                 return True
             self._pending = 0
         return False
+
+    @property
+    def pending(self):
+        """The personal verifier fired and the base model's answer is awaited (a few chunks)."""
+        return getattr(self, "_pending", None) is not None
 
     def reset(self):
         self._buffer = []

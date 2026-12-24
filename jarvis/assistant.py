@@ -443,11 +443,19 @@ class Assistant:
         line = (f"[heartbeat] {self.status} | mic {rate:.0f} frames/s | mic restarts {restarts}"
                 + (f" (last {last[0]:%H:%M:%S}: {last[1]})" if last else "")
                 + (" | conversation mode" if self.conversation else "")
-                + (f" | wake checks sent today {checks['count']}" if (checks := getattr(self.voice, "clip_checks", None))
-                   and checks.get("count") else "")
+                + self._wake_checks()
                 + (f" | neural voice this hour: {stats}" if (stats := self._tts_stats()) else ""))
         log.info(line)
         return line
+
+    def _wake_checks(self):
+        """' | wake checks 4/h (12 today)': clips sent to speech recognition to check a near wake word."""
+        today = getattr(self.voice, "clip_checks", None) or {}
+        checks = getattr(self.voice, "wake_checks", None)
+        if not today.get("count") and checks is None:
+            return ""
+        per_hour = checks.per_hour() if checks is not None else 0
+        return f" | wake checks {per_hour}/h ({today.get('count', 0)} today)"
 
     def run(self):
         """The loop. Returns when someone says goodbye, stop() is called, or Ctrl+C. An error while listening or in

@@ -435,6 +435,14 @@ def test_the_noise_peak_is_capped_when_someone_talks_during_the_measurement():
     assert detector.set_room(3, 2) == audio.MIN_ENERGY
 
 
+def test_a_measurement_during_talk_never_sets_a_deaf_threshold():
+    """Live (2026-12-24): calibrated while people talked nearby (median ~280, peaks in the thousands), the 3x cap
+    gave a speech threshold of 1205, over the user's own voice at that mic. The peak term now adds at most 400."""
+    detector = audio.SpeechDetector()
+    assert detector.set_room(281, 3400) == pytest.approx(440)         # 281 x 1.3 = 365 from the median alone
+    assert detector.set_room(45, 3400) == pytest.approx(264)
+
+
 def test_calibrate_also_takes_the_noise_peaks():
     def frame(level):
         return np.full(audio.FRAME, level, dtype=np.int16).tobytes()

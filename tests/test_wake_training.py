@@ -14,7 +14,7 @@ import config
 from jarvis import audio, wake_training as wt
 from jarvis.assistant import Assistant
 from jarvis.router import handle
-from test_speed import QUIET, FakeSTT, make_voice
+from test_speed import QUIET, SPEECH, FakeSTT, make_voice
 
 LOUD_WAKE, LOUD_TALK = 5000, 2500
 
@@ -263,7 +263,7 @@ class ConfirmWake:
 
     def feed(self, frame):
         self.count += 1
-        return "confirm" if self.count == 5 else False
+        return "confirm" if self.count == 30 else False  # after 0.6 s of the phrase
 
     def reset(self):
         pass
@@ -276,7 +276,7 @@ def test_plain_jarvis_is_the_wake_word_once_the_words_say_so(monkeypatch, caplog
 
     caplog.set_level(logging.INFO)
     monkeypatch.setattr(voice, "beep", lambda: None)
-    v = make_voice([QUIET] * 120, wake=ConfirmWake(), stt_engine=FakeSTT(said))
+    v = make_voice([SPEECH] * 30 + [QUIET] * 120, wake=ConfirmWake(), stt_engine=FakeSTT(said))
     assert v.listen(wake=True) == accepted and v.last_wake == bool(accepted)
     assert v.clip_checks["count"] == 1 and "sending a short clip for transcription (#1 today)" in caplog.text
 
@@ -292,7 +292,7 @@ def test_plain_jarvis_alone_gets_a_yes():
 def test_the_heartbeat_shows_how_many_clips_were_checked():
     voice = FakeVoice()
     voice.clip_checks = {"day": "2026-12-02", "count": 3}
-    assert "wake checks sent today 3" in Assistant(voice).heartbeat(force=True)
+    assert "wake checks 0/h (3 today)" in Assistant(voice).heartbeat(force=True)
 
 
 # ---------------------------------------------------------------- commands and the setting

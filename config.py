@@ -338,6 +338,11 @@ WAKE_SENSITIVITY = _float("WAKE_SENSITIVITY", 0.5)      # openWakeWord "hey jarv
 # A "hey jarvis" that scores at least this (but under WAKE_SENSITIVITY) gets a second chance: the phrase is
 # transcribed, and accepted if it starts with the wake word. Only near-misses are ever transcribed; 0 turns this off.
 WAKE_NEAR_MISS = _float("WAKE_NEAR_MISS", 0.2)
+# ... and only within this much under the threshold, when the clip holds real speech, at most
+# WAKE_CHECKS_PER_10_MIN of them in 10 minutes (jarvis.wake_checks). Live, every score over 0.2 was checked: ~100
+# clips in 7 minutes, the personal model scoring a headset's hiss.
+WAKE_NEAR_BAND = _float("WAKE_NEAR_BAND", 0.15)
+WAKE_CHECKS_PER_10_MIN = int(_float("WAKE_CHECKS_PER_10_MIN", 10))
 # Settings > Hey Jarvis sensitivity: "low" (fewer false wake-ups), "medium", "high" (hears you more easily).
 # It moves the threshold of the personal model ("train my voice"), or of the plain one without it.
 WAKE_LEVEL = _str("WAKE_LEVEL", "medium").lower()

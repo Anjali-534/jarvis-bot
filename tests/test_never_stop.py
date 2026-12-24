@@ -472,7 +472,8 @@ def test_the_standby_tone_is_soft_and_low():
 
 # ---------------------------------------------------------------- wake word: near misses get a second chance
 class NearWake:
-    """Scores for each 20 ms frame: `peak` for frames 5-9 (a near miss), else 0. Never fires."""
+    """Scores for each 20 ms frame: `peak` for frames 25-29 (a near miss at the end of the phrase), else 0.
+    Never fires."""
     sensitivity = 0.5
 
     def __init__(self, peak):
@@ -480,20 +481,20 @@ class NearWake:
 
     def feed(self, frame):
         self.count += 1
-        self.last_score = self.peak if 5 <= self.count < 10 else 0.0
+        self.last_score = self.peak if 25 <= self.count < 30 else 0.0
         return False
 
     def reset(self):
         pass
 
 
-def near_voice(monkeypatch, transcript, peak=0.3):
+def near_voice(monkeypatch, transcript, peak=0.42):
     from jarvis import voice
 
     clock = Clock()
     monkeypatch.setattr(voice.time, "monotonic", clock)
     monkeypatch.setattr(voice, "beep", lambda: None)
-    v = make_voice([QUIET] * 40 + [SPEECH] * 30 + [QUIET] * 60, wake=NearWake(peak), stt_engine=FakeSTT(transcript))
+    v = make_voice([SPEECH] * 30 + [QUIET] * 100, wake=NearWake(peak), stt_engine=FakeSTT(transcript))
     real_read = v.mic.read
 
     def read():
@@ -508,7 +509,7 @@ def test_a_near_miss_that_was_hey_jarvis_is_accepted(monkeypatch, caplog):
     caplog.set_level(logging.INFO)
     v = near_voice(monkeypatch, "Hey Jarvis time kya hai")
     assert v.listen(wake=True) == "hey jarvis time kya hai" and v.last_wake
-    assert "near miss: score 0.30" in caplog.text
+    assert "near miss: score 0.42" in caplog.text
 
 
 def test_a_near_miss_that_wasnt_the_wake_word_is_dropped(monkeypatch):
@@ -518,6 +519,11 @@ def test_a_near_miss_that_wasnt_the_wake_word_is_dropped(monkeypatch):
 
 def test_low_scores_are_never_transcribed(monkeypatch):
     v = near_voice(monkeypatch, "Hey Jarvis", peak=0.05)
+    assert v.listen(wake=True) == "" and v.stt.calls == []
+
+
+def test_scores_below_the_narrow_band_are_never_transcribed(monkeypatch):
+    v = near_voice(monkeypatch, "Hey Jarvis", peak=0.3)   # threshold 0.5, band 0.35-0.5 (it used to be 0.2 and up)
     assert v.listen(wake=True) == "" and v.stt.calls == []
 
 

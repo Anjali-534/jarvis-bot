@@ -92,6 +92,11 @@ class Voice:
         self._near = {"peak": 0.0, "at": 0.0}
         self._second_chance_text = None
         self.clip_checks = {"day": "", "count": 0}  # wake-word checks sent to speech recognition today
+        from jarvis import wake_checks
+
+        self.wake_checks = wake_checks.Checks()  # which near-misses get a check: band, speech, cap, back-off
+        self._wake_cal = None         # wake_mic.MicCalibration: the personal model's threshold per mic
+        self._wake_chunk = 0
         self._spoke = True            # Jarvis said something since the last listen: drop that audio first
         self.rate_delta = 0           # speaking-rate change for the mood (jarvis.mood sets a callable)
         self.prosody = None           # Jarvis's own emotion: rate / pitch / volume (jarvis.emotion sets a callable)
@@ -786,6 +791,7 @@ class Voice:
                 pass
         if not info.first:
             self._mic_changed_at = time.monotonic()
+        self._apply_mic_wake(info.name)
         log.info("[audio] %s %s: %d Hz -> 16 kHz, %d ch; room level %s median / %s p90; speech threshold %s -> %s; "
                  "your voice level on this mic: %s", "mic in use:" if info.first else "mic changed to", info.name,
                  info.rate, info.channels, _num(info.median), _num(info.p90), _num(before), _num(after),
@@ -797,6 +803,7 @@ class Voice:
         try:
             self.wake = audio.WakeWord()
             log.info("[wake] Offline wake word ready: say \"Hey Jarvis\".")
+            self._apply_mic_wake(getattr(self.mic, "device_name", "") or "")
         except Exception as exc:
             self._wake_failed = True
             log.warning(f"[wake] openWakeWord unavailable ({exc}); using the spoken wake word through speech "
@@ -997,9 +1004,10 @@ class Voice:
             self._recent.append(frame)
             self.detector.is_speech(frame)  # tracks quiet levels for idle recalibration
             fired = self.wake.feed(frame)
+            self._watch_room(frame, fired)
             if fired == "confirm":  # the personal model heard it, the base model barely did: plain "Jarvis"?
                 self._near["peak"] = 0.0
-                text = self._second_chance("your voice model heard it; checking the words")
+                text = self._second_chance("your voice model heard it; checking the words", kind="confirm")
                 if text:
                     self._second_chance_text = text
                     timing.begin()
@@ -1009,13 +1017,14 @@ class Voice:
                 continue
             if fired:
                 self._near["peak"] = 0.0
+                self._woke()
                 timing.begin()
                 timing.mark("wake")
                 beep()
                 self.mic.flush()  # drop the beep itself
                 return True
             if self._near_miss_over():
-                text = self._second_chance("near miss")
+                text = self._second_chance("near miss", kind="near")
                 if text:
                     self._second_chance_text = text
                     timing.begin()
@@ -1029,11 +1038,20 @@ class Voice:
         return False
 
     def _near_miss_over(self):
-        """True once a score close to the threshold (WAKE_NEAR_MISS) has come and gone; it's logged."""
+        """True once a score just under the threshold (in the WAKE_NEAR_BAND below it) has come and gone; it's
+        logged. Not while the personal model's detection waits for the base model (that's a detection, not a miss:
+        live, a 0.98 was logged as a near miss)."""
+        from jarvis import wake_checks
+
         score = getattr(self.wake, "last_score", 0.0)
-        if config.WAKE_NEAR_MISS <= 0:
+        sensitivity = getattr(self.wake, "sensitivity", 1.0)
+        floor = wake_checks.near_floor(sensitivity)
+        if floor is None:
             return False  # second chances switched off (WAKE_NEAR_MISS=0): nothing is ever transcribed
-        if score >= config.WAKE_NEAR_MISS:
+        if getattr(self.wake, "pending", False):
+            self._near["peak"] = 0.0
+            return False
+        if floor <= score < sensitivity:
             self._near["peak"] = max(self._near["peak"], score)
             self._near["at"] = time.monotonic()
             return False
@@ -1051,14 +1069,24 @@ class Voice:
         self.clip_checks["count"] += 1
         log.info("[wake] %s: sending a short clip for transcription (#%d today)", why, self.clip_checks["count"])
 
-    def _second_chance(self, why="near miss"):
+    def _second_chance(self, why="near miss", kind="near"):
         """A near-miss (or a plain "Jarvis" only the personal model caught) might still be the wake word: transcribe
         the last 1.5 s plus what follows, and accept it only if it starts with "Jarvis" or "Hey Jarvis". Returns the
-        transcript, or None. Only these moments are ever transcribed."""
+        transcript, or None. Only these moments are ever transcribed, and only when they hold real speech (and, for
+        near-misses, within the 10-minute cap and not while backing off: jarvis.wake_checks)."""
         if self.stt is None:
             return None
-        from jarvis import audio
+        from jarvis import audio, wake_checks
 
+        checks = self._checks()
+        floor = (wake_checks.voice_floor(self.detector, getattr(self, "voice_level", None)) if kind == "near"
+                 else audio.MIN_ENERGY)
+        voiced = wake_checks.voiced_seconds(list(self._recent), self.detector, floor)
+        ok, reason = checks.allow(kind, voiced)
+        if not ok:
+            log.info("[wake] %s not checked (%s; %.2f s of speech over %.0f)", why, reason, voiced, floor)
+            return None
+        checks.record(kind)
         self._count_clip_check(why)
 
         preroll = b"".join(self._recent)
@@ -1070,9 +1098,93 @@ class Voice:
             return None
         if WAKE_START.match(text):
             log.info("[wake] the near miss was the wake word: %r", text)
+            checks.result(kind, True)
+            self._woke()
             return text.lower()
-        log.info("[wake] the near miss wasn't the wake word")
+        words = len(text.split())
+        log.info("[wake] the near miss wasn't the wake word (%s)", f"{words} words" if words else "no words")
+        checks.result(kind, False)
         return None
+
+    def _checks(self):
+        checks = getattr(self, "wake_checks", None)
+        if checks is None:
+            from jarvis import wake_checks
+
+            checks = self.wake_checks = wake_checks.Checks()
+        return checks
+
+    def _woke(self):
+        """The wake word was heard: the near-miss back-off ends, and its windows aren't counted as the room."""
+        self._checks().woke()
+        cal = getattr(self, "_wake_cal", None)
+        if cal is not None:
+            cal.collector.woke(getattr(self.mic, "device_name", "") or "")
+
+    # ---------------------------------------------------------------- the personal model's threshold per mic
+    def _calibration(self):
+        if getattr(self, "_wake_cal", None) is None:
+            from jarvis import wake_mic
+
+            self._wake_cal = wake_mic.MicCalibration(self._mic_wake_result)
+        return self._wake_cal
+
+    def _apply_mic_wake(self, device):
+        """The mic in use changed (or the wake word loaded): its own threshold, when it has been calibrated for the
+        current personal model; else the trained one until it is."""
+        wake = getattr(self, "wake", None)
+        if wake is None or getattr(wake, "verifier", None) is None or not hasattr(wake, "set_mic_threshold"):
+            return
+        try:
+            entry = self._calibration().stored(device)
+        except Exception:
+            log.debug("couldn't read the mic thresholds", exc_info=True)
+            entry = None
+        wake.set_mic_threshold(entry["threshold"] if entry else None)
+        if entry:
+            log.info("[wake] threshold for %s: %.2f (calibrated on this mic, margin %.2f over its room)", device,
+                     entry["threshold"], entry.get("margin", 0.0))
+        else:
+            log.info("[wake] threshold for %s: %.2f as trained, until this mic's room has been measured (2 min)",
+                     device, wake.sensitivity)
+
+    def _mic_wake_result(self, device, result):
+        wake = getattr(self, "wake", None)
+        if wake is not None and device == (getattr(self.mic, "device_name", "") or ""):
+            wake.set_mic_threshold(result["threshold"])
+
+    def _voice(self, frame):
+        vad = getattr(self.detector, "vad", None)
+        if vad is None:
+            return False
+        try:
+            from jarvis import audio
+
+            return bool(vad.is_speech(frame, audio.RATE))
+        except Exception:
+            return False
+
+    def _watch_room(self, frame, fired):
+        """While waiting for the wake word: the verifier's score of every 80 ms window and the quiet audio, per mic,
+        for that mic's threshold. Nothing is kept on disk but the resulting numbers."""
+        wake = self.wake
+        if fired or getattr(wake, "verifier", None) is None or self.mic is None:
+            return
+        chunks = getattr(wake, "chunks", None)
+        if chunks is None or chunks == getattr(self, "_wake_chunk", 0):
+            return
+        self._wake_chunk = chunks
+        from jarvis import audio
+
+        device = getattr(self.mic, "device_name", "") or ""
+        cal = self._calibration()
+        if device in cal.done:
+            return
+        cal.collector.add_score(device, getattr(wake, "last_score", 0.0))
+        if audio.rms(frame) < getattr(self.detector, "plain", self.detector.threshold) and not self._voice(frame):
+            cal.collector.add_quiet(device, frame)  # the room itself (no talk, no music): to mix the clips with
+        level = getattr(self, "voice_level", None)
+        cal.maybe_start(device, level.level_db if level is not None else None)
 
     def count_wake_hits(self, expected=10, seconds=60.0, on_hit=None):
         """"Test wake word 10 times": count separate detections while the user says it `expected` times. A plain
@@ -1087,7 +1199,7 @@ class Voice:
             self._recent.append(frame)
             fired = self.wake.feed(frame)
             if fired == "confirm":
-                if self._second_chance("counting: checking the words"):
+                if self._second_chance("counting: checking the words", kind="confirm"):
                     result["hits"] += 1
                     result["confirmed"] += 1
             elif fired:
