@@ -606,11 +606,11 @@ class MyVoiceSection(Section):
                         pcm = record()
                         if self.stop_flag.is_set():
                             return "Stopped. Nothing was kept."
-                        heard = recognizer.transcribe(pcm, config.SPEECH_LANGUAGE) if pcm else ""
-                        result = my_voice.verify_consent(np.frombuffer(pcm, dtype=np.int16), heard or "", sentence,
+                        heard = my_voice.hear(pcm, recognizer.transcribe) if pcm else []
+                        result = my_voice.verify_consent(np.frombuffer(pcm, dtype=np.int16), heard, sentence,
                                                          reference=enrolled)
                         if result.ok:
-                            my_voice.save_consent(sentence, heard, result)
+                            my_voice.save_consent(sentence, result.heard, result)
                             break
                         say("That didn't match the sentence." if not result.text_ok else
                             "That didn't sound like your enrolled voice.")

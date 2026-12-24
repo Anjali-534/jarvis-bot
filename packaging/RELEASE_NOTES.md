@@ -1,6 +1,9 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.4.4: fun voices
+### What's new in 1.4.5
+- **My voice: your name is heard more kindly.** Speech recognition sometimes runs "Main" and your name together into one word, and the consent failed. Now the consent is heard in both Hindi and English, and when the voice is clearly yours, a name that *sounds* right is accepted. Everything else in the sentence, including today's date, still has to match exactly, and someone else reading it is still refused.
+
+### Also new in 1.4.4: fun voices
 - **Parrot mode.** "Meri nakal kar" or "repeat after me": Jarvis repeats what you say in a chipmunk, giant, robot, echo, hall, radio, alien, slow-mo or fast voice. Then "robot wali awaaz mein", "aur patli", "ulta bol" (backwards), and "bas" to stop. It uses only your live voice from the mic, and nothing is saved.
 - **Characters.** "Cricket commentator ki tarah aaj ka weather bata", "dadi ki tarah samjha recursion kya hai", news anchor, filmy villain, pirate, robot, dramatic narrator, excited YouTuber. Each one has the same facts, its own words and its own voice. "Normal ho ja" ends it.
 - **"Meri tarah bol".** He answers the way you talk: your Hinglish, your fillers, your length.

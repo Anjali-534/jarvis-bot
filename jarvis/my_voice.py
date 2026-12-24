@@ -6,7 +6,9 @@ How it's set up (Settings > My voice, or "meri awaaz set up karo"):
    SHA-256, run with onnxruntime. Nothing is sent anywhere.
 2. Consent: you read the consent sentence aloud ("Main <name>, Jarvis ko apni awaaz use karne ki permission deti hoon,
    aaj <date> ko"). It must match the text (speech recognition) AND be your voice: the speaker check compares it with
-   your own "Hey Jarvis" training clips (jarvis.speaker). Both, or nothing is kept.
+   your own "Hey Jarvis" training clips (jarvis.speaker). Both, or nothing is kept. It's heard as Hindi and as
+   English (either may pass); only when the voice score is clearly high (FUZZY_NAME_SCORE) may the NAME match by
+   sound ("Main <name>" heard as one word): the rest of the sentence and the date stay strict.
 3. Samples: you read SAMPLE_LINES (about 1-2 minutes), each checked to be you again, recorded from the microphone
    only. Your tone of voice (256 numbers) is worked out from them.
 
@@ -53,6 +55,9 @@ LIVE_RTF = 3.0             # converting at or under 3x real time: any line up to
 LIVE_CHARS = 200
 MIN_SAMPLE_SECONDS = 45    # speech needed across the samples
 TEXT_MATCH = 0.6           # share of the consent sentence's words that must be heard
+FUZZY_NAME_SCORE = 0.60    # a speaker score this high (well above speaker.SAME, 0.45) lets a mis-heard NAME pass on
+                           # how it sounds: Google merged "Main <name>" into one word (2026-12-23, en-IN and hi-IN)
+CONSENT_LANGUAGES = ("hi-IN", "en-IN")  # the consent is heard in both; either transcript may pass
 PREGENERATE = 15           # common phrases made ahead after setup
 
 HF = "https://huggingface.co/{repo}/resolve/{rev}/{path}?download=true"
@@ -214,8 +219,40 @@ def _words(text):
     return re.findall(r"[a-z0-9]+", roman)
 
 
-def text_matches(heard, sentence):
-    """Did they read the consent sentence? Most of its words, in order, plus the name, 'permission' and the day."""
+def _edits(a, b):
+    """Levenshtein distance: letters added, dropped or changed."""
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, y in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (x != y))
+    return row[-1]
+
+
+def _sounds_like(said, name):
+    """The same name, mis-heard: Double Metaphone codes at most one edit apart (doubled letters collapsed) AND the
+    spelling at most 40% different. 'manita' / 'mainanita' (MNT) yes; 'mainpriya' / 'mainanita' no."""
+    from jarvis import names
+
+    def codes(word):
+        return {re.sub(r"(.)\1+", r"\1", code) for code in names.sound(word)}
+
+    if not any(x == y or (min(len(x), len(y)) >= 3 and _edits(x, y) <= 1) for x in codes(said) for y in codes(name)):
+        return False
+    return 1 - _edits(said, name) / max(len(said), len(name)) >= 0.6
+
+
+def _name_sounds_heard(said, name, lead):
+    """Is the name in what was heard, by sound? Also "main" + name run together into one word ("manita")."""
+    targets = [name] + ([lead + name] if lead else [])
+    heard = said + [a + b for a, b in zip(said, said[1:])]
+    return any(_sounds_like(word, target) for word in heard for target in targets if len(word) > 2)
+
+
+def text_matches(heard, sentence, fuzzy_name=False):
+    """Did they read the consent sentence? Most of its words, in order, plus the name, 'permission' and the day.
+    fuzzy_name (only when the voice is clearly the owner's): the NAME may also match by how it sounds. Everything else
+    stays strict."""
     said, wanted = _words(heard), _words(sentence)
     if not said or not wanted:
         return False
@@ -229,9 +266,26 @@ def text_matches(heard, sentence):
         return any(difflib.SequenceMatcher(None, word, w).ratio() >= 0.75 or (len(word) > 2 and bones(w) == bones(word))
                    for w in said)
 
-    name = wanted[1] if wanted[0] in ("main", "i") and len(wanted) > 1 else wanted[0]
+    lead = wanted[0] if wanted[0] in ("main", "i") and len(wanted) > 1 else ""
+    name = wanted[1] if lead else wanted[0]
     day = next((w for w in wanted if w.isdigit() and len(w) <= 2), None)
-    return share >= TEXT_MATCH and has(name) and "permission" in said and (day is None or day in said)
+    if not (share >= TEXT_MATCH and "permission" in said and (day is None or day in said)):
+        return False
+    return has(name) or (fuzzy_name and _name_sounds_heard(said, name, lead))
+
+
+def hear(pcm, transcribe):
+    """Every different transcript of the consent, heard as Hindi AND as Indian English. transcribe(pcm, language)."""
+    heard = []
+    for language in CONSENT_LANGUAGES:
+        try:
+            text = (transcribe(pcm, language) or "").strip()
+        except Exception as exc:
+            log.warning("[my voice] %s speech recognition failed: %s", language, exc)
+            continue
+        if text and text not in heard:
+            heard.append(text)
+    return heard
 
 
 @dataclass
@@ -241,22 +295,35 @@ class ConsentResult:
     speaker_ok: bool
     score: float
     reason: str = ""
+    heard: str = ""          # the transcript that passed (else the first one)
+    fuzzy_name: bool = False  # the name only matched by how it sounds
 
 
 def verify_consent(samples, heard, sentence, reference=None):
-    """Both must pass: the words (speech recognition) and the voice (the enrolled owner)."""
+    """Both must pass: the words (speech recognition) and the voice (the enrolled owner). heard: one transcript or a
+    list (hear(): Hindi and English); any one may pass. The name may match by sound only when the voice score is at
+    least FUZZY_NAME_SCORE."""
     from jarvis import speaker
 
-    text_ok = text_matches(heard, sentence)
+    heards = [heard] if isinstance(heard, str) else [h for h in heard if h] or [""]
     found = speaker.check(samples, 16000, reference=reference)
+    fuzzy = found.same and found.score >= FUZZY_NAME_SCORE
+    passed = next((h for h in heards if text_matches(h, sentence)), None)
+    loose = None
+    if passed is None and fuzzy:
+        loose = next((h for h in heards if text_matches(h, sentence, fuzzy_name=True)), None)
+    text_ok = passed is not None or loose is not None
     reason = "" if text_ok and found.same else ("wrong_words" if not text_ok else found.reason or "other_voice")
-    return ConsentResult(text_ok and found.same, text_ok, found.same, found.score, reason)
+    return ConsentResult(text_ok and found.same, text_ok, found.same, found.score, reason,
+                         heard=next((h for h in (passed, loose) if h is not None), heards[0]),
+                         fuzzy_name=loose is not None)
 
 
 def save_consent(sentence, heard, result):
     """Keep the record of the consent (no audio): who, what was said, when, the scores, and for which PC and user."""
     record = {"id": uuid.uuid4().hex[:12], "name": owner_name(), "sentence": sentence, "heard": heard,
-              "speaker_score": result.score, "given": time.strftime("%Y-%m-%dT%H:%M:%S"), "device": device_id()}
+              "speaker_score": result.score, "name_by_sound": bool(getattr(result, "fuzzy_name", False)),
+              "given": time.strftime("%Y-%m-%dT%H:%M:%S"), "device": device_id()}
     base_dir().mkdir(parents=True, exist_ok=True)
     consent_path().write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
     return record

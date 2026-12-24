@@ -414,6 +414,70 @@ def test_consent_needs_both_the_words_and_the_owners_voice(voices):
     assert not short.ok
 
 
+ANJALI = "Main Anjali, Jarvis ko apni awaaz use karne ki permission deti hoon, aaj 23 December 2026 ko."
+# what Google really returned for "Main Anjali" (live, 2026-12-23, en-IN and hi-IN): one merged word
+MANCHALI = "Manchali Jarvis ko apni awaaz use karne ki permission deti hoon aaj 23 December 2026 ko"
+
+
+def _score(monkeypatch, score):
+    """The speaker check returns this score (same voice at or above speaker.SAME)."""
+    monkeypatch.setattr(speaker, "check", lambda samples, rate=RATE, reference=None: speaker.Check(
+        score >= speaker.SAME, score, "" if score >= speaker.SAME else "other_voice"))
+
+
+def test_the_name_alone_may_match_by_sound_and_only_when_asked():
+    assert not my_voice.text_matches(MANCHALI, ANJALI)                    # strict: the name wasn't heard
+    assert my_voice.text_matches(MANCHALI, ANJALI, fuzzy_name=True)       # by sound: main + anjali run together
+    assert my_voice.text_matches(MANCHALI.replace("Manchali", "Main Anjalee"), ANJALI, fuzzy_name=True)
+    for other in ("Main Priya", "Main Riya", "Main Meera", "Mainchand"):  # another name doesn't sound like it
+        assert not my_voice.text_matches(MANCHALI.replace("Manchali", other), ANJALI, fuzzy_name=True), other
+    # everything but the name stays strict
+    assert not my_voice.text_matches(MANCHALI.replace("23", "22"), ANJALI, fuzzy_name=True)
+    assert not my_voice.text_matches(MANCHALI.replace("permission", "awaaz"), ANJALI, fuzzy_name=True)
+    assert not my_voice.text_matches("Manchali Jarvis ko 23 December", ANJALI, fuzzy_name=True)
+
+
+def test_manchali_in_my_voice_passes(voices):
+    result = my_voice.verify_consent(voiced(150, 4.0), MANCHALI, ANJALI, reference=voices)  # score 1.0
+    assert result.ok and result.fuzzy_name and result.heard == MANCHALI
+
+
+def test_manchali_in_another_voice_fails(voices, monkeypatch):
+    result = my_voice.verify_consent(voiced(230, 4.0), MANCHALI, ANJALI, reference=voices)
+    assert not result.ok and not result.speaker_ok
+    # a voice that only just passes the speaker bar (0.45-0.60) still needs the name heard properly
+    _score(monkeypatch, 0.52)
+    result = my_voice.verify_consent(voiced(150, 4.0), MANCHALI, ANJALI)
+    assert result.speaker_ok and not result.ok and result.reason == "wrong_words" and not result.fuzzy_name
+    _score(monkeypatch, 0.60)
+    assert my_voice.verify_consent(voiced(150, 4.0), MANCHALI, ANJALI).ok
+
+
+def test_a_wrong_date_fails_even_in_my_voice(voices):
+    for heard in (MANCHALI.replace("23", "22"), ANJALI.replace("23", "22")):
+        result = my_voice.verify_consent(voiced(150, 4.0), heard, ANJALI, reference=voices)
+        assert not result.ok and result.speaker_ok and result.reason == "wrong_words"
+
+
+def test_the_consent_is_heard_in_hindi_and_english_and_either_may_pass(voices):
+    asked = []
+
+    def transcribe(pcm, language):
+        asked.append(language)
+        if language == "en-IN":
+            raise RuntimeError("no network")
+        return "मैं अंजलि जार्विस को अपनी आवाज़ यूज़ करने की परमिशन देती हूं आज 23 दिसंबर 2026 को"
+
+    heard = my_voice.hear(b"pcm", transcribe)
+    assert asked == ["hi-IN", "en-IN"] and len(heard) == 1
+    result = my_voice.verify_consent(voiced(150, 4.0), ["hello jarvis"] + heard, ANJALI, reference=voices)
+    assert result.ok and not result.fuzzy_name and result.heard == heard[0]
+    both = my_voice.hear(b"pcm", lambda pcm, language: {"hi-IN": "kuch aur", "en-IN": "Kuch aur"}[language])
+    assert both == ["kuch aur", "Kuch aur"]
+    assert not my_voice.verify_consent(voiced(150, 4.0), both, ANJALI, reference=voices).ok
+    assert not my_voice.verify_consent(voiced(150, 4.0), [], ANJALI, reference=voices).ok
+
+
 def test_without_enrollment_nothing_passes(voices, monkeypatch):
     monkeypatch.setattr(speaker, "training_clips", lambda: [])
     found = speaker.check(voiced(150, 4.0))

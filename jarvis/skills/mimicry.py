@@ -451,13 +451,15 @@ def set_up_my_voice(ctx, command, match):
     for attempt in range(2):
         ctx.say(hl(f"Ye line apni awaaz mein padho: {sentence}", f"Read this line out loud: {sentence}"))
         pcm = ctx.voice.record_user(seconds_limit=15, timeout=8)
-        heard = (ctx.voice.transcribe(pcm) or "") if pcm else ""
         if not pcm:
             continue
+        stt = getattr(getattr(ctx.voice, "stt", None), "transcribe", None)
+        heard = my_voice.hear(pcm, stt) if stt else [ctx.voice.transcribe(pcm) or ""]  # Hindi and English
         import numpy as np
 
         result = my_voice.verify_consent(np.frombuffer(pcm, dtype=np.int16), heard, sentence, reference=enrolled)
-        log.info("[my voice] consent: words %s, voice %s (%.2f)", result.text_ok, result.speaker_ok, result.score)
+        log.info("[my voice] consent: words %s%s, voice %s (%.2f)", result.text_ok,
+                 " (name by sound)" if result.fuzzy_name else "", result.speaker_ok, result.score)
         if result.ok:
             break
         ctx.say(hl("Ye line poori match nahi hui." if not result.text_ok else "Ye awaaz enrolled awaaz se match nahi "
@@ -466,7 +468,7 @@ def set_up_my_voice(ctx, command, match):
     if result is None or not result.ok:
         return hl("Consent verify nahi hua, toh kuch save nahi kiya.", "The consent couldn't be verified, so nothing "
                   "was saved.")
-    my_voice.save_consent(sentence, heard, result)
+    my_voice.save_consent(sentence, result.heard, result)
     ctx.say(hl("Shukriya! Ab kuch lines padho, ek ek karke.", "Thank you! Now read a few lines, one at a time."))
     import numpy as np
 
