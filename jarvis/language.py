@@ -115,8 +115,8 @@ def display_script():
 
 
 # ---------------------------------------------------------------- what the AI is told
-DEVANAGARI = ("Write Hindi words in Devanagari and everyday English words (phone, file, meeting, app) in English "
-              "letters, e.g. 'ठीक है, file save कर दी।' ")
+DEVANAGARI = ("Write Hindi words in Devanagari and everyday English words and names (phone, file, meeting, app, India, "
+              "WhatsApp) in English letters. ")
 NATURAL_HINDI = ("natural spoken Hindi, the way friends in a North Indian city talk: mostly Hindi words but not formal or "
                  "literary Hindi (मदद not सहायता, शायद not संभवतः, ज़रूरी not अनिवार्य), keeping the English words "
                  "people really use. ")
@@ -154,8 +154,8 @@ def closing_rule(nickname=""):
         return ""
     who = nickname or "the user"
     return (f"\nLANGUAGE, most important, overrides the language rules above: reply in Hinglish, in Roman script "
-            f"(English letters only, no Devanagari), mixing Hindi and English the way {who} talks, e.g. 'Haan, "
-            f"photosynthesis mein plants sunlight se apna khana banate hain.' Even if {who} asks in English.")
+            f"(English letters only, no Devanagari), mixing Hindi and English the way {who} talks: Hindi sentence "
+            f"structure, English for technical words and names. Even if {who} asks in English.")
 
 
 def translate_prompt(target):

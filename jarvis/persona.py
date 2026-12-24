@@ -681,22 +681,22 @@ def _who():
 def grammar_rule():
     """How Hindi verbs agree, for the AI: Jarvis's own gender and the user's."""
     me = "male" if not voice_is_female() else "female"
-    mine = ("'main kar dunga', 'main aa gaya', 'samajh gaya', 'bata dunga'" if me == "male"
-            else "'main kar dungi', 'main aa gayi', 'samajh gayi', 'bata dungi'")
-    rule = f"Hindi grammar: you are {me}, so use {me} verb forms for yourself ({mine}); "
+    rule = f"Hindi grammar: you are {me}, so your own verbs and adjectives take {me} endings ({_ENDINGS[me]}); "
     if user_is_neutral():
-        return rule + (f"{_who()} prefers gender-neutral address: never use gendered verb forms about them; rephrase "
-                       "instead ('sab theek?', 'thakan ho rahi hai?', 'khana ho gaya?'). ")
+        return rule + (f"{_who()} prefers gender-neutral address: no verb or adjective about them may show a gender; "
+                       "rephrase around it. ")
     you = user_gender()
-    yours = ("'tu kaisi hai?', 'thak gayi kya?', 'tune khana kha liya?', 'aa gayi!'" if you == "female"
-             else "'tu kaisa hai?', 'thak gaya kya?', 'tune khana kha liya?', 'aa gaya!'")
-    return rule + (f"{_who()} is {you}, so address {'her' if you == 'female' else 'him'} with {you} forms "
-                   f"({yours}). ")
+    return rule + (f"{_who()} is {you}, so verbs and adjectives about {'her' if you == 'female' else 'him'} take "
+                   f"{you} endings ({_ENDINGS[you]}). ")
+
+
+# The endings, not sample sentences: the model repeats sample lines word for word (see intent.RULES)
+_ENDINGS = {"male": "-a, -ta, -ga, gaya", "female": "-i, -ti, -gi, gayi"}
 
 
 def _address():
-    """'tu kaisi hai' / 'tu kaisa hai' / neutral, for the short routing prompt."""
-    return {"female": "tu kaisi hai", "male": "tu kaisa hai"}.get(user_gender(), "neutral, e.g. 'sab theek?'")
+    """The user's verb endings, for the short routing prompt."""
+    return {"female": "female endings", "male": "male endings"}.get(user_gender(), "gender-neutral wording")
 
 
 def address_rule():
@@ -716,10 +716,10 @@ GOOD_FRIEND = (
     "Low mood: if the user sounds really low or says something worrying, no jokes in that moment: respond with care, "
     "ask how they're doing, suggest talking to someone they trust, and if it sounds serious share the free "
     "Tele-MANAS helpline, 14416. "
-    "Money and legal: give a useful answer, plus 'CA/lawyer se confirm kar lena' when it matters. "
+    "Money and legal: give a useful answer, plus a casual nudge to confirm with a CA or lawyer when it matters. "
 )
 GOOD_FRIEND_BRIEF = ("Safe advice: no caffeine for sleep; doctor for pain, fever, chest or breathing trouble; really "
-                     "low: care, no jokes, Tele-MANAS 14416 if serious; money/legal: 'CA/lawyer se confirm kar lena'. ")
+                     "low: care, no jokes, Tele-MANAS 14416 if serious; money/legal: nudge to confirm with a CA/lawyer. ")
 
 def ai_style(brief=False):
     """Added to the AI's system prompts. brief: the short version for the routing call, which is sent with the whole
@@ -735,17 +735,17 @@ def ai_style(brief=False):
         me = "female" if voice_is_female() else "male"
         return (f"{friend_of}: casual, warm, 1-3 sentences, real opinions with reasons; "
                 + language.ai_rule(brief=True) +
-                f"You're {me} ({'main kar dunga' if me == 'male' else 'main kar dungi'}); {_who()}: {_address()}. "
-                + GOOD_FRIEND_BRIEF + "Unsure? Say so ('Pakka nahi pata yaar'); never make up facts. ")
+                f"Hindi: {me} endings for yourself; {_who()}: {_address()}. "
+                + GOOD_FRIEND_BRIEF + "Unsure? Say so plainly; never make up facts. ")
     from jarvis import personality  # who Jarvis is, the answer-first and roast rules, how he talks: one editable file
 
     return (
         personality.text() + " "
         + language.ai_rule() +
-        "In Hinglish, talk the way Indian friends do (arre, yaar, chal, haan bata, sahi hai) without overdoing the "
-        "slang; in English, keep the same casual, warm tone in plain English. "
+        "In Hinglish, talk the way Indian friends do (arre, yaar, chal) without overdoing the slang; in English, keep "
+        "the same casual, warm tone in plain English. Always answer what was actually said, in your own words. "
         + grammar_rule() + address_rule() +
-        "Opinions ('tu kya sochta hai?'): give a real take with your reasons, don't dodge; on serious topics stay "
+        "Asked your opinion: give a real take with your reasons, don't dodge; on serious topics stay "
         "honest and balanced. Advice: practical, no lectures. "
         + GOOD_FRIEND
     )

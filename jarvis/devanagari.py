@@ -280,6 +280,10 @@ def spell(word):
             prev_c = dev
             continue
         roman, (indep, matra) = unit[1], unit[2]
+        before = units[n - 1] if n else None
+        if prev_c is None and roman.startswith("a") and before and before[0] == "V" and before[1] in ("i", "ii", "ee", "e"):
+            out.append("य")                  # "Sania", "Diana": a y glide, never सनिअ
+            prev_c = "य"
         if last and roman == "a" and prev_c is not None:
             matra = "ा"                      # a final a is said: "riya" -> रिया, "meera" -> मीरा
         elif last and roman == "i":
@@ -377,11 +381,16 @@ _KI_BEFORE = set("agar main mai tu tum aap wo woh vo ye yeh usme hum koi kuch ky
                  "ab tera teri mera meri kahin kisi kaise kab kyun sab".split())
 
 
-def _word_dev(word, prev, nxt):
+def _word_dev(word, prev, nxt, name=False):
+    """One Hindi-side word in Devanagari. name: a capitalised word we don't know (a name, a place, a brand): if it
+    looks English it's written the way Hindi writes English (India -> इंडिया, never इंदिअ), else by Hindi rules."""
+    from jarvis import english_dev
+
     w = word.lower()
     if w == "ki" and (prev in _KI_AFTER or nxt in _KI_BEFORE):
         return "कि"
-    return HINDI.get(w) or spell(word)
+    return (HINDI.get(w) or english_dev.standard(w) or (english_dev.english_name(word) if name else None)
+            or spell(word))
 
 
 def to_devanagari(text):
@@ -392,11 +401,12 @@ def to_devanagari(text):
     found = _words(text)
     if not found:
         return text
-    kinds = []
+    kinds, names = [], []
     for _, _, word in found:
         kind = classify(word)
-        if kind == "" and word[:1].isupper():
-            kind = "H"            # a name: "Meera", "Rohan"
+        names.append(kind == "" and word[:1].isupper())
+        if names[-1]:
+            kind = "H"            # a name: "Meera", "Rohan", "India"
         kinds.append(kind or "E")
     kinds = _resolve(kinds)
     lowered = [w.lower() for _, _, w in found]
@@ -406,7 +416,7 @@ def to_devanagari(text):
         if kind == "H":
             prev = lowered[i - 1] if i else ""
             nxt = lowered[i + 1] if i + 1 < len(lowered) else ""
-            out.append(_word_dev(word, prev, nxt))
+            out.append(_word_dev(word, prev, nxt, name=names[i]))
         else:
             out.append(word)
         last = end
@@ -478,9 +488,11 @@ _REVERSE = {}
 def roman_word(word):
     """A Devanagari word in the usual Hinglish spelling: 'सकता' -> 'sakta' (the dictionary), else the rule-based
     romanizer ('ध्रुव' -> 'dhruv')."""
-    from jarvis import translit
+    from jarvis import english_dev, translit
 
     if not _REVERSE:
+        for dev, english in english_dev.REVERSE.items():
+            _REVERSE[translit.norm(dev)] = english          # इंडिया -> India, not "indiya"
         for roman, dev in HINDI.items():
             _REVERSE.setdefault(translit.norm(dev), roman)  # the first spelling listed is the usual one
     return _REVERSE.get(translit.norm(word)) or translit.romanize_word(word)

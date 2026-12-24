@@ -27,6 +27,9 @@ datas = [
     (str(ROOT / "packaging" / "jarvis.png"), "packaging"),
     (str(ROOT / "packaging" / "offline_speech.json"), "packaging"),
     (str(ROOT / "jarvis" / "assets" / "alarm.wav"), "jarvis/assets"),
+    # English words inside Hindi, by their sounds (jarvis/english_dev.py): CMU Pronouncing Dictionary, BSD licence
+    (str(ROOT / "jarvis" / "assets" / "cmudict.dict.gz"), "jarvis/assets"),
+    (str(ROOT / "jarvis" / "assets" / "CMUDICT-LICENSE.txt"), "jarvis/assets"),
     (str(ROOT / "jarvis" / "personality.txt"), "jarvis"),  # Jarvis's personality prompt (jarvis/personality.py)
     (str(ROOT / "jarvis" / "frontend" / "static"), "jarvis/frontend/static"),  # the chat window's page and font
 ]

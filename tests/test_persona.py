@@ -92,7 +92,7 @@ def test_verb_forms_follow_the_voice(friend, monkeypatch):
     assert persona.line("checking_online") == "Ruk, online dekhti hoon"
     monkeypatch.setattr(config, "TTS_VOICE", "en-IN-PrabhatNeural")
     assert persona.line("checking_online") == "Ruk, online dekhta hoon"
-    assert "'main kar dunga', 'main aa gaya'" in persona.ai_style()
+    assert "your own verbs and adjectives take male endings" in persona.ai_style()
 
 
 def test_restyle_gives_other_replies_a_friends_opener(friend):
@@ -164,7 +164,7 @@ def test_the_ai_talks_like_a_friend_too(friend):
 
     prompt = ai.system_prompt()
     assert "close friend from New Delhi" in prompt and "never make up facts" in prompt
-    assert "arre, yaar" in prompt and "use male verb forms for yourself" in prompt
+    assert "arre, yaar" in prompt and "your own verbs and adjectives take male endings" in prompt
     persona.set_mode(persona.PROFESSIONAL)
     try:
         assert "professional" in ai.system_prompt() and "close friend" not in ai.system_prompt()

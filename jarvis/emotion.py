@@ -45,7 +45,8 @@ SCOLD = [
     r"\b(?:sunta|sunti|sunte)\s+(?:nahi|nahin)\s+(?:hai\s+)?(?:kya|tu|tum)\b",
     r"\bkya\s+(?:kar|ukhaad|ukhad)\s+(?:raha|rahi|rahe)\s+(?:hai|ho)\s+(?:tu|tum)\b",
     r"\b(?:you(?:'re|\s+are)\s+(?:so\s+|really\s+|completely\s+|totally\s+)?" + _BAD + r")\b",
-    r"\bwhat\s+(?:the\s+hell\s+|on\s+earth\s+)?are\s+you\s+doing\b",
+    # only with "the hell" / "on earth": a plain "what are you doing" is small talk (skills/ai.py _PERSONAL)
+    r"\bwhat\s+(?:the\s+(?:hell|heck|fuck)|on\s+earth)\s+are\s+you\s+doing\b",
     r"\byou\s+(?:never|can'?t\s+even)\s+(?:get\s+(?:anything|it)\s+right|do\s+(?:anything|one\s+thing)\s+right)\b",
     r"\b(?:useless|stupid|idiot|dumb)\b(?:\s+(?:assistant|bot|jarvis|machine|robot))?",
     rf"\b{_YOU}\s+(?:bhi\s+|toh\s+|to\s+|ekdam\s+|bilkul\s+|sach\s+mein\s+|kitna\s+|kitne\s+|bahut\s+|bada\s+)*{_BAD}\b",

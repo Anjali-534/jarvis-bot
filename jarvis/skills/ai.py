@@ -835,6 +835,29 @@ _FOLLOW_UP = (r"^(?:aur|aur\?|aur batao|aur bata|aur bataiye|aur kuch|phir|phir 
               r"explain (?:it |that )?(?:in detail|more)|tell me more|aur detail mein)\??$")
 
 
+# Small talk and personal questions to Jarvis himself: friendly chat, never a file or web search (live, 2026-12-24:
+# "where were you" offered find_file and web_search and got a nonsense "which match?"). Whole sentences only (^...$),
+# so "meri file kahan thi" or "what were you doing with my file" aren't caught.
+_ME_TAIL = r"(?:\s+(?:jarvis|yaar|yar|bhai|dost|re|today|aaj|all day|itni der|itne din|kal|now|abhi|lately))*\??$"
+_YOU = r"(?:(?:tum|tu|aap)\s+)?"
+_PERSONAL = (
+    r"^(?:hey\s+|arre\s+|oye\s+|so\s+)?(?:where\s+(?:were|have)\s+you(?:\s+been)?|where\s+are\s+you|"
+    r"what\s+(?:were|are)\s+you\s+(?:doing|up\s+to)|what\s+have\s+you\s+been\s+(?:doing|up\s+to)|"
+    r"how\s+(?:was|is)\s+your\s+day|(?:did\s+you\s+|do\s+you\s+)?miss(?:ed)?\s+me|"
+    r"are\s+you\s+(?:okay|ok|alright|bored|angry|mad|upset|sad|happy|lonely|busy|free|awake)|"
+    r"do\s+you\s+(?:like|love|hate)\s+me|are\s+you\s+(?:angry|mad|upset)\s+(?:at|with)\s+me)" + _ME_TAIL,
+    r"^(?:hey\s+|arre\s+|oye\s+)?" + _YOU + r"(?:kahan|kaha|kahaan|kidhar)\s+(?:the|thi|tha|thay|ho|hai|"
+    r"gayab\s+(?:the|tha|thi)|(?:chale\s+)?gaye\s+the|chala\s+gaya\s+tha|chali\s+gayi\s+thi)"
+    r"(?:\s+(?:tum|tu|aap))?" + _ME_TAIL,
+    r"^" + _YOU + r"kya\s+kar\s+(?:rahe|raha|rahi)\s+(?:ho|hai|hain|the|tha|thi)(?:\s+(?:tum|tu|aap))?" + _ME_TAIL,
+    r"^(?:(?:tum|tu|aap)(?:ne)?\s+)?(?:mujhe|muje)\s+miss\s+(?:kiya|kara|kia|karte|karti|kar\s+rahe)"
+    r"(?:\s+(?:the|ho|kya|na))?" + _ME_TAIL,
+    r"^(?:tumhara|tera|aapka)\s+din\s+kaisa\s+(?:tha|raha|gaya|ja\s+raha)" + _ME_TAIL,
+    r"^" + _YOU + r"(?:mujhse|mujh\s+se)\s+(?:naraz|naaraz|gussa|khush)\s+(?:ho|hai)" + _ME_TAIL,
+    r"^" + _YOU + r"(?:bore|busy|free|theek|thik|thak)\s+(?:ho|hai)(?:\s+kya)?" + _ME_TAIL,
+)
+
+
 # Obvious chat skips the routing call too (it would only answer with "reply"): opinions, advice, explanations,
 # how you feel, health worries, "tu kaisa hai". Greetings, jokes and simple feelings have their own skills.
 _DIRECT = (r"\b(?:tu|tum|aap)\s+kya\s+soch\w*", r"\bwhat do you think\b", r"\byour (?:opinion|take|view)\b",
@@ -847,7 +870,8 @@ _DIRECT = (r"\b(?:tu|tum|aap)\s+kya\s+soch\w*", r"\bwhat do you think\b", r"\byo
            # bad news ("I failed my test"): a caring reply with the full friend rules, never a "which test?"
            r"^(?:i|main|mai|mein)\s+(?:just\s+|totally\s+)?(?:failed|flunked|bombed)\b",
            r"^i\s+(?:didn'?t|did not)\s+(?:pass|clear|get (?:selected|in))\b", r"^i\s+got\s+rejected\b",
-           r"^(?:main|mai|mein)\s+(?:\w+\s+){0,3}(?:fail|reject)\s+ho\s+(?:gayi|gaya|gya|gai)\b")
+           r"^(?:main|mai|mein)\s+(?:\w+\s+){0,3}(?:fail|reject)\s+ho\s+(?:gayi|gaya|gya|gai)\b",
+           *_PERSONAL)
 
 
 @skill("chat direct", *_DIRECT, category="general", help=["tu kya sochta hai", "explain recursion simply",

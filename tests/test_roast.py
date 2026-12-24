@@ -69,7 +69,7 @@ def test_the_personality_file_is_the_chat_prompt(friend):
     assert "WHEN to roast" not in prompt and "{name}" not in prompt  # notes stay out, placeholders are filled
     assert not asked_to_roast(prompt)
     # the safety, language and grammar rules are still there
-    assert "Tele-MANAS helpline, 14416" in prompt and "use male verb forms for yourself" in prompt
+    assert "Tele-MANAS helpline, 14416" in prompt and "your own verbs and adjectives take male endings" in prompt
     assert "light teasing is fine" not in prompt  # the old tone line is gone: roasts are decided in code
 
 

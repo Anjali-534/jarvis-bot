@@ -48,10 +48,10 @@ def test_b_questions_get_a_friendly_answer(ai_router, friend):
     assert handle(ctx, "mba ke baare mein bata, karun ya nahi") == "ai"
     assert ctx.voice.said == ["Haan yaar, MBA tab karna jab goal clear ho.", "Pehle 2 saal kaam kar le, phir decide kar."]
     rules = routing_prompt(ai_router)
-    assert "3) Knowledge, advice, opinions, maths, code, chat: reply" in rules
+    assert "3) Knowledge, advice, opinions, maths, code, chat, questions about you: reply" in rules
     assert "close friend from New Delhi" in rules and "real opinions with reasons" in rules
-    assert "CA/lawyer se confirm kar lena" in rules and "never make up facts" in rules
-    assert "Pakka nahi pata yaar" in rules  # says so plainly when it doesn't know
+    assert "confirm with a CA/lawyer" in rules and "never make up facts" in rules
+    assert "Unsure? Say so plainly" in rules  # says so plainly when it doesn't know
     assert ctx.state["ai_history"][-1]["content"].startswith("Haan yaar, MBA")  # remembered for follow-ups
 
 
@@ -273,10 +273,10 @@ def test_genders_render_right_both_ways(monkeypatch, voice, user, right, wrong):
 
 def test_ai_is_told_both_genders(friend, monkeypatch):
     style = persona.ai_style()
-    assert "you are male, so use male verb forms for yourself ('main kar dunga', 'main aa gaya'" in style
-    assert "Meera is female, so address her with female forms ('tu kaisi hai?', 'thak gayi kya?'" in style
+    assert "you are male, so your own verbs and adjectives take male endings (-a, -ta, -ga, gaya)" in style
+    assert "Meera is female, so verbs and adjectives about her take female endings (-i, -ti, -gi, gayi)" in style
     monkeypatch.setattr(config, "USER_GENDER", "male")
-    assert "address him with male forms ('tu kaisa hai?'" in persona.ai_style()
+    assert "verbs and adjectives about him take male endings" in persona.ai_style()
 
 
 def test_voice_gender_is_detected_from_the_voice_name(monkeypatch):

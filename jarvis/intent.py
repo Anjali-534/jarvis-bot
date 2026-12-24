@@ -47,10 +47,48 @@ RULES = (
     "WhatsApp/email text in the user's words.\n"
     "2) Live data (news, prices, scores, people, places, 'is X still...', anything after your training data): "
     "web_search, never from memory.\n"
-    "3) Knowledge, advice, opinions, maths, code, chat: reply (spoken).\n"
-    "4) No tool does it (order food, book a cab): reply kind=cant_do with the closest alternative ('open swiggy').\n"
-    "5) Too unclear: reply kind=clarify, ONE short question ('Kaunsa match? India wala?')."
+    "3) Knowledge, advice, opinions, maths, code, chat, questions about you: reply (spoken).\n"
+    "4) No tool does it (order food, book a cab): reply kind=cant_do, alternative=closest doable command.\n"
+    "5) Too unclear: reply kind=clarify, ONE short question on what THIS request lacks."
 )
+# Never write sample replies into the prompts: the model repeats them word for word (live, 2026-12-24: "where were
+# you" got "Kaunsa match? India wala?", the old clarify example). Describe the behaviour; parroting() is the guard.
+# The sample replies our prompts used to carry: a reply that IS one of these was copied, not meant.
+OLD_EXAMPLES = ("Kaunsa match? India wala?", "Pakka nahi pata yaar", "CA/lawyer se confirm kar lena",
+                "Yes, I can open Chrome. Your hands were busy, I assume.", "ठीक है, file save कर दी।",
+                "Haan, photosynthesis mein plants sunlight se apna khana banate hain.")
+PARROT = 0.85  # this alike (letters, after Devanagari is read back in Roman) = copied
+NO_PARROT_HINT = ("\nAnswer what the user actually said, in your own words; never reuse wording from these "
+                  "instructions.")
+_QUOTED = re.compile(r"(?:(?<=[\s(])|^)'([^'\n]{4,80}?)'(?=[\s).,;:]|$)")
+
+
+def _plain(text):
+    from jarvis import devanagari
+
+    return " ".join(re.findall(r"[a-z0-9]+", devanagari.to_roman(text or "").lower()))
+
+
+def prompt_examples(prompt=""):
+    """Phrases a reply must not copy: the old sample replies, and anything still quoted in `prompt` (2+ words)."""
+    quoted = [q for q in _QUOTED.findall(prompt or "") if len(q.split()) >= 2]
+    return list(OLD_EXAMPLES) + quoted
+
+
+def parroting(reply, prompt=""):
+    """The prompt example `reply` copies nearly word for word, or None. A whole reply that is the example (or
+    the example plus a word or two), not a reply that merely uses a common phrase inside a real answer."""
+    said = _plain(reply)
+    if not said:
+        return None
+    for example in prompt_examples(prompt):
+        plain = _plain(example)
+        if not plain:
+            continue
+        alike = difflib.SequenceMatcher(None, said, plain, autojunk=False).ratio()
+        if alike >= PARROT or (plain in said and len(plain) >= 0.7 * len(said)):
+            return example
+    return None
 
 
 # ---------------------------------------------------------------- tools from the skill registry
@@ -113,7 +151,7 @@ REPLY_TOOL = "reply"
 REPLY_SCHEMA = {"type": "object", "properties": {
     "text": {"type": "string", "description": "what to say"},
     "kind": {"type": "string", "enum": ["answer", "cant_do", "clarify"]},
-    "alternative": {"type": "string", "description": "cant_do: command to offer, e.g. open swiggy"}},
+    "alternative": {"type": "string", "description": "cant_do: a command a tool can run"}},
     "required": ["text"]}
 CANT_DO_TOOL, CLARIFY_TOOL = "cant_do", "clarify"  # older names, still understood
 EXTRA_TOOLS = [(REPLY_TOOL, "speak: answer, cant_do or clarify", REPLY_SCHEMA)]
@@ -582,14 +620,20 @@ def reasoning_effort(model):
     return effort
 
 
-def ask_openai(ctx, command, names=None, hint="", model=None):
+def _system(ctx, hint="", drop=""):
+    """The routing prompt (+ a retry's hint), without `drop`: a phrase the last reply copied."""
+    text = system_text(ctx)
+    return (text.replace(f"'{drop}'", "").replace(drop, "") if drop else text) + hint
+
+
+def ask_openai(ctx, command, names=None, hint="", model=None, drop=""):
     """Returns (status, decision or None) or (status, error body). names/hint: the "can't do" retry.
-    model: another router model (the retry after a malformed tool call)."""
+    model: another router model (the retry after a malformed tool call). drop: a phrase to leave out of the prompt."""
     names = names or shortlist(ctx, command)
     model = model or router_model()
     body = {
         "model": model,
-        "messages": [{"role": "system", "content": system_text(ctx) + hint}, {"role": "user", "content": command}],
+        "messages": [{"role": "system", "content": _system(ctx, hint, drop)}, {"role": "user", "content": command}],
         "tools": openai_tools(names), "tool_choice": "required", "temperature": 0, "max_tokens": 200,
     }
     effort = reasoning_effort(model)
@@ -606,7 +650,7 @@ def ask_openai(ctx, command, names=None, hint="", model=None):
         return response.status_code, text
     data = response.json()
     count_tokens("routing", (data.get("usage") or {}).get("prompt_tokens"), body)
-    log.info("[intent] tools offered: %s", ", ".join(names))
+    log.info("[intent] tools offered: %s", ", ".join(list(names) + [REPLY_TOOL]))
     message = data["choices"][0]["message"]
     for call in message.get("tool_calls") or []:
         function = call.get("function") or {}
@@ -619,12 +663,12 @@ def ask_openai(ctx, command, names=None, hint="", model=None):
     return 200, (("text", text) if text else None)
 
 
-def ask_gemini(ctx, command, model=None, key=None, timeout=None, names=None, hint=""):
+def ask_gemini(ctx, command, model=None, key=None, timeout=None, names=None, hint="", drop=""):
     """Returns (status, decision or None) or (status, error body). model/key/timeout: the backup's."""
     from jarvis.skills import ai
 
     body = {
-        "systemInstruction": {"parts": [{"text": system_text(ctx) + hint}]},
+        "systemInstruction": {"parts": [{"text": _system(ctx, hint, drop)}]},
         "contents": [{"role": "user", "parts": [{"text": command}]}],
         "tools": gemini_tools(names or shortlist(ctx, command)),
         "toolConfig": {"functionCallingConfig": {"mode": "ANY"}},  # must call a tool (a skill, or "reply")
@@ -645,13 +689,13 @@ def ask_gemini(ctx, command, model=None, key=None, timeout=None, names=None, hin
     return 200, (("text", text) if text else None)
 
 
-def ask_backup(ctx, command, names=None, hint=""):
+def ask_backup(ctx, command, names=None, hint="", drop=""):
     """Pick the action with the backup AI (Gemini): slower, so a longer timeout and "One sec." after 1.5 s."""
     from jarvis import router
 
     with router.one_sec(ctx):
         return ask_gemini(ctx, command, model=config.GEMINI_MODEL, key=config.GEMINI_API_KEY,
-                          timeout=config.GEMINI_ROUTER_TIMEOUT, names=names, hint=hint)
+                          timeout=config.GEMINI_ROUTER_TIMEOUT, names=names, hint=hint, drop=drop)
 
 
 def decide(ctx, command, names=None, hint=""):
@@ -668,6 +712,31 @@ def decide(ctx, command, names=None, hint=""):
         if obvious:
             log.info("[intent] Groq has %s tokens left this minute: keyword routing", budget.remaining())
             return obvious
+    done, decision = _route(ctx, command, names, hint)
+    copied = _copied(ctx, decision)
+    if not done and copied:  # it copied a prompt example: once more, without that phrase
+        log.info("[intent] the reply copied a prompt example %r: asking again without it", copied)
+        done, decision = _route(ctx, command, names, hint + NO_PARROT_HINT, drop=copied)
+        if not done and _copied(ctx, decision):
+            log.info("[intent] copied again: plain chat instead")
+            return None
+    if done:
+        return decision
+    if decision and decision[0] == "tool" and key is not None:
+        cache[key] = decision  # only actions are cached; chat answers should stay fresh
+    return decision
+
+
+def _copied(ctx, decision):
+    """The prompt example a spoken decision (answer, clarify, offer) copies, or None."""
+    if not decision or decision[0] not in ("text", "clarify", "offer"):
+        return None
+    return parroting(decision[1], system_text(ctx))
+
+
+def _route(ctx, command, names, hint, drop=""):
+    """One routing ask, with the malformed-call retries. (True, final decision) when routing failed and the keyword
+    fallback decided; else (False, the AI's decision)."""
     from jarvis.skills import ai
 
     gemini = ai.provider() == "gemini"
@@ -679,25 +748,24 @@ def decide(ctx, command, names=None, hint=""):
     for attempt, model in enumerate(models):
         extra = {"model": model} if model else {}
         try:
-            status, decision = ai.failover(lambda: ask(ctx, command, names=names, hint=hint, **extra),
-                                           lambda: ask_backup(ctx, command, names=names, hint=hint), "routing")
+            status, decision = ai.failover(lambda: ask(ctx, command, names=names, hint=hint, drop=drop, **extra),
+                                           lambda: ask_backup(ctx, command, names=names, hint=hint, drop=drop),
+                                           "routing")
         except ai.BothFailed as exc:
             ctx.state["ai_down"] = command  # the chat fallback says so at once instead of trying both again
             ctx.state["ai_busy"] = exc.rate_limited  # only rate limits: "ek second, busy hoon"
-            return keyword_decision(command)
+            return True, keyword_decision(command)
         except Exception as exc:  # timeout (4 s), offline, odd response
             log.info("[intent] AI router unavailable: %s", exc)
-            return keyword_decision(command)
+            return True, keyword_decision(command)
         if status < 400 or "tool_use_failed" not in str(decision) or attempt == len(models) - 1:
             break
         log.info("[intent] malformed tool call; retrying %s", f"with {models[attempt + 1]}" if models[attempt + 1]
                  else "once")
     if status >= 400:
         log.info("[intent] AI router HTTP %s: %s", status, (decision or "")[:200])
-        return keyword_decision(command)
-    if decision and decision[0] == "tool" and key is not None:
-        cache[key] = decision  # only actions are cached; chat answers should stay fresh
-    return decision
+        return True, keyword_decision(command)
+    return False, decision
 
 
 def keyword_decision(command):

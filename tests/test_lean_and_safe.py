@@ -32,7 +32,7 @@ RULES = [
     "no jokes in that moment",
     "ask how they're doing, suggest talking to someone they trust",
     "Tele-MANAS helpline, 14416",
-    "'CA/lawyer se confirm kar lena' when it matters",
+    "nudge to confirm with a CA or lawyer when it matters",
 ]
 
 
@@ -50,7 +50,7 @@ def test_professional_mode_keeps_the_safety_rules():
 def test_routing_prompt_has_the_short_safety_rules(friend):
     text = intent.system_text(make_ctx())
     for rule in ("no caffeine for sleep", "doctor for pain, fever, chest or breathing trouble", "Tele-MANAS 14416",
-                 "'CA/lawyer se confirm kar lena'"):
+                 "confirm with a CA/lawyer"):
         assert rule in text
 
 
