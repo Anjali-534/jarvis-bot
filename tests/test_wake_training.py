@@ -16,7 +16,7 @@ from jarvis.assistant import Assistant
 from jarvis.router import handle
 from test_speed import QUIET, SPEECH, FakeSTT, make_voice
 
-LOUD_WAKE, LOUD_TALK = 5000, 2500
+LOUD_WAKE, LOUD_TALK = 5000, 1200   # (talk is not half the wake level: training learns a clip at half too)
 
 
 def clip(value, seconds, rate=wt.RATE):
@@ -153,7 +153,7 @@ def test_the_session_records_24_wake_words_then_two_minutes_of_negatives():
     names = sorted(p.name for p in folder.glob("*.wav"))
     assert len([n for n in names if n.startswith("pos_")]) == 24
     assert {"neg_talk.wav", "neg_similar.wav", "neg_room.wav"} <= set(names)
-    assert sum(recorder.stretches) == 110 and progress[-1] == (27, 27)
+    assert sum(recorder.stretches) == 140 and progress[-1] == (27, 27)   # a minute of this mic's room now
     assert "Sunai nahi diya" in prompts[1] and recorder.phrases == 25   # the empty first clip was asked again
     assert all(locked) and not wt.paused()                              # Jarvis doesn't wake while recording
     assert not any("hey jarvis" in p.lower() for p in prompts)          # spoken prompts never say the wake word
@@ -204,7 +204,7 @@ class FakeVerifier:
 def make_wake(monkeypatch, base, verifier_scores=None, threshold=0.7):
     monkeypatch.setattr(audio.WakeWord, "_load", lambda self: FakeOww(base))
     if verifier_scores is not None:
-        monkeypatch.setattr(wt, "load", lambda: (FakeVerifier(verifier_scores),
+        monkeypatch.setattr(wt, "load", lambda mic=None: (FakeVerifier(verifier_scores),
                                                  {"threshold": threshold, "confirm_base": 0.1}))
     return audio.WakeWord(0.5)
 

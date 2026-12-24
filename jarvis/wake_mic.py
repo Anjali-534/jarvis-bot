@@ -141,7 +141,9 @@ def clip_scores(clips, room, verifier, features, voice_db=None):
 
 
 def model_stamp(info):
-    return str((info or {}).get("trained", ""))
+    """Which trained model a calibration belongs to (the training time and, with several mics, the model file)."""
+    info = info or {}
+    return f"{info.get('trained', '')}|{info.get('model', '')}" if info.get("mics") else str(info.get("trained", ""))
 
 
 class MicCalibration:
@@ -157,12 +159,12 @@ class MicCalibration:
         self.done = set()
         self.running = None
 
-    def _load_model(self):
+    def _load_model(self, device=None):
         if self._loader is not None:
             return self._loader()
         from jarvis import wake_training
 
-        return wake_training.load()
+        return wake_training.load(device)
 
     def _clips(self, info):
         if self._clips_loader is not None:
@@ -171,17 +173,15 @@ class MicCalibration:
 
         from jarvis import wake_training
 
-        folder = Path(str((info or {}).get("session") or ""))
-        if not folder.is_dir():  # data moved to %LOCALAPPDATA% after training: the newest session there
-            found = wake_training.sessions()
-            folder = found[-1] if found else None
-        if folder is None:
-            return []
-        return [samples for _, samples in wake_training.load_session(folder)["positive"]]
+        folders = wake_training.sessions()  # every mic's clips: the user's voice, however it was recorded
+        if not folders:
+            folder = Path(str((info or {}).get("session") or ""))
+            folders = [folder] if folder.is_dir() else []
+        return [samples for folder in folders for _, samples in wake_training.load_session(folder)["positive"]]
 
     def stored(self, device):
         """A saved calibration of this mic for the current model, if any (marks the mic done)."""
-        loaded = self._load_model()
+        loaded = self._load_model(device)
         if loaded is None:
             return None
         entry = saved(device, model_stamp(loaded[1]))
@@ -203,7 +203,7 @@ class MicCalibration:
     def _run(self, device, noise, room, voice_db):
         started = time.perf_counter()
         try:
-            loaded = self._load_model()
+            loaded = self._load_model(device)
             if loaded is None:
                 return
             verifier, info = loaded

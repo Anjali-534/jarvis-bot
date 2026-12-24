@@ -68,7 +68,8 @@ def noise(minutes):
     v = make_voice(stt)
     threshold = v.wake.sensitivity
     print(f"mic: {v.mic.device_name} at {v.mic.native_rate} Hz; speech threshold {v.detector.threshold:.0f}; "
-          f"wake threshold {threshold:.2f}; near-miss band {wake_checks.near_floor(threshold):.2f}-{threshold:.2f}")
+          f"wake threshold {threshold:.2f} ({v.wake.model_name or 'standard model'}); near-miss band "
+          f"{wake_checks.near_floor(threshold):.2f}-{threshold:.2f}")
     old = {"peak": 0.0, "at": 0.0, "count": 0}
     scores = []
     real_feed = v.wake.feed
@@ -106,7 +107,8 @@ def hey(count):
     from jarvis import stt as stt_module
 
     v = make_voice(stt_module.make(language=config.SPEECH_LANGUAGE))
-    print(f"mic: {v.mic.device_name}; wake threshold {v.wake.sensitivity:.2f}. Say \"Hey Jarvis\" {count} times, "
+    print(f"mic: {v.mic.device_name}; wake threshold {v.wake.sensitivity:.2f} ({v.wake.model_name or 'standard'}). "
+          f"Say \"Hey Jarvis\" {count} times, "
           "a few seconds apart.")
     result = v.count_wake_hits(expected=count, seconds=20 + count * 6,
                                on_hit=lambda n: print(f"  heard {n} of {count}"))

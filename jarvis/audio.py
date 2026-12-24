@@ -23,6 +23,10 @@ FRAME_BYTES = FRAME * 2
 ENERGY_FACTOR = 1.3          # speech must be this much louder than the calibrated room level
 MIN_ENERGY = 120.0           # floor so a very quiet room doesn't make every click "speech"
 RECALIBRATE_IDLE_SECONDS = 600
+RELAX_SECONDS = 45           # while idle, the room is looked at again this often ...
+RELAX_WINDOW = 30.0          # ... over its last 30 s; a quieter room lowers the threshold at once (never under the
+                             # floor). Live (2026-12-24): started during loud talk, the threshold was 4608 for 10 min.
+RELAX_FACTOR = 0.9           # only a real change (10%) is worth a log line
 PEAK_FACTOR = 1.1            # ... and louder than the room's noise peaks (90th percentile of its frames)
 PEAK_CAP = 2.0               # a "peak" over 2x the plain threshold is someone talking during the measurement: capped,
 PEAK_MAX = 400.0             # ... and never over this (a loud room is handled by its median, as before). Live: a
@@ -421,6 +425,8 @@ class SpeechDetector:
         self.peak = 0.0                # the room's noise peaks (p90 of the frame levels), capped
         self.calibrated_at = 0.0
         self._quiet = collections.deque(maxlen=250)  # recent non-speech frame levels (5 s)
+        self._levels = collections.deque(maxlen=int(RELAX_WINDOW * 1000 / FRAME_MS))  # every frame's level (30 s)
+        self._relaxed_at = time.monotonic()
 
     @property
     def threshold(self):
@@ -457,6 +463,7 @@ class SpeechDetector:
 
     def is_speech(self, frame):
         level = rms(frame)
+        self._levels.append(level)
         loud = level > self.threshold
         if not loud:
             self._quiet.append(level)
@@ -468,8 +475,33 @@ class SpeechDetector:
         except Exception:
             return True
 
+    def maybe_relax(self, now=None):
+        """Every RELAX_SECONDS while idle: if the last RELAX_WINDOW seconds say the room is quieter than the
+        threshold assumes, lower it to match (a loud start-up, people who left, a fan turned off). Never raises it,
+        never under MIN_ENERGY. True if it changed."""
+        now = time.monotonic() if now is None else now
+        if now - self._relaxed_at < RELAX_SECONDS or len(self._levels) < self._levels.maxlen * 0.8:
+            return False
+        self._relaxed_at = now
+        levels = sorted(self._levels)
+        median = levels[len(levels) // 2]
+        p90 = levels[int(len(levels) * 0.9)]
+        plain = max(MIN_ENERGY, median * ENERGY_FACTOR)
+        candidate = max(plain, min(p90, PEAK_CAP * plain, PEAK_MAX) * PEAK_FACTOR)
+        before = self.threshold
+        if candidate >= before * RELAX_FACTOR:
+            return False
+        self.ambient = median
+        self.peak = min(p90, PEAK_CAP * plain, PEAK_MAX)
+        log.info("[audio] the room got quieter (median %.0f, p90 %.0f over %.0f s): speech threshold %.0f -> %.0f",
+                 median, p90, RELAX_WINDOW, before, self.threshold)
+        return True
+
     def maybe_recalibrate(self):
-        """Quietly re-measure the room from recent quiet frames after 10 idle minutes."""
+        """While idle: relax the threshold as soon as the room is quieter (every RELAX_SECONDS), and quietly
+        re-measure it from recent quiet frames after 10 idle minutes."""
+        if self.maybe_relax():
+            return True
         if time.monotonic() - self.calibrated_at < RECALIBRATE_IDLE_SECONDS or len(self._quiet) < 100:
             return False
         levels = sorted(self._quiet)
@@ -613,6 +645,8 @@ class WakeWord:
         self._verifier_stamp = None
         self.trained_threshold = None  # the verifier's own threshold (from training)
         self.mic_threshold = None      # ... recalibrated for the mic in use (jarvis.wake_mic), when it has been
+        self.mic_name = None           # the mic in use: training may have given it a model of its own
+        self.model_name = None         # the verifier file in use
         if load_verifier:
             self.reload_verifier()
 
@@ -631,19 +665,30 @@ class WakeWord:
         from jarvis import wake_training
 
         level = getattr(config, "WAKE_LEVEL", "medium")
-        loaded = wake_training.load()
+        loaded = wake_training.load(self.mic_name)
         self._verifier_stamp = self._stamp()
         if loaded is None:
             self.verifier = None
             self.sensitivity = wake_training.level_threshold(self.base_sensitivity, level)
             return False
         self.verifier, info = loaded
+        self.model_name = info.get("model")
         self.trained_threshold = float(info.get("threshold", 0.5))
         self.sensitivity = wake_training.level_threshold(self.mic_threshold or self.trained_threshold, level)
         self.confirm_base = float(info.get("confirm_base", wake_training.CONFIRM_BASE))
         log.info("[wake] your personal wake word model is on (threshold %.2f, %s sensitivity)", self.sensitivity,
                  level)
         return True
+
+    def use_mic(self, name):
+        """The mic in use changed: its own personal model and threshold, if training made one for it (else the
+        default model). The per-mic room calibration (set_mic_threshold) comes after. True if the model changed."""
+        if name == self.mic_name:
+            return False
+        before = self.model_name
+        self.mic_name, self.mic_threshold = name, None
+        self.reload_verifier()
+        return self.model_name != before
 
     def set_mic_threshold(self, threshold):
         """The personal verifier's threshold for the mic in use (None: back to the trained one). Settings > Hey

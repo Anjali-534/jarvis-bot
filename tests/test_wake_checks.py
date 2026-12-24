@@ -451,3 +451,43 @@ def test_the_room_is_watched_per_chunk_while_waiting(sim):
     assert collected.seconds(Mic.device_name) == pytest.approx(len(collected.scores[Mic.device_name]) * 0.08)
     assert 0 < len(collected.scores[Mic.device_name]) <= 100 / 4 + 1    # one score per 80 ms, 1 s of polling
     assert len(collected.room[Mic.device_name]) > 0
+
+
+def test_sure_detections_that_keep_missing_need_clear_speech_for_a_while():
+    """Another person talking keeps fooling the personal model: after 3 misses in a row, a sure detection needs
+    the near-miss speech test (0.4 s at the user's level) for 30 s, then 60 s ... never blocked outright."""
+    clock = Clock()
+    checks = wake_checks.Checks(clock)
+    for _ in range(3):
+        checks.record("confirm")
+        checks.result("confirm", False)
+    assert checks.strict()
+    clock.advance(31)
+    assert not checks.strict()
+    for _ in range(3):
+        checks.result("confirm", False)
+    clock.advance(31)
+    assert checks.strict()                                                 # 60 s the second time
+    checks.woke()
+    assert not checks.strict()
+
+
+def test_while_strict_a_quiet_voice_isnt_checked_but_the_user_is(sim):
+    class Sure(VerifierLikeWake):
+        def feed(self, frame):
+            self.frames += 1
+            self.chunks += self.frames % 4 == 0
+            return "confirm" if self.frames == 40 else False
+
+    def strict_voice(level):
+        stt = FakeSTT("Jarvis")
+        v = sim_voice([speech(level, i) for i in range(30)] + [hiss(3, i) for i in range(100)], Sure(), stt)
+        v.wake_checks = wake_checks.Checks(sim)
+        v.wake_checks.strict_until = sim.now + 60
+        v.mic.read = (lambda real: lambda: (sim.advance(0.02), real())[1])(v.mic.read)
+        return v, stt
+
+    v, stt = strict_voice(90)                                              # across the room: under the 120 bar
+    assert not v._wait_for_wake() and stt.calls == []
+    v, stt = strict_voice(3000)                                            # the user at the mic
+    assert v._wait_for_wake() and v._second_chance_text == "jarvis"

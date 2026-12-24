@@ -91,6 +91,9 @@ class Checks:
         self.sent = collections.deque()       # times of every clip sent (near-misses and confirmations)
         self.near_sent = collections.deque()  # ... of near-miss clips only (the 10-minute cap)
         self.misses = 0                       # near-miss checks in a row that weren't the wake word
+        self.confirm_misses = 0               # ... sure detections (plain "Jarvis") in a row that weren't
+        self.strict_until = 0.0               # until then a sure detection needs the near-miss speech test
+        self.stricts = 0
         self.quiet_until = 0.0                # backing off until then
         self.backoffs = 0
         self.skipped = collections.Counter()  # why near-misses weren't checked (for the log / tests)
@@ -132,12 +135,25 @@ class Checks:
             log.warning("[wake] %d wake-word checks sent in the last hour (over %d): something keeps scoring close "
                         "to the wake word", per_hour, WARN_PER_HOUR)
 
+    def strict(self):
+        """Are sure detections being held to the near-miss speech test (after several that weren't the wake word:
+        other people talking in the room)? They're never blocked: the user, at their usual level, still passes."""
+        return self.clock() < self.strict_until
+
     def result(self, kind, was_wake):
         """A sent clip's verdict: misses in a row start a back-off; a hit ends it."""
         if was_wake:
             self.woke()
             return
         if kind != "near":
+            self.confirm_misses += 1
+            if self.confirm_misses >= BACKOFF_STREAK:
+                pause = BACKOFF_SECONDS[min(self.stricts, len(BACKOFF_SECONDS) - 1)]
+                self.stricts += 1
+                self.confirm_misses = 0
+                self.strict_until = self.clock() + pause
+                log.info("[wake] %d sure detections in a row weren't the wake word: for %.0f s they need clear "
+                         "speech at your level", BACKOFF_STREAK, pause)
             return
         self.misses += 1
         if self.misses >= BACKOFF_STREAK:
@@ -150,8 +166,8 @@ class Checks:
 
     def woke(self):
         """The wake word was heard (outright, or a check confirmed it): the back-off is over."""
-        self.misses = self.backoffs = 0
-        self.quiet_until = 0.0
+        self.misses = self.backoffs = self.confirm_misses = self.stricts = 0
+        self.quiet_until = self.strict_until = 0.0
 
     def per_hour(self):
         self._trim(self.clock())

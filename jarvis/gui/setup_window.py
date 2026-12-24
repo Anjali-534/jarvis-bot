@@ -419,8 +419,10 @@ WAKE_LEVELS = {"low": "Low: fewer accidental wake-ups", "medium": "Medium",
 
 class WakeSection(Section):
     title = "Hey Jarvis"
-    hint = ("Teach Jarvis your voice so it hears 'Hey Jarvis' (and plain 'Jarvis') reliably. Optional, about 4 "
-            "minutes: you say it 24 times, then talk normally for a minute. The recordings stay on this PC.")
+    hint = ("Teach Jarvis your voice so it hears 'Hey Jarvis' (and plain 'Jarvis') reliably. Optional, about 5 "
+            "minutes: you say it 24 times, talk normally for a minute, then stay quiet for a minute. Train once on "
+            "each mic you use (the laptop's, your earphones): each training adds to the others, and Jarvis picks "
+            "the right one by itself. The recordings stay on this PC.")
 
     def build(self):
         self.level = self.choice("Sensitivity", WAKE_LEVELS, self.app.values.get("WAKE_LEVEL", "medium"))
@@ -446,6 +448,9 @@ class WakeSection(Section):
         info = loaded[1]
         report = info.get("report") or {}
         text = f"Trained for your voice on {str(info.get('trained', ''))[:10]}."
+        mics = [m for m in (info.get("mics") or {}) if m]
+        if mics:
+            text += " Mics trained: " + ", ".join(mics) + "."
         if report:
             text += " " + wake_training.describe(report, hinglish=False)
         self.state.configure(text=text + " Press Train my voice again to retrain.")

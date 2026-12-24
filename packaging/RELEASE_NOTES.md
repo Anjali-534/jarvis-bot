@@ -1,6 +1,11 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.4.8
+### What's new in 1.4.9
+- **Train "Hey Jarvis" on every mic you use.** Train once with the laptop's mic and once with your earphones: each training adds to your earlier clips instead of replacing them. For each mic, Jarvis tests one shared model, a model of that mic's own and the old way on clips it didn't learn from. It keeps whichever wakes up least by mistake, but never one that catches fewer of your "Hey Jarvis" than before. Then it switches by itself when you plug in or unplug.
+- **Silence and hiss can't wake him any more.** Every training now also learns from a minute of your room (recorded in the session) and a minute of generated silence, hiss and hum. On held-out tests, hiss went from hundreds of false wake-ups an hour to none, and your "Hey Jarvis" was caught at least as often.
+- **No more deaf start in a noisy room.** If Jarvis starts while it's loud, he used to keep a strict "is that speech?" level for 10 minutes. Now he checks the room every 45 seconds while idle and relaxes as soon as it's quieter (never below the mic's floor).
+
+### Also new in 1.4.8
 - **Far fewer "was that Hey Jarvis?" checks.** When something sounds a bit like the wake word, Jarvis can send a short clip to speech recognition to check. With a Bluetooth headset that happened every few seconds, because your personal wake word model mistook the headset's quiet hiss for a near miss. Now a clip is checked only when the score is just under the threshold, there's real speech in it (at least 0.4 s, at your usual level on that mic), and fewer than 10 were checked in the last 10 minutes. After a few that weren't "Jarvis", it pauses, for longer each time. Saying "Hey Jarvis" is exactly as easy as before.
 - **The personal wake word adjusts to each mic.** After two minutes on a mic, Jarvis measures how its room scores and sets that mic's threshold, checked against your own training clips so every one of them still wakes him.
 - **The heartbeat in the log shows checks per hour**, and the log warns if there are more than 30 in an hour.

@@ -1079,9 +1079,12 @@ class Voice:
         from jarvis import audio, wake_checks
 
         checks = self._checks()
-        floor = (wake_checks.voice_floor(self.detector, getattr(self, "voice_level", None)) if kind == "near"
+        strict = kind == "near" or checks.strict()
+        floor = (wake_checks.voice_floor(self.detector, getattr(self, "voice_level", None)) if strict
                  else audio.MIN_ENERGY)
         voiced = wake_checks.voiced_seconds(list(self._recent), self.detector, floor)
+        if strict and kind != "near" and voiced < wake_checks.MIN_VOICED_SECONDS:
+            voiced = 0.0  # held to the near-miss test for now: not enough clear speech at the user's level
         ok, reason = checks.allow(kind, voiced)
         if not ok:
             log.info("[wake] %s not checked (%s; %.2f s of speech over %.0f)", why, reason, voiced, floor)
@@ -1133,7 +1136,16 @@ class Voice:
         """The mic in use changed (or the wake word loaded): its own threshold, when it has been calibrated for the
         current personal model; else the trained one until it is."""
         wake = getattr(self, "wake", None)
-        if wake is None or getattr(wake, "verifier", None) is None or not hasattr(wake, "set_mic_threshold"):
+        if wake is None:
+            return
+        use = getattr(wake, "use_mic", None)
+        if use is not None:
+            try:
+                if use(device):
+                    log.info("[wake] %s has a personal model of its own: %s", device, wake.model_name)
+            except Exception:
+                log.debug("couldn't switch the wake model", exc_info=True)
+        if getattr(wake, "verifier", None) is None or not hasattr(wake, "set_mic_threshold"):
             return
         try:
             entry = self._calibration().stored(device)
