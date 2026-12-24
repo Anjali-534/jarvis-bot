@@ -478,6 +478,24 @@ def test_the_consent_is_heard_in_hindi_and_english_and_either_may_pass(voices):
     assert not my_voice.verify_consent(voiced(150, 4.0), [], ANJALI, reference=voices).ok
 
 
+def test_every_attempt_logs_the_score_and_every_transcript_with_why(voices, monkeypatch, caplog):
+    import logging
+
+    _score(monkeypatch, 0.52)
+    texts = {"hi-IN": MANCHALI, "en-IN": MANCHALI.replace("23", "22")}
+    with caplog.at_level(logging.INFO, logger="jarvis.my_voice"):
+        heard = my_voice.hear(b"pcm", lambda pcm, language: texts[language])
+        result = my_voice.verify_consent(voiced(150, 4.0), heard, ANJALI)
+    assert not result.ok
+    log = caplog.text
+    assert "consent heard (hi-IN)" in log and "consent heard (en-IN)" in log
+    assert "voice 0.520 (same; needs 0.45, name by sound from 0.60)" in log and "s speech" in log
+    assert "transcript 1/2" in log and "name not heard (by sound not allowed: voice under 0.60)" in log
+    assert "transcript 2/2" in log and "date 23 not heard" in log
+    assert my_voice.text_problem(ANJALI, ANJALI) == ""
+    assert my_voice.text_problem("", ANJALI) == "nothing heard"
+
+
 def test_without_enrollment_nothing_passes(voices, monkeypatch):
     monkeypatch.setattr(speaker, "training_clips", lambda: [])
     found = speaker.check(voiced(150, 4.0))
@@ -616,6 +634,145 @@ def test_engine_download_checks_every_file(monkeypatch):
     monkeypatch.setattr(my_voice, "ENGINE", [(n, r, p, good, 13) for n, r, p, _, _ in my_voice.ENGINE])
     my_voice.download_engine(fetch=fetch)
     assert my_voice.engine_installed()
+
+
+def _good_engine(monkeypatch, size=3 * 2 ** 20):
+    """Engine files of `size` bytes each whose checksums match what _fetch below writes."""
+    data = b"m" * size
+    good = hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(my_voice, "ENGINE", [(n, r, p, good, size) for n, r, p, _, _ in my_voice.ENGINE])
+
+    def fetch(http_module, url, path, on_bytes=lambda got: None):
+        with open(path, "wb") as out:
+            for start in range(0, size, 2 ** 20):
+                out.write(data[start:start + 2 ** 20])
+                on_bytes(min(size, start + 2 ** 20))
+
+    monkeypatch.setattr(my_voice, "_fetch", fetch)
+
+
+def test_the_download_shows_mb_and_a_moving_progress_bar_and_logs_it(monkeypatch, caplog):
+    import logging
+
+    _good_engine(monkeypatch)
+    texts, shares = [], []
+    with caplog.at_level(logging.INFO, logger="jarvis.my_voice"):
+        my_voice.download_engine(texts.append, fraction=shares.append)
+    assert my_voice.engine_installed()
+    assert texts[0].startswith("Step 1 of 3: downloading the engine") and "of 9 MB" in texts[0]
+    assert any("5 of 9 MB" in t for t in texts) and "Next: read the consent sentence" in texts[-1]
+    assert shares == sorted(shares) and shares[-1] == 1.0 and len(set(shares)) > 5
+    assert "engine download: 9 MB" in caplog.text and "engine installed" in caplog.text
+
+
+def test_stopping_the_download_installs_nothing(monkeypatch):
+    _good_engine(monkeypatch)
+    with pytest.raises(my_voice.DownloadStopped):
+        my_voice.download_engine(should_stop=lambda: True)
+    assert not my_voice.engine_installed() and not engine_staging().exists()
+
+
+def engine_staging():
+    return my_voice.engine_dir().with_name("my_voice.downloading")
+
+
+def test_download_failures_are_explained_and_logged(monkeypatch, caplog):
+    import logging
+    import shutil
+    from collections import namedtuple
+
+    import requests
+
+    def offline(http_module, url, path, on_bytes=lambda got: None):
+        raise requests.exceptions.ConnectionError("Max retries exceeded with url: ... (NameResolutionError)")
+
+    monkeypatch.setattr(my_voice, "_fetch", offline)
+    with caplog.at_level(logging.INFO, logger="jarvis.my_voice"), pytest.raises(requests.exceptions.ConnectionError) as err:
+        my_voice.download_engine()
+    assert "couldn't reach huggingface.co" in my_voice.download_error(err.value)
+    assert "engine download failed: couldn't reach huggingface.co" in caplog.text
+    assert not my_voice.engine_installed() and not engine_staging().exists()
+    assert "timed out" in my_voice.download_error(requests.exceptions.Timeout())
+
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: usage(10 ** 9, 10 ** 9, 20 * 2 ** 20))
+    with pytest.raises(my_voice.EngineError, match="not enough disk space"):
+        my_voice.download_engine()
+
+
+class _Widget:
+    def __init__(self):
+        self.text, self.value = "", 0
+
+    def configure(self, text="", **_):
+        self.text = text
+
+    def set(self, value):
+        self.value = value
+
+
+def _page(monkeypatch):
+    """The Settings > My voice page without a window: Tk calls run at once, background jobs run in line."""
+    import threading
+    from types import SimpleNamespace
+
+    from jarvis.gui import setup_window
+
+    page = object.__new__(setup_window.MyVoiceSection)
+    page.app = SimpleNamespace(later=lambda fn: fn(), values={})
+    page.prompt, page.progress, page.state = _Widget(), _Widget(), _Widget()
+    page.switch = SimpleNamespace(deselect=lambda: None, configure=lambda **_: None)
+    page.stop_flag, page.running = threading.Event(), False
+    page.background = lambda job, done: done(_run(job))
+    monkeypatch.setattr(my_voice, "device_id", lambda: "this-pc")
+    return page
+
+
+def _run(job):
+    try:
+        return job()
+    except Exception as exc:
+        return exc
+
+
+def test_set_up_downloads_the_engine_first_then_goes_on(monkeypatch):
+    _good_engine(monkeypatch)
+    monkeypatch.setattr(speaker, "enrolled", lambda: None)  # stops right after step 1, before the microphone
+    page = _page(monkeypatch)
+    page.set_up()
+    assert my_voice.engine_installed() and page.progress.value == 0  # filled during the download, reset for step 2
+    assert page.prompt.text.startswith("First train 'Hey Jarvis'") and not page.running
+    assert page.state.text.startswith("Engine downloaded. Press 'Set up my voice' and read the consent sentence")
+
+
+def test_set_up_shows_why_the_download_failed(monkeypatch):
+    import requests
+
+    def offline(http_module, url, path, on_bytes=lambda got: None):
+        raise requests.exceptions.ConnectionError("boom")
+
+    monkeypatch.setattr(my_voice, "_fetch", offline)
+    page = _page(monkeypatch)
+    page.set_up()
+    assert page.prompt.text.startswith("Step 1 (the engine download) failed: couldn't reach huggingface.co")
+    assert "Nothing was installed" in page.prompt.text and "log" in page.prompt.text and not page.running
+    page.download()  # the "Download engine only" button says it too, and resets the bar
+    assert "The engine download failed: couldn't reach huggingface.co" in page.prompt.text and page.progress.value == 0
+
+
+def test_a_click_while_busy_says_so(monkeypatch):
+    page = _page(monkeypatch)
+    page.running = True
+    page.set_up()
+    assert page.prompt.text.startswith("Busy")
+
+
+def test_a_failed_consent_try_shows_the_score_or_what_was_heard():
+    voice = my_voice.consent_feedback(my_voice.ConsentResult(False, True, False, 0.381, "other_voice", heard="x"))
+    assert "match 0.38, needs 0.45" in voice and "same microphone" in voice
+    words = my_voice.consent_feedback(my_voice.ConsentResult(False, False, True, 0.7, "wrong_words", heard="main chali"))
+    assert 'I heard: "main chali"' in words
+    assert "too short" in my_voice.consent_feedback(my_voice.ConsentResult(False, False, False, 0.0, "too_short"))
 
 
 # ---------------------------------------------------------------- 7. delete my voice

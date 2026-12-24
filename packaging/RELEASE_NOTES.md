@@ -1,6 +1,11 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.4.5
+### What's new in 1.4.6
+- **My voice setup shows every step.** 'Set up my voice' now downloads the engine first if it's missing, with the MB and a moving progress bar, then the consent sentence, then the sentences ("Step 1 of 3"...). Stop works during the download. If something fails you see why (no internet, timed out, not enough disk space, a broken download), not a silent stop.
+- **A failed consent try tells you why:** how close your voice was to your Hey Jarvis training, or exactly what was heard.
+- **Everything is in the log** (tray > Open logs): each consent try's voice score and both transcripts, and every download step or error.
+
+### Also new in 1.4.5
 - **My voice: your name is heard more kindly.** Speech recognition sometimes runs "Main" and your name together into one word, and the consent failed. Now the consent is heard in both Hindi and English, and when the voice is clearly yours, a name that *sounds* right is accepted. Everything else in the sentence, including today's date, still has to match exactly, and someone else reading it is still refused.
 
 ### Also new in 1.4.4: fun voices

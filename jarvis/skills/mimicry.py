@@ -432,10 +432,9 @@ def set_up_my_voice(ctx, command, match):
         ctx.say(hl("Download shuru, thoda time lagega.", "Downloading, this takes a little while."))
         try:
             my_voice.download_engine()
-        except Exception as exc:
-            log.warning("[my voice] download failed: %s", exc)
-            return hl("Download nahi ho paya. Internet check karke dobara bolo.", "The download failed. Check the "
-                      "internet and try again.")
+        except Exception as exc:  # download_engine logged it in full
+            why = my_voice.download_error(exc)
+            return hl(f"Download nahi ho paya: {why}.", f"The download failed: {why}.")
     try:
         enrolled = speaker.enrolled()
     except Exception as exc:
@@ -457,9 +456,7 @@ def set_up_my_voice(ctx, command, match):
         heard = my_voice.hear(pcm, stt) if stt else [ctx.voice.transcribe(pcm) or ""]  # Hindi and English
         import numpy as np
 
-        result = my_voice.verify_consent(np.frombuffer(pcm, dtype=np.int16), heard, sentence, reference=enrolled)
-        log.info("[my voice] consent: words %s%s, voice %s (%.2f)", result.text_ok,
-                 " (name by sound)" if result.fuzzy_name else "", result.speaker_ok, result.score)
+        result = my_voice.verify_consent(np.frombuffer(pcm, dtype=np.int16), heard, sentence, reference=enrolled)  # logs it
         if result.ok:
             break
         ctx.say(hl("Ye line poori match nahi hui." if not result.text_ok else "Ye awaaz enrolled awaaz se match nahi "

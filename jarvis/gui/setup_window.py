@@ -93,7 +93,7 @@ class Section:
             try:
                 result = job()
             except Exception as exc:
-                log.debug("background job failed", exc_info=True)
+                log.warning("[settings] %s: background job failed: %s", self.title, exc, exc_info=True)
                 result = exc
             self.app.later(lambda: done(result))  # Tk may only be touched from its own thread
 
@@ -520,6 +520,8 @@ class MyVoiceSection(Section):
         if str(self.app.values.get("MY_VOICE", False)).lower() in ("true", "1", "yes"):
             self.switch.select()
         self.switch.pack(anchor="w", padx=16, pady=8)
+        self.label(f"Three steps, all from 'Set up my voice': 1. download the engine ({my_voice.engine_mb()} MB, "
+                   "once)  2. read the consent sentence  3. read about a minute of sentences.", bold=False)
         self.state = self.status()
         self.prompt = self.ctk.CTkLabel(self.frame, text="", font=self.ctk.CTkFont(size=18, weight="bold"),
                                         wraplength=560, justify="left")
@@ -529,8 +531,8 @@ class MyVoiceSection(Section):
         self.progress.pack(anchor="w", padx=16, pady=6)
         self.stop_flag = threading.Event()
         self.running = False
-        self.buttons((f"Download engine ({my_voice.engine_mb()} MB)", self.download),
-                     ("Set up my voice", self.set_up), ("Stop", self.stop_flag.set))
+        self.buttons(("Set up my voice", self.set_up), (f"Download engine only ({my_voice.engine_mb()} MB)",
+                                                        self.download), ("Stop", self.stop_flag.set))
         self.buttons(("Play a test line", self.test_line), ("Delete my voice", self.delete))
         self.label("Engine: " + my_voice.LICENCES, bold=False)
         self.show_state()
@@ -543,7 +545,8 @@ class MyVoiceSection(Section):
         speed = f" Speed on this PC: {rtf:.1f}x real time" + (", so only short lines made ahead are used."
                                                                if rtf > my_voice.LIVE_RTF else ".") if rtf else ""
         self.state.configure(text={
-            "no_engine": "Not set up. Download the engine first (it isn't part of the installer).",
+            "no_engine": "Not set up. Press 'Set up my voice': it downloads the engine first (it isn't part of the "
+                         "installer), then asks for the consent sentence.",
             "no_consent": "Engine downloaded. Press 'Set up my voice' and read the consent sentence.",
             "no_samples": "Consent given. Press 'Set up my voice' again to record the sentences.",
             "ready": "Set up. Turn the switch on to use it.",
@@ -555,28 +558,54 @@ class MyVoiceSection(Section):
         else:
             self.switch.configure(state="normal")
 
-    def download(self):
+    def _busy(self):
+        """A job is running: say so (a click that does nothing looks broken)."""
+        if self.running:
+            self.prompt.configure(text="Busy with the step above: wait for it, or press Stop.")
+        return self.running
+
+    def _say(self, text):
+        self.app.later(lambda: self.prompt.configure(text=text))
+
+    def _download(self):
+        """Step 1 (in the background job): the engine, with the progress bar and the MB on screen."""
         from jarvis import my_voice
 
-        if self.running:
-            return
-        self.running = True
-        self.prompt.configure(text="Starting the download...")
-        self.background(lambda: my_voice.download_engine(
-            lambda text: self.app.later(lambda: self.prompt.configure(text=text))), self._finished)
+        self.app.later(lambda: self.progress.set(0))
+        self._say(f"Step 1 of 3: downloading the engine ({my_voice.engine_mb()} MB)...")
+        my_voice.download_engine(self._say, fraction=lambda share: self.app.later(lambda: self.progress.set(share)),
+                                 should_stop=self.stop_flag.is_set)
 
-    def _finished(self, result):
-        self.running = False
-        if isinstance(result, Exception):
-            self.prompt.configure(text=f"That didn't work: {result}")
-        self.show_state()
-
-    def set_up(self):
-        if self.running:
+    def download(self):
+        if self._busy():
             return
         self.running = True
         self.stop_flag.clear()
-        say = lambda text: self.app.later(lambda: self.prompt.configure(text=text))  # noqa: E731
+        def job():
+            self._download()
+            return "Engine downloaded. Next: press 'Set up my voice' and read the consent sentence."
+
+        self.background(job, self._finished)
+
+    def _finished(self, result):
+        from jarvis import my_voice
+
+        self.running = False
+        if isinstance(result, Exception):
+            self.progress.set(0)
+            text = my_voice.download_error(result)
+            result = text if isinstance(result, my_voice.DownloadStopped) else (
+                f"The engine download failed: {text}. Nothing was installed. Details are in the log "
+                "(tray > Open logs).")
+        self.prompt.configure(text=str(result))
+        self.show_state()
+
+    def set_up(self):
+        if self._busy():
+            return
+        self.running = True
+        self.stop_flag.clear()
+        say = self._say
 
         def job():
             import numpy as np
@@ -584,7 +613,14 @@ class MyVoiceSection(Section):
             from jarvis import audio, my_voice, speaker, stt
 
             if not my_voice.engine_installed():
-                return "Download the engine first."
+                try:
+                    self._download()
+                except Exception as exc:
+                    if isinstance(exc, my_voice.DownloadStopped):
+                        return str(exc)
+                    return (f"Step 1 (the engine download) failed: {my_voice.download_error(exc)}. Nothing was "
+                            "installed. Details are in the log (tray > Open logs).")
+                self.app.later(lambda: self.progress.set(0))
             enrolled = speaker.enrolled()
             if enrolled is None:
                 return "First train 'Hey Jarvis' in the Hey Jarvis tab: that's how Jarvis knows the consent is you."
@@ -601,8 +637,8 @@ class MyVoiceSection(Section):
 
                 if my_voice.consent() is None:
                     sentence = my_voice.consent_sentence()
-                    for _ in range(2):
-                        say(f"Read this aloud:\n\n{sentence}")
+                    for attempt in range(2):
+                        say(f"Step 2 of 3 (try {attempt + 1} of 2): read this aloud:\n\n{sentence}")
                         pcm = record()
                         if self.stop_flag.is_set():
                             return "Stopped. Nothing was kept."
@@ -612,11 +648,10 @@ class MyVoiceSection(Section):
                         if result.ok:
                             my_voice.save_consent(sentence, result.heard, result)
                             break
-                        say("That didn't match the sentence." if not result.text_ok else
-                            "That didn't sound like your enrolled voice.")
+                        say(my_voice.consent_feedback(result))
                         import time
 
-                        time.sleep(2)
+                        time.sleep(4)
                     if my_voice.consent() is None:
                         return "The consent couldn't be verified, so nothing was kept."
                 lines = my_voice.SAMPLE_LINES
@@ -624,7 +659,7 @@ class MyVoiceSection(Section):
                     if my_voice.sample_seconds() >= 75:
                         break
                     self.app.later(lambda i=i: self.progress.set(i / len(lines)))
-                    say(f"Read this ({i + 1} of {len(lines)}):\n\n{line}")
+                    say(f"Step 3 of 3: read this ({i + 1} of {len(lines)}):\n\n{line}")
                     pcm = record()
                     if self.stop_flag.is_set():
                         return "Stopped. Press 'Set up my voice' to continue later."
@@ -648,7 +683,7 @@ class MyVoiceSection(Section):
         self.background(job, done)
 
     def test_line(self):
-        if self.running:
+        if self._busy():
             return
         self.running = True
         self.prompt.configure(text="Making a test line in your voice (slow on this PC, please wait)...")

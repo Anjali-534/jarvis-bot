@@ -155,36 +155,100 @@ def _sha256(path):
     return digest.hexdigest()
 
 
-def download_engine(progress=lambda text: None, fetch=None, rev="main"):
-    """Download the engine files, check each one's SHA-256, then move them in. Returns the MB downloaded."""
+class DownloadStopped(RuntimeError):
+    """The engine download was stopped by the user (nothing is installed)."""
+
+
+def download_error(exc):
+    """A failed download in plain words, for the screen and for speaking."""
+    import requests
+
+    if isinstance(exc, (DownloadStopped, EngineError)):
+        return str(exc)
+    if isinstance(exc, requests.exceptions.Timeout):
+        return "the download timed out (slow or dropped internet). Try again"
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        return "couldn't reach huggingface.co: check the internet (or a firewall/VPN blocking it) and try again"
+    if isinstance(exc, requests.exceptions.HTTPError) and exc.response is not None:
+        return f"huggingface.co answered {exc.response.status_code}; try again later"
+    if isinstance(exc, OSError):
+        return f"couldn't save the files ({exc.strerror or exc})"
+    return f"{type(exc).__name__}: {exc}"
+
+
+class EngineError(RuntimeError):
+    """The engine couldn't be installed (a checksum or disk-space problem), said in plain words."""
+
+
+def download_engine(progress=lambda text: None, fetch=None, rev="main", fraction=lambda share: None,
+                    should_stop=lambda: False):
+    """Download the engine files, check each one's SHA-256, then move them in. Returns the MB downloaded.
+    progress(text): what's happening, about once per MB; fraction(0..1): for a progress bar; should_stop(): True to
+    stop (DownloadStopped). Every step and failure goes to the log; nothing is installed unless all files check out."""
     from jarvis import http
 
-    fetch = fetch or (lambda url, path: _fetch(http, url, path))
+    total = sum(size for *_, size in ENGINE)
     staging = engine_dir().with_name("my_voice.downloading")
-    shutil.rmtree(staging, ignore_errors=True)
-    staging.mkdir(parents=True, exist_ok=True)
-    done = 0
-    for name, repo, path, sha, size in ENGINE:
-        progress(f"Downloading {name} ({done // 2 ** 20} of {engine_mb()} MB)...")
-        target = staging / name
-        fetch(HF.format(repo=repo, rev=rev, path=path), target)
-        if _sha256(target) != sha:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise RuntimeError(f"{name} didn't match its checksum: not installed")
-        done += size
-    shutil.rmtree(engine_dir(), ignore_errors=True)
-    engine_dir().parent.mkdir(parents=True, exist_ok=True)
-    staging.rename(engine_dir())
-    progress(f"Done: {engine_mb()} MB. Now read the consent sentence to set up your voice.")
+    log.info("[my voice] engine download: %d MB from huggingface.co into %s", engine_mb(), engine_dir())
+    try:
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        free = shutil.disk_usage(staging.parent).free
+        if free < total * 1.5:
+            raise EngineError(f"not enough disk space: it needs about {total * 3 // 2 // 2 ** 20} MB free on "
+                              f"{staging.drive or staging.anchor}, there's {free // 2 ** 20} MB")
+        shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(parents=True, exist_ok=True)
+        done = 0
+        for name, repo, path, sha, size in ENGINE:
+            shown = [-1]
+
+            def on_bytes(got, name=name, start=done):
+                if should_stop():
+                    raise DownloadStopped("Download stopped. Nothing was installed.")
+                mb = (start + got) // 2 ** 20
+                fraction(min(1.0, (start + got) / total))
+                if mb != shown[0]:
+                    shown[0] = mb
+                    progress(f"Step 1 of 3: downloading the engine ({name}), {mb} of {engine_mb()} MB...")
+
+            on_bytes(0)
+            target = staging / name
+            url = HF.format(repo=repo, rev=rev, path=path)
+            if fetch:
+                fetch(url, target)
+            else:
+                _fetch(http, url, target, on_bytes)
+            if _sha256(target) != sha:
+                raise EngineError(f"{name} didn't match its checksum (a broken or changed download), so nothing "
+                                  "was installed. Try again")
+            done += size
+            fraction(done / total)
+            log.info("[my voice] downloaded and checked %s (%.1f MB)", name, size / 2 ** 20)
+        shutil.rmtree(engine_dir(), ignore_errors=True)
+        engine_dir().parent.mkdir(parents=True, exist_ok=True)
+        staging.rename(engine_dir())
+    except DownloadStopped:
+        shutil.rmtree(staging, ignore_errors=True)
+        log.info("[my voice] engine download stopped by the user")
+        raise
+    except Exception as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        log.warning("[my voice] engine download failed: %s", download_error(exc), exc_info=True)
+        raise
+    log.info("[my voice] engine installed (%d MB)", engine_mb())
+    progress(f"Engine downloaded ({engine_mb()} MB). Next: read the consent sentence.")
     return engine_mb()
 
 
-def _fetch(http, url, path):
+def _fetch(http, url, path, on_bytes=lambda got: None):
     with http.session().get(url, stream=True, timeout=60) as response:
         response.raise_for_status()
+        got = 0
         with open(path, "wb") as out:
             for chunk in response.iter_content(1 << 20):
                 out.write(chunk)
+                got += len(chunk)
+                on_bytes(got)
 
 
 # ---------------------------------------------------------------- consent
@@ -253,9 +317,14 @@ def text_matches(heard, sentence, fuzzy_name=False):
     """Did they read the consent sentence? Most of its words, in order, plus the name, 'permission' and the day.
     fuzzy_name (only when the voice is clearly the owner's): the NAME may also match by how it sounds. Everything else
     stays strict."""
+    return text_problem(heard, sentence, fuzzy_name) == ""
+
+
+def text_problem(heard, sentence, fuzzy_name=False):
+    """Why a transcript doesn't pass as the consent sentence ("" = it passes): for the log."""
     said, wanted = _words(heard), _words(sentence)
     if not said or not wanted:
-        return False
+        return "nothing heard"
     matcher = difflib.SequenceMatcher(None, wanted, said, autojunk=False)
     share = sum(block.size for block in matcher.get_matching_blocks()) / len(wanted)
 
@@ -269,9 +338,17 @@ def text_matches(heard, sentence, fuzzy_name=False):
     lead = wanted[0] if wanted[0] in ("main", "i") and len(wanted) > 1 else ""
     name = wanted[1] if lead else wanted[0]
     day = next((w for w in wanted if w.isdigit() and len(w) <= 2), None)
-    if not (share >= TEXT_MATCH and "permission" in said and (day is None or day in said)):
-        return False
-    return has(name) or (fuzzy_name and _name_sounds_heard(said, name, lead))
+    problems = []
+    if share < TEXT_MATCH:
+        problems.append(f"only {share:.0%} of the words (needs {TEXT_MATCH:.0%})")
+    if "permission" not in said:
+        problems.append("no 'permission'")
+    if day is not None and day not in said:
+        problems.append(f"date {day} not heard")
+    if not (has(name) or (fuzzy_name and _name_sounds_heard(said, name, lead))):
+        problems.append("name not heard" + ("" if fuzzy_name else " (by sound not allowed: voice under "
+                                                                   f"{FUZZY_NAME_SCORE:.2f})"))
+    return "; ".join(problems)
 
 
 def hear(pcm, transcribe):
@@ -283,6 +360,7 @@ def hear(pcm, transcribe):
         except Exception as exc:
             log.warning("[my voice] %s speech recognition failed: %s", language, exc)
             continue
+        log.info("[my voice] consent heard (%s): %r", language, text)
         if text and text not in heard:
             heard.append(text)
     return heard
@@ -314,9 +392,45 @@ def verify_consent(samples, heard, sentence, reference=None):
         loose = next((h for h in heards if text_matches(h, sentence, fuzzy_name=True)), None)
     text_ok = passed is not None or loose is not None
     reason = "" if text_ok and found.same else ("wrong_words" if not text_ok else found.reason or "other_voice")
+    _log_attempt(samples, heards, sentence, found, fuzzy, passed, loose, speaker)
     return ConsentResult(text_ok and found.same, text_ok, found.same, found.score, reason,
                          heard=next((h for h in (passed, loose) if h is not None), heards[0]),
                          fuzzy_name=loose is not None)
+
+
+def consent_feedback(result):
+    """What to show after a failed try: the voice score, or what was heard and what it lacked."""
+    from jarvis import speaker
+
+    if not result.speaker_ok:
+        if result.reason == "too_short":
+            return "That was too short or too quiet to check your voice. Read the whole sentence, a bit louder."
+        if result.reason == "not_enrolled":
+            return "Train 'Hey Jarvis' first: that's how Jarvis knows the consent is you."
+        return (f"That didn't sound like your enrolled voice (match {result.score:.2f}, needs {speaker.SAME:.2f}). "
+                "Use the same microphone as for 'Hey Jarvis' training, in a quiet room.")
+    heard = result.heard or "nothing"
+    return f"The words didn't match. I heard: \"{heard}\". Read the sentence exactly as shown."
+
+
+def _log_attempt(samples, heards, sentence, found, fuzzy, passed, loose, speaker):
+    """One consent attempt, in full, so a failure can be explained from jarvis.log: the voice score and why, how much
+    of the recording was speech, and every transcript with what it lacked."""
+    try:
+        speech = len(speaker.speech_only(samples)) / 16000
+    except Exception:
+        speech = 0.0
+    log.info("[my voice] consent attempt: voice %.3f (%s; needs %.2f, name by sound from %.2f), %.1f s recorded, "
+             "%.1f s speech; sentence %r", found.score, "same" if found.same else found.reason or "other_voice",
+             speaker.SAME, FUZZY_NAME_SCORE, len(samples) / 16000, speech, sentence)
+    for number, text in enumerate(heards, 1):
+        if text == passed:
+            verdict = "passes"
+        elif text == loose:
+            verdict = "passes (name by sound)"
+        else:
+            verdict = text_problem(text, sentence, fuzzy) or "passes"
+        log.info("[my voice]   transcript %d/%d %r: %s", number, len(heards), text, verdict)
 
 
 def save_consent(sentence, heard, result):
