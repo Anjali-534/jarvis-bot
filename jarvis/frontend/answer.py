@@ -326,15 +326,22 @@ def _answer(ctx, question, metas):
 def reply(ctx, question, metas):
     """Answer `question` about these uploads in one turn. Returns the turn's skill name ("file answer")."""
     def run(ctx, command):
+        name = "file answer"
         missing = [m for m in metas if uploads.get(m["id"]) is None]
         if missing:
             ctx.say(persona.line("file_gone"))
         else:
-            result = _answer(ctx, command, metas)
+            from jarvis.frontend import photo_roast
+
+            pictures = [m for m in metas if m["kind"] == "image"]
+            if pictures and photo_roast.wanted(command):  # "roast my photo"
+                name, result = "roast photo", photo_roast.reply(ctx, command, pictures)
+            else:
+                result = _answer(ctx, command, metas)
             if isinstance(result, str) and result:
                 ctx.say(result)
-        router.remember_turn(ctx, command, "file answer")
-        ctx.last_skill = "file answer"
-        return "file answer"
+        router.remember_turn(ctx, command, name)
+        ctx.last_skill = name
+        return name
 
     return router.turn(ctx, question, run)

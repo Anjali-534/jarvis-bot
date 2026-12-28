@@ -26,7 +26,7 @@ chance = random.random       # tests pin this
 _serious = False             # "serious mode": no roasts for the rest of this session
 
 # The AI answered this turn (so a "Roast this turn." in its prompt was used)
-AI_REPLIES = {"ai", "chat direct", "chat follow-up", "feeling", "roast me", "file answer"}
+AI_REPLIES = {"ai", "chat direct", "chat follow-up", "feeling", "roast me", "roast again", "roast friend", "file answer"}
 
 NO_ROAST = re.compile(r"\b(?:no|without|bina|koi)\s+roast\w*|\broast\s+(?:mat|nahi|nahin|off)\b|\bserious\w*\b",
                       re.IGNORECASE)
@@ -120,7 +120,9 @@ def serious():
 # ---------------------------------------------------------------- may this reply roast?
 def allowed(ctx, said=None):
     """No switch, word or mood stands in the way (the chance and "twice in a row" aside)."""
-    if not enabled():
+    from jarvis import roast_rules
+
+    if not enabled() or roast_rules.hushed(ctx):  # "hurt ho gaya" a little while ago: no jokes for a bit
         return False
     if said:
         text = _roman(said)
@@ -158,9 +160,21 @@ def end_turn(ctx):
     state["turn"] = state["requested"] = False
 
 
-def request(ctx):
-    """"Roast me": this reply IS the roast."""
-    _state(ctx)["requested"] = True
+def request(ctx, kind="roast", about=""):
+    """This reply IS the roast ("roast me"; about: a friend who's in on it), or a compliment round."""
+    from jarvis import emotion, roast_rules
+
+    _state(ctx).update(requested=kind, about=about)
+    if kind == "roast":
+        roast_rules.mark(ctx)
+        emotion.attach_voice(ctx)
+        emotion.set_emotion(ctx, "playful", 0.8)
+        emotion.sound(ctx, "laugh")
+
+
+def requested(ctx):
+    """"roast" / "compliment" while a reply that was asked for is being made, else None."""
+    return _state(ctx).get("requested") or None
 
 
 # ---------------------------------------------------------------- the AI's part
@@ -180,14 +194,24 @@ def prompt_for(ctx, brief=False):
     state = _state(ctx)
     who = persona.nickname() or "The user"
     if state.get("requested"):
+        from jarvis import roast_rules
+
+        if state["requested"] == "compliment":
+            return (f" {who} wants a compliment round: two or three short, warm, true compliments about how they do "
+                    "things, from what you know of them; never about looks, no jokes, no exaggeration.")
         state["told"] = True
         if feels_low(ctx):  # "roast me" right after "I failed my test": not today
             return (f" {who} asked you to roast them, but they sounded low or stressed a little while ago: warmly say "
                     "the roast can wait for a better day, in one or two short lines. No roast.")
+        if state.get("about"):
+            return (f" {who} asked you to roast a friend of theirs, an adult who agreed to it: one or two short, playful "
+                    "roasts using only what was said about them. " + roast_rules.limits())
+        facts = roast_rules.material(ctx)
         return (f" {who} asked you to roast them: one or two short, light, affectionate roasts about harmless habits "
                 "only (repeated questions, procrastination, odd requests, typing habits). Leave out anything they said "
                 "about feelings, exams, tests, studies, work, health, money, family or other people, and never call "
-                "them dumb." + _material(ctx))
+                "them dumb. " + roast_rules.limits() + (f"True about them: {'; '.join(facts)}." if facts else "")
+                + _material(ctx))
     if not state.get("turn") or not allowed(ctx, ctx.state.get("heard")):
         return ""
     state["told"] = True

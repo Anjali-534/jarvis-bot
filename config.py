@@ -163,6 +163,9 @@ NICKNAME = _str("NICKNAME", USER_NAME)  # what Jarvis calls you in friend mode
 # is in jarvis/personality.txt). "roast on" / "roast off" save ROAST; ROAST_CHANCE is per reply, and never twice in a
 # row brings it to about one reply in four or five.
 ROAST = _bool("ROAST", True)
+# Roasts you ask for ("roast me", a photo, a battle): mild / medium / spicy; the no-go topics are in jarvis/roast_rules.py
+ROAST_SPICE = _str("ROAST_SPICE", "medium").lower()
+ROAST_PROFANITY = _bool("ROAST_PROFANITY", False)    # a mild swear word now and then; slurs never
 # male / female / neutral: the Hindi verb forms Jarvis uses for you (aa gaya / aa gayi; neutral avoids them)
 USER_GENDER = _str("USER_GENDER", "neutral").lower()
 # english, hinglish, auto (match the user), or hindi (always natural spoken Hindi). "Hindi mein baat karo" sets a mode
@@ -268,6 +271,7 @@ FRONTEND = _bool("FRONTEND", True)
 FRONTEND_PORT = _int("FRONTEND_PORT", 8765)          # taken? any free port is used instead
 CHAT_SPEAK = _bool("CHAT_SPEAK", True)               # replies to typed messages are spoken aloud too
 CHAT_OPEN_ON_START = _bool("CHAT_OPEN_ON_START", False)  # open the chat window whenever Jarvis starts
+CHAT_LIVE_TRANSCRIPT = _bool("CHAT_LIVE_TRANSCRIPT", True)  # your words appear while you talk (online speech only)
 CHAT_HOTKEY = _str("CHAT_HOTKEY", "ctrl+alt+space")  # opens (or brings back) the chat window; empty to disable
 # Before a file's content goes to Groq or Gemini: "ask" (a warning card per file), "always", or "never" (local
 # reading only: text extraction and Windows' offline OCR; no summaries or answers about the file)

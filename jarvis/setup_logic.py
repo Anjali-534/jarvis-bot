@@ -398,6 +398,8 @@ def set_start_with_windows(on):
 
 
 def finish(values):
+    if needs_setup() and "CHAT_OPEN_ON_START" not in settings_store.load():
+        values = {"CHAT_OPEN_ON_START": True, **values}  # a new install opens its window, not just a tray icon
     saved = save(values)
     settings_store.mark_setup_done()
     return saved

@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 MAX_TURNS = 10  # chat memory, separate from the routing context (3 turns)
 HISTORY_TOKENS = 600  # ...sent within about this many tokens; older turns become one summary line
-CHAT_SKILLS = ("ai", "chat follow-up", "chat direct", "offer", "feeling")
+CHAT_SKILLS = ("ai", "chat follow-up", "chat direct", "offer", "feeling", "compliment me")
 
 
 def _tokens(text):
@@ -816,6 +816,88 @@ def sentences(chunks, min_length=MIN_SENTENCE):
         yield buffer.strip()
 
 
+# ---------------------------------------------------------------- Markdown for typed messages (the chat window)
+# Typed questions whose answer reads better formatted; everything else stays plain speech
+_RICH = re.compile(r"\b(?:code|coding|program|script|function|snippet|regex|sql|html|css|python|javascript|java|table|"
+                   r"bullets?|bullet points|step by step|steps (?:to|for)|pros and cons|compare|comparison|difference between|"
+                   r"recipe|markdown|cheat ?sheet|syntax|algorithm|study plan|timetable|(?:make|give|write|list)\b.{0,20}\blist)\b",
+                   re.IGNORECASE)
+RICH_DIRECT = re.compile(r"^(?:please\s+|can you\s+|jarvis\s+)*(?:write|give|show|make|generate|create|explain)\s+(?:me\s+)?"
+                         r"(?:.{0,40}\b)?(?:code|snippet|regex|sql query|python|javascript|java|function|program|algorithm|"
+                         r"table|comparison|pros and cons|cheat ?sheet)\b|\bcode\s+(?:likh|bana|de)\w*", re.IGNORECASE)
+RICH_TOKENS = 1200
+RICH_ALOUD = 450          # characters of a formatted answer read out; the rest is on the screen
+RICH_NOTE = (" This answer is shown on screen, typed chat: use Markdown where it helps (short lists, a table, ```language "
+             "code blocks), keep the text around it brief.")
+ON_SCREEN = {"code": {"hi": "Code screen pe hai.", "en": "The code is on the screen."},
+             "table": {"hi": "Table screen pe hai.", "en": "The table is on the screen."},
+             "rest": {"hi": "Baaki screen pe hai.", "en": "The rest is on the screen."}}
+
+
+class Rich(str):
+    """A Markdown block for the chat window. spoken: what's said out loud for it ("" for nothing)."""
+
+    spoken = ""
+
+    def __new__(cls, text, spoken=""):
+        self = super().__new__(cls, text)
+        self.spoken = spoken
+        return self
+
+
+def rich_blocks(chunks):
+    """Streamed Markdown -> whole blocks: a paragraph, a list, a table, or a closed code fence."""
+    buffer = ""
+
+    def cut(text):
+        """(finished blocks, the rest): split at blank lines outside code fences, and after a closing fence."""
+        lines, blocks, block, fence = text.split("\n"), [], [], False
+        for line in lines[:-1]:  # the last line may still be growing
+            marker = line.lstrip().startswith("```")
+            if marker and not fence and block:
+                blocks.append("\n".join(block))
+                block = []
+            if marker or fence or line.strip():
+                block.append(line)
+            if marker:
+                fence = not fence
+            if (marker and not fence) or (not fence and not line.strip()):
+                blocks.append("\n".join(block))
+                block = []
+        return [b for b in blocks if b.strip()], "\n".join(block + [lines[-1]])
+
+    try:
+        for piece in chunks:
+            buffer += piece
+            done, buffer = cut(buffer)
+            yield from done
+    except CutOff:
+        if buffer.lstrip().startswith("```") and buffer.count("\n") > 1:
+            yield buffer.rstrip("`\n ") + "\n```"  # half the code is still worth showing
+        raise
+    done, buffer = cut(buffer + "\n")
+    yield from done
+    if buffer.strip():
+        yield buffer.strip("\n")
+
+
+def _rich(ctx, block, said):
+    """One Markdown block as Rich, with what to say for it. said: {"chars", "told"} for this reply."""
+    kind = ("code" if block.lstrip().startswith("```") else
+            "table" if re.search(r"^\s*\|?[\s:|-]*-{2,}[\s:|-]*\|", block, re.MULTILINE) else None)
+    if kind != "code":
+        block = grammar.fix(mood.take_tag(ctx, block)).strip("\n") if kind is None and "\n" not in block else \
+            mood.take_tag(ctx, block).strip("\n")
+    aloud = strip_markdown(re.sub(r"\n+(?=\s*(?:[-*+]|\d+\.)\s)", ". ", block)) if kind is None else ""
+    if kind is None and said["chars"] + len(aloud) > RICH_ALOUD and said["chars"]:
+        kind, aloud = "rest", ""
+    if kind and kind not in said["told"] and "rest" not in said["told"]:
+        said["told"].add(kind)
+        aloud = ON_SCREEN[kind]["hi" if persona.hinglish() else "en"]
+    said["chars"] += len(aloud)
+    return Rich(block, aloud)
+
+
 def announce_switch(ctx):
     """Say "Switching to my backup brain." / "I switched to a newer AI model." once after a switch."""
     global _switch_pending, _backup_pending
@@ -918,9 +1000,12 @@ def ai(ctx, command, match=None, attach=None):
     from jarvis import mimicry
 
     character = mimicry.prompt_for(ctx)  # a character / "talk like me": instead of the roast (the token budget)
+    asked_for = roast.requested(ctx)     # "roast me", a compliment round: always in the prompt, character or not
+    rich = bool(ctx.state.get("rich") and not asked_for and _RICH.search(command))
     system = (system_prompt() + memory.context_for(command) + _learned(command) + (f" {summary}." if summary else "")
-              + mood.prompt_for(ctx, command) + (character or roast.prompt_for(ctx))
-              + (attach.system if attach else "")
+              + mood.prompt_for(ctx, command) + (character or "")
+              + (roast.prompt_for(ctx) if asked_for or not character else "")
+              + (attach.system if attach else "") + (RICH_NOTE if rich else "")
               + language.closing_rule(persona.nickname()))  # last on purpose: "reply in Roman Hinglish"
     from jarvis import timing
 
@@ -929,7 +1014,10 @@ def ai(ctx, command, match=None, attach=None):
     first = attach.stream if attach else stream
     again = attach.stream_again if attach else stream_again
     finish = attach.stream_finish if attach else stream_finish
-    held, retried, continued, finishing = None, False, False, False
+    if rich:
+        tokens = max(tokens, RICH_TOKENS)
+    held, retried, continued, finishing, dropped = None, False, False, False, False
+    aloud = {"chars": 0, "told": set()}
     try:
         status, chunks = first(system, recent, command, tokens)
         while True:
@@ -944,8 +1032,23 @@ def ai(ctx, command, match=None, attach=None):
                 return error_message(status, chunks)
             announce_switch(ctx)
             try:
-                for sentence in sentences(chunks):
+                for sentence in (rich_blocks(chunks) if rich else sentences(chunks)):
+                    if rich:
+                        text = _rich(ctx, sentence, aloud)
+                        if getattr(ctx.voice, "_hushed", False):
+                            break
+                        if text.strip():
+                            ctx.say(text, wait=False)
+                            spoken.append(text)
+                        continue
                     text = grammar.fix(strip_labels(strip_markdown(mood.take_tag(ctx, sentence))))  # "tu kaisi hai", "main kar dunga"
+                    if text and asked_for == "roast":
+                        from jarvis import roast_rules
+
+                        if not roast_rules.ok(text):  # never trust the prompt alone with the no-go topics
+                            log.info("[roast] dropped a line that broke the roast rules")
+                            dropped = True
+                            continue
                     if text and (finishing or not opened):
                         # "Haan <name>, main summarize kar deta hoon.": the answer starts with the answer
                         rest = personality.drop_filler(text)
@@ -1024,8 +1127,8 @@ def ai(ctx, command, match=None, attach=None):
     if wait:
         wait()  # finish speaking before listening again
     if not spoken:
-        return persona.line("no_reply")
-    reply = " ".join(spoken)
+        return persona.line("roast_me" if dropped else "no_reply")
+    reply = ("\n\n" if rich else " ").join(spoken)
     if getattr(ctx.voice, "interrupted", False) is True:  # the user talked over it: remember only what they heard
         from jarvis.voice import speakable
 

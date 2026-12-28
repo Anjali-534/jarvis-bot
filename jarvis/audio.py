@@ -542,8 +542,13 @@ def end_of_turn_frames(voiced_frames, last_run, silence_ms, short_answer=False):
     return max(1, ms // FRAME_MS)
 
 
+HOLD_SECONDS = 60         # hold to talk: at most this long
+HOLD_TAIL_FRAMES = 12     # ... and 240 ms after letting go
+
+
 def record_phrase(read, detector, timeout=None, phrase_limit=None, silence_ms=None, preroll_ms=300,
-                  should_stop=None, carry=None, already_speaking=False, short_answer=False, abandon=None):
+                  should_stop=None, carry=None, already_speaking=False, short_answer=False, abandon=None,
+                  on_frame=None, hold=None):
     """Record one phrase from read() (a 20 ms frame source). Returns PCM bytes, or b"" if nobody spoke.
 
     Waits up to `timeout` seconds for speech, keeps `preroll_ms` from before it started, and stops after the end of
@@ -553,6 +558,9 @@ def record_phrase(read, detector, timeout=None, phrase_limit=None, silence_ms=No
     already_speaking: the user is mid-sentence (an interruption): don't wait for speech to start.
     short_answer: a yes/no question was asked: a short "haan" ends sooner.
     abandon: checked every frame once speech started; True drops the phrase (returns b"").
+    on_frame(frame, frames): each frame of the phrase as it's recorded (the chat window's live words).
+    hold: "hold to talk" is down while hold() is true: no waiting for speech and no end on silence; letting go ends
+    the phrase, HOLD_TAIL_FRAMES later.
     """
     timeout = config.LISTEN_TIMEOUT if timeout is None else timeout
     phrase_limit = config.PHRASE_LIMIT if phrase_limit is None else phrase_limit
@@ -564,8 +572,16 @@ def record_phrase(read, detector, timeout=None, phrase_limit=None, silence_ms=No
     silence_frames = max(1, silence_ms // FRAME_MS)
     carried = collections.deque(carry or ())
 
+    held = {"was": False}
+
     def next_frame():
         return carried.popleft() if carried else read()
+
+    def holding():
+        if hold is None or not hold():
+            return False
+        held["was"] = True
+        return True
 
     if already_speaking:
         frames = []
@@ -574,6 +590,8 @@ def record_phrase(read, detector, timeout=None, phrase_limit=None, silence_ms=No
         for _ in range(wait_frames + len(carried)):  # 2 voiced frames in a row (40 ms) so a click doesn't count
             if should_stop and should_stop():
                 return b""
+            if holding():
+                break
             frame = next_frame()
             preroll.append(frame)
             voiced_run = voiced_run + 1 if detector.is_speech(frame) else 0
@@ -583,12 +601,27 @@ def record_phrase(read, detector, timeout=None, phrase_limit=None, silence_ms=No
             return b""
         frames = list(preroll)
     timing.mark("speech")
-    quiet, voiced, run, last_run = 0, 2, [], []
+    quiet, voiced, run, last_run = 0, 0 if held["was"] else 2, [], []
+    if held["was"]:
+        limit_frames = max(limit_frames, HOLD_SECONDS * 1000 // FRAME_MS)
     while len(frames) < limit_frames:
         if abandon is not None and abandon():
             return b""
         frame = next_frame()
         frames.append(frame)
+        if on_frame is not None:
+            on_frame(frame, frames)
+        if held["was"]:
+            if should_stop and should_stop():
+                return b""
+            voiced += detector.is_speech(frame)
+            if holding():
+                quiet = 0
+                continue
+            quiet += 1  # let go: the last word's tail
+            if quiet >= HOLD_TAIL_FRAMES:
+                break
+            continue
         if detector.is_speech(frame):
             quiet, voiced = 0, voiced + 1
             run.append(frame)
@@ -602,6 +635,8 @@ def record_phrase(read, detector, timeout=None, phrase_limit=None, silence_ms=No
             frames = frames[:len(frames) - quiet + max(1, quiet // 3)]  # keep a little trailing silence
             break
     timing.mark("end")
+    if held["was"] and voiced < 5:
+        return b""  # held, but nothing was said
     return b"".join(frames)
 
 

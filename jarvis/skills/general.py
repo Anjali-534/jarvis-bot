@@ -99,7 +99,8 @@ SHORT_HELP = (
 
 
 # Never in the help list: the crisis response is there when it's needed, not advertised.
-NOT_LISTED = {"crisis", "done venting", "i'm fine", "brush off check-in", "clone refusal"}  # replies to a check-in or listening mode
+NOT_LISTED = {"crisis", "done venting", "i'm fine", "brush off check-in", "clone refusal", "roast not sent",
+              "roast again"}  # replies to a check-in or listening mode
 
 # Housekeeping skills: listed in the printed help, but not worth speaking as examples.
 NOT_SPOKEN = {"exit", "sleep", "help", "help category", "greet", "who are you", "how are you", "thanks",

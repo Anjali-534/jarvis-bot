@@ -122,6 +122,13 @@ class Voice:
         self._unclear = 0             # phrases in a row heard as speech but with no words (a mic or level problem)
         self._unclear_said = False    # the "mic changed, one second" line was said in this run of them
         self._mic_changed_at = None   # time.monotonic() of the last mic switch (not the first open)
+        # the chat window (jarvis.frontend.bridge)
+        self.live = None              # publish(event) for the words and the level while you talk
+        self.live_wanted = lambda: False
+        self._hold_until = 0.0        # hold to talk is down until then (it ends by itself after a minute)
+        self._abort = threading.Event()  # "X" in the window: drop the phrase being recorded, back to the wake word
+        self.recording = False        # a phrase is being recorded (not: waiting for the wake word)
+        self.stop_is_command = None   # is a bare "bas" over the reply more than "be quiet" (a roast)?
 
         tts_ready = threading.Event()
         if not mute:
@@ -620,6 +627,30 @@ class Voice:
         """Stop waiting for the wake word (hotkey pressed): the next listen() records straight away."""
         self._cancel_wait.set()
 
+    def hold_to_talk(self, down):
+        """The mic button is held down / let go."""
+        self._hold_until = time.monotonic() + 60 if down else 0.0
+
+    def holding(self):
+        return time.monotonic() < getattr(self, "_hold_until", 0.0)
+
+    def abort_listen(self):
+        """Drop the phrase being recorded, if any."""
+        self._hold_until = 0.0
+        if getattr(self, "recording", False):
+            self._abort.set()
+
+    def _take_pending(self):
+        """What to handle next instead of listening: said over the reply, or picked in the chat window."""
+        if not getattr(self, "pending_command", None):
+            return None
+        text, self.pending_command = self.pending_command, None
+        self._cancel_wait.clear()
+        self._spoke = False
+        log.info(f"You said: {text}")
+        timing.begin()
+        return text.strip().lower()
+
     # ---------------------------------------------------------------- full duplex (jarvis.duplex)
     def is_speaking(self):
         return self._playing.is_set() or self._busy()
@@ -736,7 +767,8 @@ class Voice:
         hit = watcher.result
         if hit is not None:
             self.last_interruption = hit
-            if hit.kind == "command":
+            serious = getattr(self, "stop_is_command", None)
+            if hit.kind == "command" or (hit.kind == "stop" and hit.text and callable(serious) and serious()):
                 self.pending_command = hit.text
             return []
         return carry
@@ -866,12 +898,9 @@ class Voice:
         carry = self._release_watcher() if getattr(self, "_watcher", None) is not None else []
         watched, self._watched = getattr(self, "_watched", False), False
         self._played, self._current, self.interrupted = [], "", False
-        if getattr(self, "pending_command", None):  # the user talked over the reply: that's what comes next
-            text, self.pending_command = self.pending_command, None
-            self._spoke = False
-            log.info(f"You said: {text}")
-            timing.begin()
-            return text.strip().lower()
+        pending = self._take_pending()  # the user talked over the reply: that's what comes next
+        if pending:
+            return pending
         if self.mic is None:
             return self._listen_legacy(timeout, phrase_time_limit)
 
@@ -897,15 +926,33 @@ class Voice:
         elif wake and not self._cancel_wait.is_set() and not self._wake_failed:
             self._listening = False
             return ""  # no wake word yet: let the main loop check its flags
-        forced = self._cancel_wait.is_set()  # the hotkey: certainly the user
+        pending = self._take_pending()  # picked in the chat window while this was waiting for the wake word
+        if pending:
+            self._listening = False
+            return pending
+        forced = self._cancel_wait.is_set() or self.holding()  # the hotkey or the mic button: certainly the user
         self._cancel_wait.clear()
+        abort = self.__dict__.setdefault("_abort", threading.Event())
+        abort.clear()
         if not self.last_wake:
             timing.begin()
+        from jarvis import live_transcript
+
+        live = live_transcript.start(self, sure=self.last_wake or forced)
+        extra = {"on_frame": live.frame} if live is not None else {}
+        if getattr(self, "live", None) is not None:  # the chat window can hold the mic button down
+            extra["hold"] = self.holding
+        self.recording = True
         try:
             pcm = audio.record_phrase(self.mic.read, self.detector, timeout=timeout, phrase_limit=phrase_time_limit,
-                                      should_stop=self._cancel_wait.is_set, carry=carry, short_answer=short_answer)
+                                      should_stop=lambda: self._cancel_wait.is_set() or abort.is_set(), carry=carry,
+                                      short_answer=short_answer, **extra)
         finally:
-            self._listening = False
+            self.recording = self._listening = False
+            if live is not None:
+                live.stop()
+        if abort.is_set():
+            return ""
         if not pcm:
             log.debug("[listen] nothing heard (%s)", "after the wake word" if self.last_wake else "no speech")
         if not pcm:

@@ -28,7 +28,7 @@ def _wake_words():
 
 # If a trailing "jarvis" follows one of these, it's part of the command (e.g. a project name).
 _DANGLING = re.compile(r"\b(?:of|in|for|on|to|at|about|from|with|into|called|named|open|run|start|pull|"
-                       r"launch|close|status|work on)$")
+                       r"launch|close|status|work on|roast)$")
 
 # If a leading "jarvis" is followed by one of these, it's the subject ("जार्विस का गिट स्टेटस", "jarvis project ...").
 _SUBJECT_NEXT = re.compile(r"^(?:का|की|के|को|में|मे|से|पर|प्रोजेक्ट|project|folder|repo)(?:\s|$)")
@@ -215,6 +215,13 @@ class Assistant:
         self.crashed = False
         self._errors = 0
         self._beat = {"at": time.monotonic(), "frames": self._frames()}
+        self._one_try = False              # the mic button was held: if nothing was said, back to the wake word
+        from jarvis import roast_rules
+
+        try:  # "bas" over a roast is for the roast, not just "be quiet"
+            voice.stop_is_command = lambda: roast_rules.just_roasted(self.ctx)
+        except AttributeError:
+            pass
 
     # ------------------------------------------------------------ status and controls (thread-safe flags)
     @property
@@ -242,7 +249,7 @@ class Assistant:
             except Exception:
                 log.exception("status callback failed")
 
-    def wake(self):
+    def wake(self, chime=True):
         """Hotkey / tray: stop talking (barge-in) and listen right now, no wake word needed.
         It also stops the app agent before its next step ("In notepad, ..." running)."""
         from jarvis import stop_listener
@@ -259,7 +266,36 @@ class Assistant:
         self._forced.set()
         self._last_reply = time.monotonic()
         self._notify_status()
-        beep()
+        if chime:
+            beep()
+
+    # ------------------------------------------------------------ the chat window's mic button
+    def hold(self, down):
+        """Talk while the button is held: recording starts now and ends when it's let go."""
+        hold = getattr(self.voice, "hold_to_talk", None)
+        if hold is None:
+            return
+        if not down:
+            self._one_try = True
+            return hold(False)
+        self._one_try = False
+        hold(True)
+        if not getattr(self.voice, "recording", False):  # already listening (a question, a conversation): just hold
+            self.wake(chime=False)
+
+    def cancel_listening(self):
+        """"X" / Esc: stop listening and go back to waiting for the wake word."""
+        self._forced.clear()
+        self._last_reply = time.monotonic() - config.FOLLOW_UP_SECONDS - 1
+        abort = getattr(self.voice, "abort_listen", None)
+        if abort:
+            abort()
+        self._notify_status()
+
+    def run_command(self, text):
+        """Run this as if it had been said (chips that need the microphone: parrot mode)."""
+        self.voice.pending_command = text
+        self.wake(chime=False)
 
     def sleep(self):
         self.ctx.sleeping = True
@@ -345,7 +381,10 @@ class Assistant:
 
         detected: the offline wake word already fired, so no spoken wake word is needed.
         """
+        one_try, self._one_try = self._one_try, False
         if not heard:
+            if one_try:
+                self._forced.clear()
             if not self.wake_enabled and not self.ctx.sleeping:
                 self._misses += 1
                 if self._misses >= 2:
@@ -359,7 +398,10 @@ class Assistant:
         if forced:
             self._forced.clear()
             woke = True
-        if self.conversation and END_CONVERSATION.match(command or ""):
+        from jarvis import roast_rules
+
+        if (self.conversation and END_CONVERSATION.match(command or "")
+                and not roast_rules.just_roasted(self.ctx)):  # "bas" after a roast is about the roast
             self.end_conversation()
             self.ctx.say(persona.line("conversation_off"))
             return "conversation"

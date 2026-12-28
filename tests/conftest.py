@@ -245,6 +245,9 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(roast, "chance", lambda: 1.0)  # no random roasts after replies (tests/test_roast.py pins one)
     monkeypatch.setattr(roast, "_serious", False)
     monkeypatch.setattr(config, "ROAST", True)
+    monkeypatch.setattr(config, "ROAST_SPICE", "medium")
+    monkeypatch.setattr(config, "ROAST_PROFANITY", False)
+    monkeypatch.setattr(config, "CHAT_LIVE_TRANSCRIPT", True)
     monkeypatch.setattr(config, "FRONTEND", False)  # no chat-window server from run_startup (its tests start one)
     monkeypatch.setattr(config, "CHAT_HOTKEY", "")  # no real global keyboard hook
     from jarvis import hotkey as hotkey_module

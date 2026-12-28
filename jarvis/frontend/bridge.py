@@ -20,6 +20,9 @@ log = logging.getLogger(__name__)
 
 ANSWER_SECONDS = 60       # a question asked during a typed turn waits this long for the typed answer
 STATE_EVERY = 0.25
+CHAT_REPLIES = {"ai", "chat direct", "chat follow-up"}
+# Replies that can be made again: only talk. Never an action (a message sent twice, an app opened twice)
+AGAIN = CHAT_REPLIES | {"roast me", "roast again", "compliment me", "file answer", "roast photo"}
 DEFAULT_QUESTION = {"image": "What's in this picture?", "document": "Give me a short summary of this."}
 
 
@@ -61,6 +64,9 @@ class Bridge:
         self.turn = None          # {"id", "source"} while a turn runs
         self.phone_turn = None    # the id of the Telegram turn that runs, beside this one
         self._phone_said = False
+        self._said_ids = []       # the replies of the turn that's running
+        self.voice_chatting = False
+        self._always_listening = False
         self.last_state = None
         self._stop = threading.Event()
         router.TURN_HOOKS.append(self._hook)
@@ -86,6 +92,7 @@ class Bridge:
                 return None
 
             voice._chat_original, voice.speak, voice._chat_wrapped = original, speak, True
+            voice.live, voice.live_wanted = self.publish, lambda: bool(self._subscribers)  # words while you talk
         self.real_voice, self._real_speak = voice, voice._chat_original
 
     @property
@@ -129,19 +136,23 @@ class Bridge:
             return
         from jarvis.skills import ai
 
-        text = ai.strip_labels(text)  # "[notes.pdf] ..."
+        rich = isinstance(text, ai.Rich)  # Markdown: shown formatted; a shorter version is said
+        aloud = text.spoken if rich else None
+        if not rich:
+            text = aloud = ai.strip_labels(text)  # "[notes.pdf] ..."
         if not text:
             return
         filler = router._is_one_sec(text)  # "Hmm...", "One sec.": a typing hint, not a message
-        if not filler:
-            self.chats.add("jarvis", text, source)
-        self.publish({"type": "say", "text": text, "source": source, "filler": filler,
+        message = None if filler else self.chats.add("jarvis", text, source, md=rich)
+        if message:
+            self._said_ids.append(message["id"])
+        self.publish({"type": "say", "text": text, "source": source, "filler": filler, "md": rich,
                       "turn": self.turn["id"] if self.turn else None})
-        if source == "web" and not getattr(config, "CHAT_SPEAK", True):
-            speak_aloud = False  # "Speak replies to typed messages" is off: shown, not said
-        if speak_aloud and self.voice_on and self._real_speak is not None:
+        if source == "web" and (self.web.voice._hushed or not getattr(config, "CHAT_SPEAK", True)):
+            speak_aloud = False  # Stop was pressed, or "Speak replies to typed messages" is off: shown, not said
+        if speak_aloud and aloud and self.voice_on and self._real_speak is not None:
             try:
-                self._real_speak(text, wait=wait)
+                self._real_speak(aloud, wait=wait)
             except Exception:
                 log.debug("speaking a typed reply failed", exc_info=True)
 
@@ -180,12 +191,19 @@ class Bridge:
         if event == "begin":
             source = "web" if ctx is self.web else "voice"
             self.turn = {"id": next(self._turn_ids), "source": source}
+            self._said_ids = []
+            ctx.state["rich"] = source == "web"  # typed: a formatted answer where that reads better
+            if source == "web":
+                self.web.voice._hushed = False
+                if self.real_voice is not None:
+                    self.real_voice._hushed = False  # an earlier Stop doesn't silence this reply
             if source == "voice":
                 self.chats.add("user", value, "voice")
                 self.publish({"type": "user", "text": value, "source": "voice", "turn": self.turn["id"]})
         else:
             if self.turn:
-                self.publish({"type": "turn_end", "turn": self.turn["id"], "skill": value})
+                self.chats.tag(self._said_ids, value)
+                self.publish({"type": "turn_end", "turn": self.turn["id"], "skill": value, "again": value in AGAIN})
             self.turn = None
         self._push_state()
 
@@ -207,14 +225,25 @@ class Bridge:
         metas = [uploads.get(i) for i in file_ids]
         return [uploads.public(m) for m in metas if m and uploads.may_send(m) is None]
 
-    def chat(self, text, file_ids=()):
-        """Run one typed message (blocks until Jarvis has answered). Returns {"ok"} or {"error"}."""
+    def _for_the_file(self, text):
+        """A message typed under "asking about photo.jpg": is it about the file, or a command ("open notepad", "bas")?"""
+        from jarvis import roast_battle, roast_rules
+
+        heard = text.lower().strip()
+        return not (roast_battle.running(self.web) or roast_rules.hurt(self.web, heard)
+                    or roast_battle._is_command(heard))
+
+    def chat(self, text, file_ids=(), followup=False):
+        """Run one typed message (blocks until Jarvis has answered). Returns {"ok"} or {"error"}.
+        followup: the files were shared earlier; this is another question about them."""
         text = (text or "").strip()
         if self._asking:  # a skill asked something ("delete karun?"): this is the answer
             self.chats.add("user", text, "web")
             self.publish({"type": "user", "text": text, "source": "web", "answer": True})
             self._answers.put(text)
             return {"ok": True, "answered": True}
+        if followup and not self._for_the_file(text):
+            file_ids = ()
         metas = [uploads.get(i) for i in file_ids]
         if any(m is None for m in metas):
             return {"error": "That file isn't here any more. Please upload it again."}
@@ -222,9 +251,15 @@ class Bridge:
             return {"error": "Type something first."}
         if not text:
             text = DEFAULT_QUESTION["image" if all(m["kind"] == "image" for m in metas) else "document"]
-        self.chats.add("user", text, "web", metas)
+        shown = [] if followup else metas
+        self.chats.add("user", text, "web", shown, about=[m["id"] for m in metas] if followup else None)
         self.publish({"type": "user", "text": text, "source": "web",
-                      "files": [{"id": m["id"], "name": m["name"], "kind": m["kind"]} for m in metas]})
+                      "files": [{"id": m["id"], "name": m["name"], "kind": m["kind"]} for m in shown]})
+        if metas:
+            self.state["chat_files"] = {"ids": [m["id"] for m in metas], "at": time.monotonic()}
+        return self._run(text, metas)
+
+    def _run(self, text, metas):
         try:
             if metas:
                 from jarvis.frontend import answer, ocr
@@ -253,6 +288,52 @@ class Bridge:
         if tip:
             self.publish({"type": "notice", "text": tip})
 
+    # ------------------------------------------------------------ the buttons on a reply
+    def regenerate(self):
+        """Answer the last message again. Only talk: an action is never done twice."""
+        if self.turn or self._asking:
+            return {"error": "Wait for this answer first."}
+        asked, replies = self.chats.last_exchange()
+        skill = replies[-1].get("skill") if replies else None
+        if asked is None or skill not in AGAIN:
+            return {"error": "That one can't be done again. Just ask me."}
+        ids = asked.get("about") or [f["id"] for f in asked.get("files") or []]
+        metas = [uploads.get(i) for i in ids]
+        if any(m is None for m in metas):
+            return {"error": "That file isn't here any more. Please upload it again."}
+        self.chats.drop_last_reply()
+        history = self.state.get("ai_history") or []
+        if len(history) >= 2 and history[-2]["content"].endswith(asked["text"]):
+            del history[-2:]
+        self.publish({"type": "again"})
+        if metas or skill not in CHAT_REPLIES:
+            return self._run(asked["text"], metas)
+
+        def run(ctx, command):  # straight to the chat AI: routing it again could pick an action this time
+            done = router._deliver(ctx, router.FALLBACK, router._run(ctx, router.FALLBACK, command, None) or "")
+            router.remember_turn(ctx, command, done)
+            return done
+
+        try:
+            router.turn(self.web, asked["text"], run)
+        except Exception:
+            log.exception("[chat] regenerating failed")
+            return {"error": "That didn't work. Try again."}
+        return {"ok": True}
+
+    def speak_again(self, text):
+        from jarvis.skills import ai
+
+        text = ai.strip_markdown(text or "")[:3000]
+        if not text or self._real_speak is None:
+            return False
+        stop = getattr(self.real_voice, "stop_speaking", None)
+        if stop:
+            stop()
+        self.real_voice._hushed = False
+        self._real_speak(text, wait=False)
+        return True
+
     # ------------------------------------------------------------ listening / thinking / speaking
     def current_state(self):
         voice = self.real_voice
@@ -272,6 +353,9 @@ class Bridge:
                 assistant.MIC_PROBLEM: "mic-problem"}.get(status, "idle")
 
     def _push_state(self):
+        if self.voice_chatting and not getattr(self.assistant, "conversation", False):  # "bas", or a long silence
+            self.voice_chatting = False
+            self.publish({"type": "voice_chat", "on": False})
         state = self.current_state()
         if state != self.last_state:
             self.last_state = state
@@ -294,6 +378,76 @@ class Bridge:
         assistant.wake()
         self._push_state()
         return True
+
+    def hold(self, down):
+        """Hold to talk: recording while the mic button is down."""
+        assistant = self.assistant
+        if assistant is None:
+            return False
+        assistant.hold(bool(down))
+        self._push_state()
+        return True
+
+    def voice_chat(self, on):
+        """Voice chat: a conversation with no wake word, until "bas", a long silence, or the X."""
+        assistant = self.assistant
+        if assistant is None:
+            return False
+        if on:
+            if not self.voice_on:
+                self.set_voice(True)
+            self._always_listening = bool(assistant.conversation) and not self.voice_chatting
+            assistant.start_conversation()
+            assistant.wake()
+            self.voice_chatting = True
+        elif self.voice_chatting:
+            self.voice_chatting = False
+            self.stop()
+            if not self._always_listening:  # "always keep listening" stays on
+                assistant.end_conversation("closed in the window")
+                assistant.cancel_listening()
+        self.publish({"type": "voice_chat", "on": self.voice_chatting})
+        self._push_state()
+        return True
+
+    def stop(self):
+        """The Stop button / Esc: stop talking, writing the reply, and any long action. A question gets no answer."""
+        from jarvis import stop_listener
+        from jarvis.skills import app_agent
+
+        voice, assistant = self.real_voice, self.assistant
+        listening = self.current_state() == "listening"
+        self.web.voice._hushed = True
+        halt = getattr(voice, "stop_speaking", None)
+        if halt:
+            halt()
+        if app_agent.RUNNING.is_set():
+            app_agent.request_stop()
+        stop_listener.request_if_active()
+        if self._asking:
+            self._answers.put("")
+        if listening and assistant is not None and not assistant.conversation:
+            assistant.cancel_listening()
+        self._push_state()
+
+    def run_by_voice(self, text):
+        """A chip that needs the microphone (parrot mode): run it in the voice loop. False: not possible now."""
+        if self.assistant is None or self.turn:
+            return False
+        self.assistant.run_command(text)
+        return True
+
+    def apps(self):
+        """Installed app names, for "Open apps...": A to Z."""
+        from jarvis.skills import app_index
+
+        names = {str(a["name"]).strip() for a in app_index.load() if a.get("name")}
+        return sorted(names, key=str.lower)
+
+    def characters(self):
+        from jarvis import mimicry
+
+        return [{"label": c.names[0].title(), "say": f"{c.names[0]} ki tarah bol"} for c in mimicry.CHARACTERS.values()]
 
     def set_voice(self, on):
         self.voice_on = bool(on)
@@ -320,6 +474,12 @@ class Bridge:
         self.state["ai_history"] = history[-ai.MAX_TURNS * 2:]
         return chat
 
+    def delete_chat(self, chat_id):
+        """Delete one chat; if it's the one on screen, start fresh. Returns {"deleted", "chat"}."""
+        current = self.chats.current()["id"] == chat_id
+        deleted = self.chats.delete(chat_id)
+        return {"deleted": deleted, "chat": self.new_chat() if deleted and current else None}
+
     def clear_history(self):
         self.state["ai_history"] = []
         self.state.pop("turns", None)
@@ -327,9 +487,10 @@ class Bridge:
 
     # ------------------------------------------------------------ settings shown in the window
     def settings(self):
-        from jarvis import language, persona, roast
+        from jarvis import language, persona, roast, roast_rules
 
-        return {"roast": bool(config.ROAST), "serious": roast.serious(),
+        return {"roast": bool(config.ROAST), "serious": roast.serious(), "spice": roast_rules.spice(),
+                "voice_chat": self.voice_chatting,
                 "language": "english" if language.mode() == "english" or not language.wants_hinglish()
                 else "hinglish",
                 "personality": "friend" if persona.casual() else "professional", "voice": self.voice_on,
@@ -340,10 +501,12 @@ class Bridge:
                 "mic": self.assistant is not None, "assistant": config.ASSISTANT_NAME}
 
     def update_settings(self, changes):
-        from jarvis import language, persona, roast, settings_store
+        from jarvis import language, persona, roast, roast_rules, settings_store
 
         if "roast" in changes:
             roast.set_enabled(bool(changes["roast"]))
+        if "spice" in changes:
+            roast_rules.set_spice(changes["spice"])
         if "serious" in changes:
             roast.set_serious(bool(changes["serious"]))
         if changes.get("language") in ("hinglish", "english"):

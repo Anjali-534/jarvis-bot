@@ -91,6 +91,14 @@ class Handler(BaseHTTPRequestHandler):
         given = self.headers.get("X-Jarvis-Token") or (query.get("t") or [""])[0]
         return bool(given) and secrets.compare_digest(given, self.server.token)
 
+    @property
+    def panel(self):
+        if self.server.panel is None:
+            from jarvis.frontend.settings_panel import Panel
+
+            self.server.panel = Panel(self.bridge.publish)
+        return self.server.panel
+
     def _body(self, limit=1024 * 1024):
         length = int(self.headers.get("Content-Length") or 0)
         if length > limit:
@@ -168,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
             waiting = bridge.needs_consent(files) if not bridge._asking else []
             if waiting:
                 return self._json(409, {"needs_consent": waiting})
-            result = bridge.chat(str(data.get("text") or "")[:4000], files)
+            result = bridge.chat(str(data.get("text") or "")[:4000], files, followup=bool(data.get("followup")))
             return self._json(400 if "error" in result else 200, result)
         if route == ("POST", "/api/upload"):
             return self._upload()
@@ -184,16 +192,43 @@ class Handler(BaseHTTPRequestHandler):
         if route == ("POST", "/api/settings"):
             return self._json(200, bridge.update_settings(self._json_body()))
         if route == ("POST", "/api/mic"):
-            return self._json(200 if bridge.mic() else 409, {"ok": bridge.assistant is not None})
+            action = self._json_body().get("action")
+            run = {"hold": lambda: bridge.hold(True), "release": lambda: bridge.hold(False),
+                   "voice_chat": lambda: bridge.voice_chat(True), "end": lambda: bridge.voice_chat(False)}
+            ok = run.get(action, bridge.mic)()
+            return self._json(200 if ok else 409, {"ok": bridge.assistant is not None})
+        if route == ("POST", "/api/stop"):
+            bridge.stop()
+            return self._json(200, {"ok": True})
+        if route == ("POST", "/api/speak"):
+            ok = bridge.speak_again(str(self._json_body().get("text") or ""))
+            return self._json(200 if ok else 409, {"ok": ok} if ok else {"error": "There's no voice to say it with."})
+        if route == ("POST", "/api/regenerate"):
+            result = bridge.regenerate()
+            return self._json(400 if "error" in result else 200, result)
+        if route == ("POST", "/api/run"):
+            if bridge.run_by_voice(str(self._json_body().get("text") or "")[:200]):
+                return self._json(200, {"ok": True})
+            return self._json(409, {"error": "That needs the microphone, and it isn't free right now."})
+        if route == ("GET", "/api/apps"):
+            return self._json(200, {"apps": bridge.apps()})
+        if route == ("GET", "/api/characters"):
+            return self._json(200, {"characters": bridge.characters()})
+        if path.startswith("/api/panel"):
+            return self._panel(route, query)
         if route == ("POST", "/api/voice"):
             bridge.set_voice(bool(self._json_body().get("on")))
             return self._json(200, {"voice": bridge.voice_on})
         if route == ("GET", "/api/chats"):
-            return self._json(200, {"chats": bridge.chats.list(), "current": bridge.chats.current()["id"]})
+            return self._json(200, {"chats": bridge.chats.list((query.get("q") or [""])[0][:100]), "current": bridge.chats.current()["id"]})
         if route == ("POST", "/api/chats/new"):
             return self._json(200, bridge.new_chat())
         if route == ("DELETE", "/api/chats"):
             return self._json(200, {"deleted": bridge.clear_history()})
+        match = re.fullmatch(r"/api/chats/([0-9a-f]{12})/pin", path)
+        if match and method == "POST":
+            done = bridge.chats.pin(match.group(1), self._json_body().get("on"))
+            return self._json(200 if done else 404, {"ok": done})
         match = re.fullmatch(r"/api/chats/([0-9a-f]{12})(/open)?", path)
         if match:
             if method == "GET":
@@ -201,10 +236,47 @@ class Handler(BaseHTTPRequestHandler):
             elif method == "POST" and match.group(2):
                 chat = bridge.open_chat(match.group(1))
             elif method == "DELETE":
-                return self._json(200, {"deleted": bridge.chats.delete(match.group(1))})
+                return self._json(200, bridge.delete_chat(match.group(1)))
             else:
                 chat = None
             return self._json(200, chat) if chat else self._json(404, {"error": "No such chat."})
+        return self._json(404, {"error": "not found"})
+
+    def _panel(self, route, query):
+        """Settings inside the window (jarvis.frontend.settings_panel)."""
+        from jarvis import profile
+
+        if route == ("GET", "/api/panel"):
+            tab = self.panel.tab((query.get("tab") or ["profile"])[0]) or self.panel.tab("profile")
+            return self._json(200, {"tabs": self.panel.titles(), "tab": tab})
+        if route == ("POST", "/api/panel/save"):
+            data = self._json_body()
+            result = self.panel.save(str(data.get("tab") or ""), data.get("values"))
+            if "errors" not in result:
+                self.bridge.publish({"type": "settings"})
+            return self._json(400 if "errors" in result else 200, result)
+        if route == ("POST", "/api/panel/action"):
+            data = self._json_body()
+            return self._json(200, self.panel.action(str(data.get("name") or ""), data.get("args")))
+        if route == ("GET", "/api/panel/photo"):
+            if not profile.photo_path().exists():
+                return self._json(404, {"error": "No photo."})
+            return self._send(200, profile.photo_path().read_bytes(), "image/png")
+        if route == ("POST", "/api/panel/photo"):
+            import tempfile
+
+            data = self._body(profile.PHOTO_MAX_BYTES)
+            with tempfile.TemporaryDirectory(prefix="jarvis-photo-") as folder:
+                picked = Path(folder) / "photo"
+                picked.write_bytes(data)
+                try:
+                    profile.save_photo(picked)
+                except profile.ProfileError as exc:
+                    return self._json(415, {"error": str(exc)})
+            return self._json(200, {"ok": True})
+        if route == ("DELETE", "/api/panel/photo"):
+            profile.remove_photo()
+            return self._json(200, {"ok": True})
         return self._json(404, {"error": "not found"})
 
     def _upload(self):
@@ -270,7 +342,7 @@ class ChatServer(ThreadingHTTPServer):
     allow_reuse_address = False  # Windows: True would let two servers share the port
 
     def __init__(self, bridge, token, port):
-        self.bridge, self.token, self.stopping = bridge, token, threading.Event()
+        self.bridge, self.token, self.stopping, self.panel = bridge, token, threading.Event(), None
         try:
             super().__init__(("127.0.0.1", port), Handler)
         except OSError:
@@ -324,14 +396,60 @@ def start(ctx):
     except OSError:
         pass
     bridge = Bridge(ctx)
-    httpd, url = serve(bridge)
+    port, token = _handed_over()
+    httpd, url = serve(bridge, port=port, token=token)
+    waiting = token is not None and httpd.server_address[1] == port  # a window from before the restart reconnects
     _server.update(httpd=httpd, bridge=bridge, token=httpd.token, url=url)
     _save_url(url)
     log.info("[chat] chat window ready on 127.0.0.1:%s (tray menu: Open chat)", httpd.server_address[1])
     _server["hotkey"] = _start_hotkey()
-    if _server.get("open_on_start") or getattr(config, "CHAT_OPEN_ON_START", False):
+    if not waiting and (_server.get("open_on_start") or getattr(config, "CHAT_OPEN_ON_START", False)):
         open_window(url)
     return url
+
+
+# ---------------------------------------------------------------- restarting with the window open
+HANDOVER = "JARVIS_CHAT_HANDOVER"   # "port token", from the old copy to the one it starts
+
+
+def on_restart(fn):
+    """The tray registers how to restart Jarvis; "Restart now" in the settings uses it."""
+    _server["restart"] = fn
+
+
+def restart_jarvis():
+    """Restart in a moment (this request is answered first). False: nothing here can restart Jarvis (a console)."""
+    fn = _server.get("restart")
+    if fn is None:
+        return False
+    timer = threading.Timer(0.5, fn)
+    timer.daemon = True
+    timer.start()
+    return True
+
+
+def hand_over():
+    """Just before restarting: the new copy keeps this address, so an open window carries on by itself."""
+    httpd, bridge = _server.get("httpd"), _server.get("bridge")
+    if httpd is not None and bridge._subscribers:
+        os.environ[HANDOVER] = f"{httpd.server_address[1]} {httpd.token}"
+
+
+def _handed_over():
+    """(port, token) from the copy that started this one, or (None, None). Taken out of the environment at once, so
+    nothing Jarvis starts ever sees it."""
+    port, _, token = os.environ.pop(HANDOVER, "").partition(" ")
+    return (int(port), token) if port.isdigit() and len(token) >= 20 else (None, None)
+
+
+def show_settings():
+    """Open the settings inside the chat window. False if there's no chat window server."""
+    if _server.get("httpd") is None:
+        return False
+    if _server["bridge"]._subscribers:
+        _server["bridge"].publish({"type": "open_settings"})
+        return bool(show_window())
+    return bool(open_window(_server["url"] + "&settings=1"))
 
 
 def _start_hotkey():
@@ -379,14 +497,16 @@ def open_window(url=None):
     if exe:
         try:
             flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            subprocess.Popen([exe, f"--app={url}", "--window-size=1100,780"], creationflags=flags, close_fds=True)
+            subprocess.Popen([exe, f"--app={url}", "--window-size=1180,800"], creationflags=flags, close_fds=True)
             return True
         except OSError:
             log.info("[chat] couldn't start %s; opening the default browser", exe)
     return webbrowser.open(url)
 
 
-WINDOW_TITLE = "Jarvis"  # index.html's <title>: the app window's title
+def _titles():
+    """The app window's title: index.html's <title>, then the assistant's own name once the page has loaded."""
+    return {"Jarvis", config.ASSISTANT_NAME}
 
 
 def _find_window():
@@ -406,7 +526,7 @@ def _find_window():
         title, kind = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
         user32.GetWindowTextW(hwnd, title, 256)
         user32.GetClassNameW(hwnd, kind, 64)
-        if title.value == WINDOW_TITLE and kind.value.startswith("Chrome_WidgetWin"):
+        if title.value in _titles() and kind.value.startswith("Chrome_WidgetWin"):
             found.append(hwnd)
             return False
         return True

@@ -74,9 +74,11 @@ class Chats:
                 self._current = chat
         return chat
 
-    def add(self, role, text, source="web", files=None):
-        """Append a message to the current chat and save it. Returns the message."""
-        message = {"role": role, "text": text, "source": source, "at": time.time()}
+    def add(self, role, text, source="web", files=None, **extra):
+        """Append a message to the current chat and save it. Returns the message. extra: md (Markdown), about (the
+        files a follow-up is about)."""
+        message = {"id": secrets.token_hex(4), "role": role, "text": str(text), "source": source, "at": time.time()}
+        message.update({k: v for k, v in extra.items() if v})
         if files:
             message["files"] = [{"id": f["id"], "name": f["name"], "kind": f["kind"]} for f in files]
         with self._lock:
@@ -90,18 +92,71 @@ class Chats:
             self._save(chat)
         return message
 
+    def tag(self, ids, skill):
+        """Remember which skill gave these replies (only chat replies can be regenerated)."""
+        with self._lock:
+            chat = self._current
+            found = [m for m in (chat or {}).get("messages", ())[-40:] if m.get("id") in ids]
+            for message in found:
+                message["skill"] = skill
+            if found:
+                self._save(chat)
+
+    def drop_last_reply(self):
+        """Take Jarvis's replies after the last message of the user's out of the current chat (it's being written
+        again). Returns (the user's message, the replies), or (None, [])."""
+        with self._lock:
+            messages = (self._current or {}).get("messages", [])
+            last = next((i for i in range(len(messages) - 1, -1, -1) if messages[i]["role"] == "user"), None)
+            if last is None:
+                return None, []
+            replies = messages[last + 1:]
+            del messages[last + 1:]
+            self._save(self._current)
+            return messages[last], replies
+
+    def last_exchange(self):
+        """(the user's last message, Jarvis's replies to it) in the current chat."""
+        with self._lock:
+            messages = (self._current or {}).get("messages", [])
+            last = next((i for i in range(len(messages) - 1, -1, -1) if messages[i]["role"] == "user"), None)
+            return (None, []) if last is None else (messages[last], messages[last + 1:])
+
+    def pin(self, chat_id, on):
+        with self._lock:
+            chat = self._current if self._current and self._current["id"] == chat_id else self.load(chat_id)
+            if chat is None or not chat.get("messages"):
+                return False
+            chat["pinned"] = bool(on)
+            self._save(chat)
+        return True
+
     # ------------------------------------------------------------ the sidebar
-    def list(self):
-        """[{id, title, updated, count}], newest first."""
+    def list(self, query=""):
+        """[{id, title, updated, count, pinned, found}], pinned first, then newest. query: only chats with every word
+        of it in the title or a message (found: that message's text around it)."""
+        words = query.lower().split()
         if not folder().exists():
             return []
         out = []
         for path in folder().glob("*.json"):
             chat = self.load(path.stem)
-            if chat and chat.get("messages"):
-                out.append({"id": chat["id"], "title": chat.get("title") or "Voice chat",
-                            "updated": chat.get("updated", 0), "count": len(chat["messages"])})
-        return sorted(out, key=lambda c: -c["updated"])
+            if not chat or not chat.get("messages"):
+                continue
+            found = ""
+            if words:
+                title = (chat.get("title") or "").lower()
+                hit = next((m["text"] for m in reversed(chat["messages"])
+                            if all(w in m["text"].lower() for w in words)), None)
+                if hit is None and not all(w in title for w in words):
+                    continue
+                if hit:
+                    at = max(0, hit.lower().find(words[0]) - 24)
+                    found = ("..." if at else "") + re.sub(r"\s+", " ", hit[at:at + 90])
+            out.append({"id": chat["id"], "title": chat.get("title") or "Voice chat", "found": found,
+                        "updated": chat.get("updated", 0), "count": len(chat["messages"]),
+                        "pinned": bool(chat.get("pinned"))})
+        return sorted(out, key=lambda c: (not c["pinned"], -c["updated"]))
 
     def delete(self, chat_id):
         try:

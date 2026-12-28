@@ -387,6 +387,11 @@ def _handle(ctx, command):
         return None
     ctx.state["original"] = original  # with capitals, for "type ..." (skills get the lower-case command)
     ctx.state["heard"] = command  # what was actually said (skills reached via the AI get an English command)
+    from jarvis import roast_battle
+
+    move = roast_battle.intercept(ctx, command)  # their line in a roast battle, or "bas, hurt ho gaya" after a roast
+    if move:
+        return move
     if translit.has_devanagari(command):
         # Hindi mode: try the English rewrite first; chat that isn't a command reaches the AI unchanged
         rewritten = translit.normalize_command(command)
@@ -425,7 +430,12 @@ def _handle(ctx, command):
     if not handled and FALLBACK is not None:
         from jarvis import intent
 
-        handled = intent.resolve(ctx, command)  # natural language -> a registered skill, or a direct AI answer
+        if ctx.state.get("rich") and FALLBACK.name == "ai":
+            from jarvis.skills import ai
+
+            if ai.RICH_DIRECT.search(command):  # typed "write python code for ...": the chat AI, shown as Markdown
+                handled = _deliver(ctx, FALLBACK, _run(ctx, FALLBACK, command, None) or "")
+        handled = handled or intent.resolve(ctx, command)  # natural language -> a registered skill, or a direct AI answer
         if not handled:
             result = _run(ctx, FALLBACK, command, None)
             handled = _deliver(ctx, FALLBACK, result or "")

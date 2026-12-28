@@ -247,12 +247,15 @@ def test_other_failures_still_reach_their_commands():
 
 
 def test_roast_me_after_bad_news_waits_for_a_better_day(friend, chat):
-    chat.chat_replies += ["Arre, koi na. Kya hua, bata?", "Aaj roast nahi, pehle tu theek ho ja. Kal pakka."]
+    chat.chat_replies.append("Arre, koi na. Kya hua, bata?")
     ctx = make_ctx()
     handle(ctx, "i failed my test")
     mood.remember(ctx, mood.Mood("sad", 0.7))  # (the AI's mood tag for that reply)
+    asked = len(chat.requests)
+    said = len(ctx.voice.said)
     handle(ctx, "roast me")
-    assert "the roast can wait for a better day" in chat_prompt(chat) and "harmless habits" not in chat_prompt(chat)
+    assert len(chat.requests) == asked  # a fixed kind line: no AI call that could roast them anyway
+    assert len(ctx.voice.said) > said
 
 
 def test_a_routed_answer_on_a_roast_turn_is_told_to_answer_first(friend, roasty, chat):

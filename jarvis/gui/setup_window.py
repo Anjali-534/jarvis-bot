@@ -435,7 +435,7 @@ class WakeSection(Section):
         self.progress.pack(anchor="w", padx=16, pady=6)
         self.stop_flag = threading.Event()
         self.running = False
-        self.train_button = self.buttons(("Train my voice", self.train), ("Stop", self.stop_flag.set))
+        self.train_button = self.buttons(("Train 'Hey Jarvis'", self.train), ("Stop", self.stop_flag.set))
         self.show_state()
 
     def show_state(self):
@@ -453,7 +453,7 @@ class WakeSection(Section):
             text += " Mics trained: " + ", ".join(mics) + "."
         if report:
             text += " " + wake_training.describe(report, hinglish=False)
-        self.state.configure(text=text + " Press Train my voice again to retrain.")
+        self.state.configure(text=text + " Press Train 'Hey Jarvis' again to retrain.")
 
     def train(self):
         if self.running:
@@ -464,43 +464,15 @@ class WakeSection(Section):
         say = lambda text: self.app.later(lambda: self.prompt.configure(text=text))  # noqa: E731
 
         def job():
-            from jarvis import audio, wake_training
+            from jarvis import guided
 
-            say("Getting the microphone ready...")
-            mic = audio.MicStream()
-            try:
-                detector = audio.SpeechDetector()
-                detector.calibrate([mic.read() for _ in range(25)])
-
-                def beep():
-                    try:
-                        import winsound
-
-                        winsound.Beep(880, 120)
-                    except Exception:
-                        pass
-
-                folder = wake_training.record_session(
-                    wake_training.Recorder(mic, detector), say,
-                    lambda done, total, label: self.app.later(lambda: self.progress.set(done / total)),
-                    beep=beep, hinglish=False, stopped=self.stop_flag.is_set)
-            finally:
-                mic.close()
-            if folder is None:
-                return None
-            say("Recorded. Training on your voice...")
-            return wake_training.train_session(folder)
+            return guided.train_wake(say, lambda share: self.app.later(lambda: self.progress.set(share)),
+                                     self.stop_flag.is_set)
 
         def done(result):
-            from jarvis import wake_training
-
             self.running = False
-            if isinstance(result, Exception):
-                self.prompt.configure(text=f"Training didn't work: {result}")
-            elif result is None:
-                self.prompt.configure(text="Stopped. Nothing was changed.")
-            else:
-                self.prompt.configure(text="Done! " + wake_training.describe(result, hinglish=False))
+            self.prompt.configure(text=f"Training didn't work: {result}" if isinstance(result, Exception)
+                                  else str(result))
             self.show_state()
 
         self.background(job, done)
@@ -613,71 +585,10 @@ class MyVoiceSection(Section):
         say = self._say
 
         def job():
-            import numpy as np
+            from jarvis import guided
 
-            from jarvis import audio, my_voice, speaker, stt
-
-            if not my_voice.engine_installed():
-                try:
-                    self._download()
-                except Exception as exc:
-                    if isinstance(exc, my_voice.DownloadStopped):
-                        return str(exc)
-                    return (f"Step 1 (the engine download) failed: {my_voice.download_error(exc)}. Nothing was "
-                            "installed. Details are in the log (tray > Open logs).")
-                self.app.later(lambda: self.progress.set(0))
-            enrolled = speaker.enrolled()
-            if enrolled is None:
-                return "First train 'Hey Jarvis' in the Hey Jarvis tab: that's how Jarvis knows the consent is you."
-            recognizer = stt.make(language=config.SPEECH_LANGUAGE)
-            mic = audio.MicStream()
-            try:
-                detector = audio.SpeechDetector()
-                detector.calibrate([mic.read() for _ in range(25)])
-
-                def record():
-                    mic.flush()
-                    return audio.record_phrase(mic.read, detector, timeout=8, phrase_limit=15,
-                                               should_stop=self.stop_flag.is_set)
-
-                if my_voice.consent() is None:
-                    sentence = my_voice.consent_sentence()
-                    for attempt in range(2):
-                        say(f"Step 2 of 3 (try {attempt + 1} of 2): read this aloud:\n\n{sentence}")
-                        pcm = record()
-                        if self.stop_flag.is_set():
-                            return "Stopped. Nothing was kept."
-                        heard = my_voice.hear(pcm, recognizer.transcribe) if pcm else []
-                        result = my_voice.verify_consent(np.frombuffer(pcm, dtype=np.int16), heard, sentence,
-                                                         reference=enrolled)
-                        if result.ok:
-                            my_voice.save_consent(sentence, result.heard, result)
-                            break
-                        say(my_voice.consent_feedback(result))
-                        import time
-
-                        time.sleep(4)
-                    if my_voice.consent() is None:
-                        return "The consent couldn't be verified, so nothing was kept."
-                lines = my_voice.SAMPLE_LINES
-                for i, line in enumerate(lines):
-                    if my_voice.sample_seconds() >= 75:
-                        break
-                    self.app.later(lambda i=i: self.progress.set(i / len(lines)))
-                    say(f"Step 3 of 3: read this ({i + 1} of {len(lines)}):\n\n{line}")
-                    pcm = record()
-                    if self.stop_flag.is_set():
-                        return "Stopped. Press 'Set up my voice' to continue later."
-                    if pcm and not my_voice.add_sample(np.frombuffer(pcm, dtype=np.int16), "mic",
-                                                       reference=enrolled).same:
-                        say("That didn't sound like you, so it was skipped.")
-            finally:
-                mic.close()
-            say("Working out your voice...")
-            if not my_voice.finish_setup():
-                return "A bit more recording is needed: press 'Set up my voice' again."
-            self.app.later(lambda: self.progress.set(1))
-            return "Done! Turn the switch on, then Save."
+            return guided.set_up_my_voice(say, lambda share: self.app.later(lambda: self.progress.set(share)),
+                                          self.stop_flag.is_set)
 
         def done(result):
             self.running = False

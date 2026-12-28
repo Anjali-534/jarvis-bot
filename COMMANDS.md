@@ -35,16 +35,20 @@ If a reply takes more than about a second, Jarvis says a quick "Hmm..." or "Acha
 
 **Stop:** "goodbye", "exit", "turn off Jarvis", or press **Ctrl+C**.
 
-## Chat window (type, photos, documents)
-Open it from the tray menu (**Open chat**), with **Ctrl+Alt+Space** (opens it, or brings it back to the front), or start Jarvis with `python main.py --chat` / `Jarvis.exe --chat` (if Jarvis is already running, that just opens the window). To have it open every time Jarvis starts, turn on Settings, **Open chat window when Jarvis starts** (`CHAT_OPEN_ON_START`). The hotkey is `CHAT_HOTKEY`. It opens as its own app window (Edge or Chrome, no tabs), or in your browser if neither is found. The address works only on this laptop and only while this Jarvis runs.
+## Jarvis's window (talk, type, photos, documents, settings)
+Open it from the tray menu (**Open chat**), with **Ctrl+Alt+Space** (opens it, or brings it back to the front), or start Jarvis with `python main.py --chat` / `Jarvis.exe --chat` (if Jarvis is already running, that just opens the window). New installs open it whenever Jarvis starts; change that in Settings, This window (`CHAT_OPEN_ON_START`). Closing it keeps Jarvis running in the tray. The hotkey is `CHAT_HOTKEY`. It opens as its own app window (Edge or Chrome, no tabs), or in your browser if neither is found. The address works only on this laptop and only while this Jarvis runs.
 
 - **Same Jarvis:** typing and talking share one conversation, the same roasts, mood and memory. What you say out loud shows up in the chat too (🎤), and so does what you send from Telegram (📱). Replies appear sentence by sentence as he speaks them.
-- **Mic button:** listens right away, like saying "Hey Jarvis". **Speaker button:** mutes his voice (replies still show). **Speak replies to typed messages** (Settings, `CHAT_SPEAK`) off: typed questions are answered only on screen, while spoken ones are still spoken. If the mic is listening while a typed reply plays, his own voice coming back is never taken as a command. The status under the title says Listening, Thinking or Speaking.
-- **Photos** (png, jpg, webp, up to 10 MB): attach, drag in, or paste (Ctrl+V). Ask "what's in this?", "read the text", "explain this diagram", "solve this".
+- **Mic button:** tap to talk, hold to talk for as long as you hold it, double-tap for **voice chat** (talk back and forth, no "Hey Jarvis"; the X, Esc or "bas" ends it). Your words appear while you speak (`CHAT_LIVE_TRANSCRIPT`; only with online speech recognition).
+- **Stop** (or Esc) stops him talking. **Speaker button:** mutes his voice (replies still show). **Speak replies to typed messages** (Settings, This window, `CHAT_SPEAK`) off: typed questions are answered only on screen. The status at the top says Waiting for "Hey Jarvis", Listening, Thinking, Speaking or Mic problem.
+- **Under each reply:** copy, say it again, and (on the last one) answer again. Actions like opening an app or sending a message are never repeated. Ask for code, a table or steps and the answer comes formatted; he doesn't read code out loud.
+- **Quick actions** above the message box: Roast me, Roast battle, Sing a song, Parrot mode, Characters, Hindi/English, Friend/Professional, Morning briefing, Open apps.
+- **Keys:** Enter sends, Shift+Enter new line, Ctrl+N new chat, Ctrl+K search chats, Esc stop. Chats can be searched and pinned in the sidebar.
+- **Photos** (png, jpg, webp, up to 10 MB): attach, drag in, paste (Ctrl+V), or take one with the camera button. Keep asking about the same picture until you close "asking about". Ask "what's in this?", "read the text", "explain this diagram", "solve this".
 - **Documents** (pdf, docx, pptx, xlsx, csv, txt, md, up to 25 MB): "summarise this", "key points", or any question. Long files are read in pieces; he tells you when he only read part ("I only read pages 1 to 40 of 95"). Scanned PDFs and photos of text are read by the vision model, or by Windows' offline OCR (Hindi too, once Windows' Hindi OCR is added: Settings > Time & language > Language & region > Add a language > Hindi, with "Optical character recognition"; the window shows this tip once).
 - **Before anything is sent** to Groq or Gemini, a card asks: *Send this time*, *Always send*, or *Keep it local* (then he can only read the text out). Change it in Settings, Files, or with `UPLOAD_SEND=ask|always|never`.
 - **If the AI drops out:** a dropped connection or a busy server (5xx) is tried once more, then the other AI. If a reply breaks off half-way, the other AI finishes it from where it stopped.
-- **Settings:** roasts, serious mode, Hinglish or English, friend or professional, voice, speak typed replies, open at start, dark mode, clear history, delete uploads. Past chats are in the sidebar.
+- **Settings** are all in the window: profile, assistant, voice, Hey Jarvis training, My voice, roast, AI keys, connections, learned, my words, wellbeing, files, theme (light, dark or Windows'), system check, and startup & data.
 - Files stay in `%LOCALAPPDATA%\Jarvis\uploads` (deleted after `UPLOAD_KEEP_DAYS`, 7 by default, or with Settings, Delete all). Chats are in `chats`. Turn the window off with `FRONTEND=false`; the port is `FRONTEND_PORT` (8765, or any free one).
 
 ## From your phone (Telegram)
@@ -342,6 +346,12 @@ Who Jarvis is and how he talks in friend mode is one editable file: `jarvis/pers
 - "Serious mode": no roasts until you say "roast on" or "serious mode off"
 - "..., no roast" after any question: that answer comes without one
 - "Roast me" / "mujhe roast karo": a light roast on request (not right after a rough moment)
+- "Roast level mild / medium / spicy" (also Settings, Roast). Whatever the level: nothing about body, skin colour, disability, caste, religion, gender or sexuality, no slurs, and no swearing unless you turn on mild swearing there
+- "Roast battle karte hain": you roast, he answers, a judge scores it, best of five. "Battle khatam" ends it
+- "Roast jarvis": your turn; he takes it and fires back
+- "Roast my photo" in the window: you, your desk, room, outfit, code or food
+- A friend only if they're in on it ("ye mera dost hai, usne bola roast kar"). Never children, never strangers, and a roast is never sent to anyone
+- "Bas" / "hurt ho gaya": he stops at once, says something kind and offers compliments. "Meri tareef kar" any time
 
 ## How you feel (friend mode)
 - "Aaj bahut thak gayi hoon" / "I'm stressed": Jarvis answers softer and slower, no jokes; a task still comes first, then one caring line

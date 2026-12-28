@@ -95,6 +95,9 @@ class TrayApp:
             item(f"Restart {config.ASSISTANT_NAME}", self.on_restart),
             item("Quit", self.on_quit),
         )
+        from jarvis.frontend import server
+
+        server.on_restart(self.on_restart)  # "Restart now" in the chat window's settings
         self.icon = pystray.Icon("jarvis", make_icon("Starting"), self.tooltip("Starting"), self.menu)
         notify.set_tray_notifier(lambda title, message: self.icon.notify(message, title))
 
@@ -266,7 +269,13 @@ class TrayApp:
         threading.Thread(target=run, name="update-download", daemon=True).start()
 
     def on_settings(self, *_):
-        """Open the Settings window (its own process: Tk and the tray each want a main thread). Restart on save."""
+        """Settings, inside the chat window. Without it (FRONTEND off, not started yet): the separate window, in its own
+        process (Tk and the tray each want a main thread), and a restart on save."""
+        from jarvis.frontend import server
+
+        if server.show_settings():
+            return
+
         def run():
             from jarvis.gui.setup_window import SAVED
 
@@ -313,6 +322,9 @@ class TrayApp:
         if self.instance:
             self.instance.release()  # before restarting, so the new copy can take the lock
         if self._restart:
+            from jarvis.frontend import server
+
+            server.hand_over()  # an open chat window finds the new copy by itself
             relaunch()
         if self.voice and hasattr(self.voice, "close"):
             self.voice.close()

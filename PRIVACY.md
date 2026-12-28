@@ -6,7 +6,8 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
 
 * Jarvis listens for the wake word ("Hey Jarvis") **on your PC**, with an offline model. Nothing is sent while it waits.
 * **After** the wake word (or the hotkey), what you say next is sent to **Google's speech recognition** to turn it into text, if you use the default online speech engine.
-* If you choose **Offline** speech recognition (Settings > Microphone, after downloading the offline engine), your voice never leaves the PC.
+* **Live words in Jarvis's window:** while the window is open and you're talking to him, what you've said so far is sent to the same speech recognition about every 1.5 seconds, so your words appear as you speak. That's the same audio as above, sent more than once. `CHAT_LIVE_TRANSCRIPT=false` turns it off; with offline recognition it's never done.
+* If you choose **Offline** speech recognition (Settings > Voice, after downloading the offline engine), your voice never leaves the PC.
 * **Near misses:** when something sounds almost like "Hey Jarvis" (or a plain "Jarvis" only your trained voice model caught), the last second or so is sent for transcription once, to check whether it started with "Jarvis". The log counts how many such checks were sent each day; `WAKE_NEAR_MISS=0` turns them off.
 * **Talking over Jarvis** (barge-in, on by default): while Jarvis is answering you, the microphone stays open so you can interrupt it. Its own voice is removed on your PC (echo cancellation). When it hears someone speaking about as loud as you usually are, that speech is sent for transcription like a command; quieter voices (others in the room, the TV) are ignored on the PC. To tell them apart Jarvis keeps one number per phrase you said after "Hey Jarvis" (how loud it was, `voice_level.json`), never the audio. Settings > Assistant > Talking over Jarvis: Off turns it off.
 * **Voice training** ("train my voice", Settings > Hey Jarvis): the clips you record and the model trained from them stay in `%LOCALAPPDATA%\Jarvis\wake`. Nothing is uploaded.
@@ -21,6 +22,13 @@ Jarvis runs on your PC. It has no account and no server of its own, and it sends
   * The consent sentence goes to speech recognition (Google by default) to check the words. The speaker check compares the recording with your "Hey Jarvis" training clips **on your PC**; the comparison numbers are kept in memory only.
   * Your cloned voice only ever plays on this PC's speaker. It is never put into WhatsApp voice notes, Telegram, calls or anything sent to other people. It can't be made from files, links, calls or anyone else's recordings. Copying the folder to another PC or user doesn't work, because the consent is bound to where it was given.
   * **Deleting it:** say "delete my voice" or press **Delete my voice** in Settings > My voice. That removes the samples, the voice model, the cache, the consent and the engine, and turns the setting off.
+
+## Photos, the camera and roasts
+
+* **The camera** in Jarvis's window turns on only when you press the camera button, and off again when you take the photo or close it. A photo is treated like any file you share: it stays on your PC until you allow it to go to the AI.
+* **Photo roasts** send the photo to your AI provider under that same permission. The AI is told to stop if anyone in it might be under 18.
+* **"Roast me"** sends up to six short, harmless facts to your AI provider with the request (a like you mentioned, how often you opened an app, late nights, how many times you scolded him). `roast.json` keeps only a count of scoldings per day, for 30 days, on your PC.
+* Roasts are never sent to other people.
 
 ## What you say and ask
 

@@ -267,6 +267,10 @@ def note(ctx, kind, strength=0.7, source="words"):
         return
     attach_voice(ctx)
     name = FROM_TONE[kind]
+    if kind in ("scold", "taunt"):
+        from jarvis import roast_rules
+
+        roast_rules.note_scold()  # only a count per day, for "tune mujhe is hafte 5 baar daanta"
     if kind == "scold" and _user_stressed(ctx):
         name = "normal"  # they're angry because they're stressed: it's about them, not Jarvis's feelings
     set_emotion(ctx, name, strength)
