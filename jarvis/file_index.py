@@ -32,7 +32,7 @@ from datetime import datetime
 from pathlib import Path
 
 import config
-from jarvis import actions, names, priority
+from jarvis import actions, names, priority, turns
 
 log = logging.getLogger(__name__)
 
@@ -709,12 +709,20 @@ def score(query, entry, now=None, joined=None, picked=None):
     return round(base, 4)
 
 
+def _until_stopped(entries):
+    """The entries one by one; ends the search (turns.Cancelled) if the user stopped this turn."""
+    for entry in entries:
+        turns.check()
+        yield entry
+
+
 def rank(said, entries, now=None, picked=None):
     query = said if isinstance(said, names.Query) else names.parse(said)
     if not query.words:
         return []
     joined = names.spans(query)
-    scored = [(s, e) for s, e in ((score(query, e, now, joined, picked), e) for e in entries) if s is not None]
+    scored = [(s, e) for s, e in ((score(query, e, now, joined, picked), e) for e in _until_stopped(entries))
+              if s is not None]
     scored.sort(key=lambda pair: (-pair[0], -max(pair[1].mtime, pair[1].opened)))
     return scored
 
@@ -779,7 +787,9 @@ def search(said, within=None, now=None):
 
 def _search(query, said, within, now):
     index = get()
+    turns.check()
     found = index.candidates(query, within)
+    turns.check()
     if es_path():
         have = {key(e.path) for e in found}
         more = [e for e in everything(query) if key(e.path) not in have

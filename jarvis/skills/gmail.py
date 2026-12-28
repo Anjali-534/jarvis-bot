@@ -11,7 +11,7 @@ import re
 from email.utils import parseaddr, parsedate_to_datetime
 
 import config
-from jarvis import google_auth
+from jarvis import google_auth, turns
 from jarvis.google_auth import friendly_errors
 from jarvis.router import skill, speak_list
 from jarvis.skills.whatsapp import load_emails, tidy_message
@@ -291,7 +291,9 @@ def email_draft(ctx, command, match):
     if not ctx.confirm(f"Here's the draft to {name}, {address}. Subject: {subject}. Message: {body}. "
                        "Save it as a draft?"):
         return "Okay, I didn't save it."
-    create_draft(service, address, subject, body)
+    with turns.finish("Draft Gmail mein save ho gaya tha (bheja nahi)",
+                      "The draft had already been saved in Gmail (not sent)"):
+        create_draft(service, address, subject, body)
     return "Draft saved in Gmail. Open Gmail to check it and press send when you're ready."
 
 

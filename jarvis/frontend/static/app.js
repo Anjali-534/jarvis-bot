@@ -13,7 +13,7 @@ if (params.get("t")) {
 
 const STATES = {
   idle: "Ready", waiting: "Waiting for “Hey Jarvis”", listening: "Listening…", thinking: "Thinking…",
-  speaking: "Speaking…", sleeping: "Sleeping", "mic-off": "Mic muted", "mic-problem": "Mic problem",
+  speaking: "Speaking…", stopped: "Stopped", finishing: "Finishing this step…", sleeping: "Sleeping", "mic-off": "Mic muted", "mic-problem": "Mic problem",
   offline: "Not connected",
 };
 const svg = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
@@ -24,6 +24,7 @@ const ICON = {
   pin: svg('<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>'),
   copy: svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/>'),
   say: svg('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>'),
+  edit: svg('<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>'),
   again: svg('<path d="M20 11a8 8 0 1 0-2 6"/><path d="M20 4v7h-7"/>'),
 };
 // where a message came from, if it wasn't typed here
@@ -31,7 +32,7 @@ const FROM = { voice: { icon: "\u{1F3A4}", mine: "said out loud", his: "voice" }
   telegram: { icon: "\u{1F4F1}", mine: "from your phone", his: "Telegram" } };
 
 const ui = {
-  settings: {}, pinned: [], sending: false, asking: false, turnBubbles: new Map(), lastHim: null, chatId: null,
+  settings: {}, pinned: [], sending: false, busy: false, editing: null, asking: false, turnBubbles: new Map(), lastHim: null, chatId: null,
   about: null, state: "idle", partial: null, online: false,
 };
 
@@ -183,11 +184,52 @@ function addMine(text, source, files, at) {
   const bubble = document.createElement("div");
   bubble.className = "bubble";
   bubble.textContent = text;
-  col.append(bubble, metaLine(source, "mine", at));
+  const meta = metaLine(source, "mine", at);
+  const edit = button("act edit", ICON.edit, "Edit and send again");
+  edit.dataset.act = "edit";
+  meta.prepend(edit);
+  col.append(bubble, meta);
   el.appendChild(col);
+  el.said = text;
   $("messages").appendChild(el);
   ui.lastHim = null;
+  offerEdit();
   scrollDown();
+}
+
+// only your last message can be edited
+function offerEdit() {
+  const mine = [...$("messages").querySelectorAll(".msg.me:not(.partial)")];
+  mine.forEach((el, i) => { el.querySelector(".act.edit").hidden = i < mine.length - 1; });
+}
+
+function startEdit(el) {
+  if (ui.editing) stopEdit();
+  ui.editing = { el, draft: $("input").value };
+  el.classList.add("editing");
+  $("editing").hidden = false;
+  $("input").value = el.said;
+  growInput(); updateSend();
+  $("input").focus();
+  $("input").setSelectionRange(el.said.length, el.said.length);
+}
+function stopEdit(sent) {
+  if (!ui.editing) return;
+  const { el, draft } = ui.editing;
+  ui.editing = null;
+  el.classList.remove("editing");
+  $("editing").hidden = true;
+  if (!sent) $("input").value = draft;  // what you were typing before
+  growInput(); updateSend();
+}
+$("editing-close").addEventListener("click", () => { stopEdit(); $("input").focus(); });
+
+// a reply you stopped half-way
+function markStopped(el) {
+  if (!el || el.querySelector(".stopped")) return;
+  const tag = document.createElement("span");
+  tag.className = "stopped"; tag.textContent = "(stopped)";
+  el.querySelector(".bubble").append(" ", tag);
 }
 
 // your words while you're still talking
@@ -235,7 +277,7 @@ function himBubble(turn, source, at) {
   const acts = document.createElement("div");
   acts.className = "acts";
   const copy = button("act", ICON.copy, "Copy"), say = button("act", ICON.say, "Say it again"),
-    again = button("act again", ICON.again, "Answer again");
+    again = button("act again", ICON.again, "Regenerate");
   copy.dataset.act = "copy"; say.dataset.act = "say"; again.dataset.act = "again"; again.hidden = true;
   acts.append(copy, say, again);
   foot.append(metaLine(source, "his", at), acts);
@@ -275,6 +317,9 @@ function offerAgain(el, on) {
 function endTurn(event) {
   const el = ui.turnBubbles.get(event.turn);
   if (el) { el.classList.remove("streaming"); el.dataset.open = "0"; ui.turnBubbles.delete(event.turn); }
+  if (event.stopped) markStopped(el);
+  if (ui.turn && event.turn !== ui.turn) return;  // an older turn that just left: the new one is still going
+  setAsking(false);
   offerAgain(el, event.again);
   setTyping("");
 }
@@ -288,6 +333,7 @@ $("messages").addEventListener("click", async (e) => {
   }
   const act = e.target.closest(".act");
   if (!act) return;
+  if (act.dataset.act === "edit") { startEdit(act.closest(".msg")); return; }
   const text = act.closest(".msg").parts.join("");
   try {
     if (act.dataset.act === "copy") { await copyText(text); toast("Copied", 1400); }
@@ -305,6 +351,7 @@ function renderChat(chat) {
   const box = $("messages");
   box.querySelectorAll(".msg, .note").forEach((m) => m.remove());
   ui.turnBubbles.clear(); ui.lastHim = null; ui.partial = null;
+  if (ui.editing) stopEdit(true);
   ui.chatId = chat ? chat.id : null;
   setAbout(null);
   $("chat-title").textContent = (chat && chat.title) || "New chat";
@@ -313,6 +360,7 @@ function renderChat(chat) {
   for (const m of messages) {
     if (m.role === "user") { addMine(m.text, m.source, m.files, m.at); continue; }
     addHis({ ...m, turn: null }, false);
+    if (m.stopped) markStopped(ui.lastHim);
   }
   if (ui.lastHim) {
     ui.lastHim.dataset.open = "0";
@@ -338,9 +386,9 @@ function setState(state) {
   $("talk-state").textContent = { waiting: "Listening…", idle: "Listening…" }[state] || STATES[state];
   $("mic").classList.toggle("live", state === "listening");
   document.body.classList.toggle("speaking", state === "speaking");
-  const busy = state === "speaking" || state === "thinking";
-  $("stop").hidden = !busy;
-  $("talk-stop").hidden = !busy;
+  ui.busy = state === "speaking" || state === "thinking";
+  $("talk-stop").hidden = !ui.busy;
+  updateSend();
   if (state === "thinking" && !$("typing-text").textContent) setTyping("Thinking…");
   if (state !== "thinking" && $("typing-text").textContent === "Thinking…") setTyping("");
   if (state === "mic-problem") showBanner("I can't hear anything from the microphone. Check that it's plugged in, or pick another one.",
@@ -360,9 +408,15 @@ function hideBanner() { $("banner").hidden = true; }
 function onEvent(event) {
   switch (event.type) {
     case "state": setState(event.value); break;
+    case "turn": ui.turn = event.turn; break;  // the newest one: an older one may still be leaving
     case "user":
+      if (event.source === "web" && !event.answer) {  // the server has it (and has dropped the one it replaces)
+        const sent = $("messages").querySelector(".msg.fresh");
+        if (sent) sent.classList.remove("fresh");
+      }
       if (event.answer || event.source in FROM) addMine(event.text, event.source, event.files, event.at);
       if (event.answer) setAsking(false);
+      if (event.source === "voice") ui.turn = event.turn;
       if (event.source === "voice") talkHeard(event.text, true);
       break;
     case "say":
@@ -376,11 +430,19 @@ function onEvent(event) {
       setLevel(event.value);
       if (!event.value && ui.partial) showPartial.timer = setTimeout(dropPartial, 6000);  // nothing came of it
       break;
-    case "turn_end": endTurn(event); setAsking(false); loadChats(); break;
+    case "turn_end": endTurn(event); loadChats(); break;
     case "again": {
       const mine = [...$("messages").querySelectorAll(".msg.me")].pop();
       while (mine && mine.nextElementSibling) mine.nextElementSibling.remove();
       ui.lastHim = null;
+      break;
+    }
+    case "edited": {  // your last message is being replaced: it and its answer go
+      const old = [...$("messages").querySelectorAll(".msg.me:not(.partial):not(.fresh)")].pop();
+      while (old && old.nextElementSibling && !old.nextElementSibling.classList.contains("fresh")) old.nextElementSibling.remove();
+      if (old) old.remove();
+      ui.lastHim = null;
+      offerEdit();
       break;
     }
     case "ask": setAsking(true); break;
@@ -438,7 +500,15 @@ async function sync() {
 function updateSend() {
   const hasText = $("input").value.trim().length > 0;
   const uploading = ui.pinned.some((f) => f.uploading);
-  $("send").disabled = uploading || (!hasText && !ui.pinned.length) || (ui.sending && !ui.asking);
+  const nothing = !hasText && !ui.pinned.length;
+  // while Jarvis is busy the button is Stop; with something typed it's Send again (that stops him, then answers it)
+  const stop = nothing && (ui.busy || ui.sending);
+  const send = $("send");
+  send.classList.toggle("is-stop", stop);
+  send.title = stop ? "Stop (Esc)" : ui.busy ? "Stop this and send (Enter)" : "Send (Enter)";
+  send.setAttribute("aria-label", stop ? "Stop" : "Send");
+  send.disabled = !stop && (uploading || nothing);
+  $("stop").hidden = !ui.busy || stop;  // the one in the header takes over while the button says Send
 }
 
 function growInput() {
@@ -460,22 +530,29 @@ function setAbout(files) {
 $("about-close").addEventListener("click", () => { setAbout(null); $("input").focus(); });
 
 async function send(text) {
-  const answering = ui.asking;
+  const answering = ui.asking, edit = !answering && !!ui.editing;
   const shown = answering ? [] : ui.pinned.filter((f) => !f.uploading);
-  const followup = !answering && !shown.length && !!ui.about && !!text;
+  const followup = !answering && !edit && !shown.length && !!ui.about && !!text;
   const files = (followup ? ui.about : shown).map((f) => f.id);
   if (!text && !files.length) return;
-  if (ui.sending && !answering) { toast("One moment, I'm still on the last one."); return; }
+  if (edit) stopEdit(true);
   if (!answering) addMine(text || (shown.every((f) => f.kind === "image") ? "What's in this picture?" : "Give me a short summary of this."), "web", shown);
+  const mineNow = answering ? null : [...$("messages").querySelectorAll(".msg.me")].pop();
+  if (mineNow) mineNow.classList.add("fresh");
+  if (!answering) setTyping("Thinking…");
   $("input").value = ""; growInput();
-  ui.sending = ui.sending || !answering; updateSend();
+  const ticket = {};
+  if (!answering) ui.sending = ticket;
+  updateSend();
   if (shown.length) { ui.pinned = ui.pinned.filter((f) => f.uploading); renderPins(); setAbout(shown); }
   try {
-    await api("POST", "/api/chat", { text, files, followup });
+    await api("POST", "/api/chat", { text, files, followup, edit });
   } catch (err) {
+    setTyping("");
+    if (mineNow) mineNow.classList.remove("fresh");
     if (err.status === 409 && err.data && err.data.needs_consent) {
-      const mine = [...$("messages").querySelectorAll(".msg.me")].pop();
-      if (mine) mine.remove();
+      if (mineNow) mineNow.remove();
+      offerEdit();
       ui.sending = false;
       if (shown.length) { ui.pinned = [...shown, ...ui.pinned]; renderPins(); setAbout(null); }
       if (await askConsent(err.data.needs_consent)) return send(text);
@@ -485,7 +562,7 @@ async function send(text) {
     if (/upload it again/.test(err.message)) setAbout(null);
     toast(err.message);
   } finally {
-    if (!answering) ui.sending = false;
+    if (ui.sending === ticket) ui.sending = false;
     updateSend();
   }
 }
@@ -702,10 +779,19 @@ $("menu").addEventListener("click", () => { openSide(); $("new-chat").focus(); }
 $("scrim").addEventListener("click", closeSide);
 
 // ------------------------------------------------------------------ the composer
-$("form").addEventListener("submit", (e) => { e.preventDefault(); if (!$("send").disabled) send($("input").value.trim()); });
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if ($("send").disabled) return;
+  if (!$("send").classList.contains("is-stop")) send($("input").value.trim());
+  else if (e.submitter === $("send") && e.isTrusted !== false) stopAll();  // (Enter in the empty box does nothing)
+});
 $("input").addEventListener("input", () => { growInput(); updateSend(); });
 $("input").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); }
+  if (e.key === "ArrowUp" && !$("input").value && !ui.editing) {  // like other chats: up arrow edits the last message
+    const mine = [...$("messages").querySelectorAll(".msg.me:not(.partial)")].pop();
+    if (mine) { e.preventDefault(); startEdit(mine); }
+  }
 });
 $("suggestions").addEventListener("click", (e) => { const chip = e.target.closest(".chip"); if (chip) send(chip.textContent); });
 $("voice").addEventListener("click", async () => {
@@ -713,7 +799,7 @@ $("voice").addEventListener("click", async () => {
   try { const r = await api("POST", "/api/voice", { on }); showVoice(r.voice); toast(r.voice ? "Voice on" : "Voice off: replies show here only", 2200); }
   catch (err) { toast(err.message); }
 });
-async function stopAll() { try { await api("POST", "/api/stop"); } catch (err) { toast(err.message); } }
+async function stopAll() { setTyping(""); try { await api("POST", "/api/stop"); } catch (err) { toast(err.message); } }
 $("stop").addEventListener("click", stopAll);
 $("talk-stop").addEventListener("click", stopAll);
 
@@ -732,7 +818,8 @@ document.addEventListener("keydown", (e) => {
   else if (!$("settings").hidden) closeSettings();
   else if ($("app").classList.contains("side-open")) closeSide();
   else if (document.activeElement === $("search") && $("search").value) { $("search").value = ""; loadChats(); }
-  else if (["speaking", "thinking", "listening"].includes(ui.state)) stopAll();
+  else if (ui.busy || ui.sending || ui.state === "listening") stopAll();
+  else if (ui.editing) stopEdit();
 });
 
 // ------------------------------------------------------------------ start (once the other scripts are in)

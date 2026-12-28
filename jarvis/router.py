@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Callable
 
-from jarvis import persona
+from jarvis import persona, turns
 
 log = logging.getLogger(__name__)
 
@@ -148,8 +148,14 @@ class Context:
             one_sec = _is_one_sec(text)
             if pending is not None and not one_sec:
                 pending.cancel()  # the skill spoke in time
+            turns.check()  # stopped: nothing more is said
             if not one_sec:
                 self.state["last_said"] = text
+                token = turns.current()
+                if token is not None:
+                    token.info["said"] = True
+                    if not token.finishing:
+                        token.note = None  # what was done has been told now
             self.voice.speak(text, wait=wait)
 
     def ask(self, prompt, timeout=None, phrase_limit=None):
@@ -158,8 +164,17 @@ class Context:
 
         self.say(prompt)
         listen = {k: v for k, v in (("timeout", timeout), ("phrase_time_limit", phrase_limit)) if v is not None}
-        with stop_listener.paused(self):  # a running "ruk" listener lets go of the mic for the answer
-            return (self.voice.listen(**listen) or "").strip().lower()
+        token, stop_waiting = turns.current(), getattr(self.voice, "abort_listen", None)
+        turns.check()
+        forget = token.on_cancel(stop_waiting) if token is not None and stop_waiting else None
+        try:
+            with stop_listener.paused(self):  # a running "ruk" listener lets go of the mic for the answer
+                answer = (self.voice.listen(**listen) or "").strip().lower()
+        finally:
+            if forget is not None:
+                forget()
+        turns.check()  # stopped while it was asking: that's no answer
+        return answer
 
     def confirm(self, prompt):
         return is_yes(self.ask(prompt))
@@ -181,7 +196,11 @@ def _start_one_sec(ctx, soft=False):
     if not delay or delay <= 0:
         return None
 
+    token = turns.current()
+
     def fire():
+        if token is not None and token.cancelled:
+            return
         if ctx._one_sec is timer:  # still waiting and nothing said yet
             ctx._one_sec = None
             if soft:
@@ -247,8 +266,20 @@ def _run(ctx, sk, command, match):
 
 
 def _run_handler(ctx, sk, command, match):
+    token = turns.current()
+    if token is not None:
+        token.check()
+        if token.control is not None and sk.category not in ("general", "memory", "web"):
+            token.control.wait_for_actions(token)  # a message an earlier turn is still sending goes out first
+        token.skill = sk.name
     try:
-        return sk.handler(ctx, command, match)
+        result = sk.handler(ctx, command, match)
+        if token is not None and (sk.risky or sk.confirms) and result:
+            token.info["acted"] = True
+        if token is not None and token.cancelled and token.note is None and isinstance(result, str) and result \
+                and token.info.get("acted"):
+            token.note = (result, result)  # it was done before the stop: say so
+        return result
     except SpokenError as exc:
         return str(exc)
     except Exception as exc:  # never let one skill crash the assistant
@@ -340,42 +371,83 @@ def _hooks(event, ctx, value):
 def handle(ctx, command):
     """Route one command. Returns the name of the skill that handled it.
 
-    When the chat window shares this conversation (ctx.state["turn_lock"]), a typed turn and a spoken one
-    take turns instead of overlapping."""
+    A new command (typed or spoken) stops the one that's still running in this conversation (jarvis.turns)."""
     return turn(ctx, command, _handle)
 
 
 def turn(ctx, command, run):
-    """One turn: run(ctx, command) with the turn's bookkeeping around it (the turn lock, Jarvis's emotion
-    fading, may-this-reply-roast, the turn hooks). handle() routes; the chat window's file answers use it too."""
-    lock = ctx.state.get("turn_lock")
-    if lock is None:
-        return _top_level(ctx, command, run)
-    with lock:
-        return _top_level(ctx, command, run)
-
-
-def _top_level(ctx, command, run):
-    top = not ctx.state.get("_handling")  # a skill may route another command (a correction, an offer)
-    result = None
-    if top:
-        from jarvis import emotion, roast
-
-        emotion.new_turn(ctx)  # Jarvis's own emotion fades a step with each thing the user says
-        roast.start_turn(ctx, command)  # may this reply end with a roast? (now and then, never twice in a row)
-        ctx.state["_handling"] = True
-        _hooks("begin", ctx, command)
+    """One turn: run(ctx, command) with the turn's bookkeeping around it (its cancellation token, Jarvis's emotion
+    fading, may-this-reply-roast, the turn hooks). handle() routes; the chat window's file answers use it too.
+    A turn that's still running is stopped first and gets a moment to wind down. None if this one was stopped."""
     from jarvis import priority
 
+    control = turns.control(ctx.state)
+    outer = turns.current()
+    if outer is not None and outer.control is control:  # a skill routes another command (a correction, an offer)
+        return run(ctx, command)
+    token = turns.take_reserved() or control.open()
+    with turns.using(token):
+        try:
+            if token.previous is not None:
+                control.wait_for_previous(token)
+                _speak_again(ctx.voice)
+            elif getattr(ctx.voice, "_hushed", False):  # stopping an earlier reply silenced the voice: not this one
+                ctx.voice._hushed = False
+            token.on_cancel(lambda: _silence(ctx.voice))
+            with priority.ahead():  # you're waiting for this: ahead of builds and browsers on a busy PC
+                return _top_level(ctx, command, run, token)
+        finally:
+            token.end()
+
+
+def _silence(voice):
+    """The turn was stopped: stop talking, and stop listening for an answer to a question."""
+    stop = getattr(voice, "stop_speaking", None)
+    if stop is not None:
+        stop()
+    if hasattr(voice, "reply_cut"):  # the real voice: remember only what the user heard of it
+        voice.interrupted = True
+
+
+def _speak_again(voice):
+    if getattr(voice, "_hushed", False):
+        voice._hushed = False
+    if getattr(voice, "interrupted", False) is True:
+        voice.interrupted = False
+
+
+def _top_level(ctx, command, run, token):
+    from jarvis import emotion, roast
+
+    result = None
+    emotion.new_turn(ctx)  # Jarvis's own emotion fades a step with each thing the user says
+    roast.start_turn(ctx, command)  # may this reply end with a roast? (now and then, never twice in a row)
+    _hooks("begin", ctx, command)
     try:
-        with priority.ahead():  # you're waiting for this: ahead of builds and browsers on a busy PC
-            result = run(ctx, command)
+        token.check()
+        result = run(ctx, command)
         return result
+    except turns.Cancelled:
+        token.stopped = True
+        if token.info.get("said"):  # "aur batao" still knows what this was about
+            remember_turn(ctx, command, token.skill or "stopped")
+        return None
     finally:
-        if top:
-            ctx.state["_handling"] = False
-            roast.end_turn(ctx)
-            _hooks("end", ctx, result)
+        roast.end_turn(ctx)
+        if token.stopped and token.note is not None:
+            _say_what_was_done(ctx, token)
+        _hooks("end", ctx, result or (token.skill if token.stopped else None))
+
+
+def _say_what_was_done(ctx, token):
+    """"Message bhej diya tha, uske baad roka.": an action was carried out before (or while) the user stopped it."""
+    text = turns.note_text(token.note, persona.hinglish())
+    log.info("[turn] %s", text)
+    try:
+        _speak_again(ctx.voice)
+        ctx.voice.speak(text, wait=False)
+    except Exception:
+        log.exception("couldn't say what was done")
 
 
 def _handle(ctx, command):

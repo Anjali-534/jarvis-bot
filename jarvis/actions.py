@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable
 
 import config
+from jarvis import turns
 from jarvis.router import SpokenError
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,9 @@ def record(what, undo=None, undo_text=""):
         _history.append(action)
     write_log(what + ("" if undo else "  [no undo]"))
     log.info("[action] %s", what)
+    token = turns.current()
+    if token is not None:
+        token.info["acted"] = True  # if this turn is stopped now, Jarvis says what he had already done
     return action
 
 

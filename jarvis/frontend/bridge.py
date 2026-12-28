@@ -4,6 +4,9 @@ A typed message runs through the normal router (or, with files, jarvis.frontend.
 the voice loop's state: one AI history, one roast counter, one mood, one memory. Spoken turns show up in the chat
 too (router.TURN_HOOKS), and everything Jarvis says, typed or spoken, is streamed to the window sentence by
 sentence. The voice loop itself is untouched: the bridge only listens in on what it says.
+
+Every turn can be stopped (jarvis.turns). A message sent while Jarvis is busy stops the running turn and starts at
+once; the server never waits for a turn (submit() runs it on a thread of its own).
 """
 import itertools
 import logging
@@ -12,7 +15,7 @@ import threading
 import time
 
 import config
-from jarvis import router
+from jarvis import router, turns
 from jarvis.frontend import chats as chat_store
 from jarvis.frontend import uploads
 
@@ -20,6 +23,7 @@ log = logging.getLogger(__name__)
 
 ANSWER_SECONDS = 60       # a question asked during a typed turn waits this long for the typed answer
 STATE_EVERY = 0.25
+STOPPED_SECONDS = 1.2     # how long the status says "Stopped"
 CHAT_REPLIES = {"ai", "chat direct", "chat follow-up"}
 # Replies that can be made again: only talk. Never an action (a message sent twice, an app opened twice)
 AGAIN = CHAT_REPLIES | {"roast me", "roast again", "compliment me", "file answer", "roast photo"}
@@ -44,6 +48,16 @@ class WebVoice:
     def listen(self, *args, **kwargs):
         return self.bridge.wait_for_answer()
 
+    def stop_speaking(self):
+        """This turn was stopped: nothing more of it is said out loud."""
+        self._hushed = True
+        stop = getattr(self.bridge.real_voice, "stop_speaking", None)
+        if stop:
+            stop()
+
+    def abort_listen(self):
+        self.bridge.no_answer()
+
     def wait_idle(self):
         voice = self.bridge.real_voice
         if self.bridge.voice_on and voice is not None and getattr(voice, "wait_idle", None):
@@ -61,10 +75,11 @@ class Bridge:
         self._answers = queue.Queue()
         self._asking = False
         self._turn_ids = itertools.count(1)
-        self.turn = None          # {"id", "source"} while a turn runs
+        self.turn = None          # {"id", "source"} while a turn runs (the newest one)
+        self._stopped_until = 0.0
+        self._threads = []
         self.phone_turn = None    # the id of the Telegram turn that runs, beside this one
         self._phone_said = False
-        self._said_ids = []       # the replies of the turn that's running
         self.voice_chatting = False
         self._always_listening = False
         self.last_state = None
@@ -76,7 +91,6 @@ class Bridge:
     def attach(self, ctx):
         """Share this Context's conversation (the voice loop's; again after the supervisor restarts it)."""
         self.voice_ctx = ctx
-        ctx.state.setdefault("turn_lock", threading.RLock())
         self.web = router.Context(WebVoice(self), state=ctx.state)
         voice = ctx.voice
         if isinstance(voice, _Silent):
@@ -144,10 +158,11 @@ class Bridge:
             return
         filler = router._is_one_sec(text)  # "Hmm...", "One sec.": a typing hint, not a message
         message = None if filler else self.chats.add("jarvis", text, source, md=rich)
-        if message:
-            self._said_ids.append(message["id"])
+        mine = self._mine()
+        if message and mine:
+            mine["said"].append(message["id"])
         self.publish({"type": "say", "text": text, "source": source, "filler": filler, "md": rich,
-                      "turn": self.turn["id"] if self.turn else None})
+                      "turn": mine["id"] if mine else None})
         if source == "web" and (self.web.voice._hushed or not getattr(config, "CHAT_SPEAK", True)):
             speak_aloud = False  # Stop was pressed, or "Speak replies to typed messages" is off: shown, not said
         if speak_aloud and aloud and self.voice_on and self._real_speak is not None:
@@ -190,22 +205,41 @@ class Bridge:
             return  # another conversation
         if event == "begin":
             source = "web" if ctx is self.web else "voice"
-            self.turn = {"id": next(self._turn_ids), "source": source}
-            self._said_ids = []
+            self.turn = {"id": next(self._turn_ids), "source": source, "said": []}
+            token = turns.current()
+            if token is not None:
+                token.info["chat"] = self.turn
             ctx.state["rich"] = source == "web"  # typed: a formatted answer where that reads better
             if source == "web":
                 self.web.voice._hushed = False
                 if self.real_voice is not None:
                     self.real_voice._hushed = False  # an earlier Stop doesn't silence this reply
+            if source == "web":
+                self.publish({"type": "turn", "turn": self.turn["id"]})
             if source == "voice":
                 self.chats.add("user", value, "voice")
                 self.publish({"type": "user", "text": value, "source": "voice", "turn": self.turn["id"]})
         else:
-            if self.turn:
-                self.chats.tag(self._said_ids, value)
-                self.publish({"type": "turn_end", "turn": self.turn["id"], "skill": value, "again": value in AGAIN})
-            self.turn = None
+            token, mine = turns.current(), self._mine()
+            if mine:
+                # a typed answer that was already written in full is whole, even if its reading out was stopped
+                cut = token is not None and (token.stopped or (token.cancelled and mine["source"] == "voice"))
+                self.chats.tag(mine["said"], value, stopped=cut, did=bool(token is not None and token.info.get("acted")))
+                self.publish({"type": "turn_end", "turn": mine["id"], "skill": value, "again": value in AGAIN,
+                              "stopped": cut})
+            if token is not None and token.cancelled and self.turn is mine:
+                self._show_stopped()
+            if self.turn is mine:  # not a newer one that has started already
+                self.turn = None
         self._push_state()
+
+    def _mine(self):
+        """The turn this thread works for: a stopped one may still be winding down beside the new one."""
+        token = turns.current()
+        return (token.info.get("chat") if token is not None else None) or self.turn
+
+    def _show_stopped(self):
+        self._stopped_until = time.monotonic() + STOPPED_SECONDS
 
     # ------------------------------------------------------------ a typed message
     def wait_for_answer(self, timeout=ANSWER_SECONDS):
@@ -220,6 +254,20 @@ class Bridge:
         finally:
             self._asking = False
 
+    def no_answer(self):
+        """The question Jarvis asked gets no answer (the turn was stopped)."""
+        if self._asking:
+            self._answers.put("")
+
+    def _answering(self):
+        """Is the next message the answer to a question ("delete karun?")?"""
+        running = self.control.running()
+        return self._asking and not (running is not None and running.cancelled)
+
+    @property
+    def control(self):
+        return turns.control(self.state)
+
     def needs_consent(self, file_ids):
         """The files that must be okayed before their content may go to Groq / Gemini."""
         metas = [uploads.get(i) for i in file_ids]
@@ -233,15 +281,53 @@ class Bridge:
         return not (roast_battle.running(self.web) or roast_rules.hurt(self.web, heard)
                     or roast_battle._is_command(heard))
 
-    def chat(self, text, file_ids=(), followup=False):
+    def chat(self, text, file_ids=(), followup=False, edit=False):
         """Run one typed message (blocks until Jarvis has answered). Returns {"ok"} or {"error"}.
-        followup: the files were shared earlier; this is another question about them."""
+        followup: the files were shared earlier; this is another question about them. edit: it replaces the last one."""
+        job = self._accept(text, file_ids, followup, edit)
+        return job() if callable(job) else job
+
+    def submit(self, text, file_ids=(), followup=False, edit=False):
+        """chat() without waiting for the answer: that comes through the live events."""
+        return self._start(self._accept(text, file_ids, followup, edit))
+
+    def _start(self, job):
+        if not callable(job):
+            return job
+        thread = threading.Thread(target=job, name="chat-turn", daemon=True)
+        self._threads = [t for t in self._threads if t.is_alive()] + [thread]
+        thread.start()
+        return {"ok": True}
+
+    def join(self, timeout=30):
+        """Wait until every submitted message has been answered (tests)."""
+        end = time.monotonic() + timeout
+        for thread in list(self._threads):
+            thread.join(max(0.0, end - time.monotonic()))
+
+    def _open_turn(self):
+        """Stop whatever is running, now, before the new message is even routed."""
+        voice = self.real_voice
+        try:
+            talking = voice is not None and voice.is_speaking()  # e.g. "Say it again", outside any turn
+        except Exception:
+            talking = False
+        token = self.control.open("web")
+        if talking and token.previous is None:
+            voice.stop_speaking()
+        return token
+
+    def _accept(self, text, file_ids, followup, edit):
+        """Check a message, put it in the chat and stop the running turn. Returns the job that answers it, or what to
+        tell the window instead."""
         text = (text or "").strip()
-        if self._asking:  # a skill asked something ("delete karun?"): this is the answer
+        if self._answering():  # a skill asked something ("delete karun?"): this is the answer
             self.chats.add("user", text, "web")
             self.publish({"type": "user", "text": text, "source": "web", "answer": True})
             self._answers.put(text)
             return {"ok": True, "answered": True}
+        if edit and not file_ids:
+            file_ids, followup = self._files_of_last()
         if followup and not self._for_the_file(text):
             file_ids = ()
         metas = [uploads.get(i) for i in file_ids]
@@ -251,15 +337,46 @@ class Bridge:
             return {"error": "Type something first."}
         if not text:
             text = DEFAULT_QUESTION["image" if all(m["kind"] == "image" for m in metas) else "document"]
+        token = self._open_turn()
+        if edit:
+            self.control.wait_for_previous(token)  # its last words belong to the message that's going away
+            self._drop_edited()
         shown = [] if followup else metas
         self.chats.add("user", text, "web", shown, about=[m["id"] for m in metas] if followup else None)
-        self.publish({"type": "user", "text": text, "source": "web",
+        self.publish({"type": "user", "text": text, "source": "web", "edited": edit,
                       "files": [{"id": m["id"], "name": m["name"], "kind": m["kind"]} for m in shown]})
         if metas:
             self.state["chat_files"] = {"ids": [m["id"] for m in metas], "at": time.monotonic()}
-        return self._run(text, metas)
+        return lambda: self._run(text, metas, token)
 
-    def _run(self, text, metas):
+    # ------------------------------------------------------------ editing the last message
+    def _files_of_last(self):
+        """(file ids, was it a follow-up about them) of the message being edited."""
+        asked, _ = self.chats.last_exchange()
+        asked = asked or {}
+        return asked.get("about") or [f["id"] for f in asked.get("files") or []], bool(asked.get("about"))
+
+    def _drop_edited(self):
+        """The edited message replaces the last one. If that one DID something (a message sent, a file moved), it
+        stays in the chat: it can't be unsent, and hiding it would be wrong."""
+        asked, replies = self.chats.last_exchange()
+        if asked is None or any(r.get("did") for r in replies):
+            return
+        self.chats.drop_last_exchange()
+        self._forget_exchange(asked["text"])
+        self.publish({"type": "edited"})
+
+    def _forget_exchange(self, asked):
+        """The AI's memory of the last question goes too, or it would answer "as I said"."""
+        history = self.state.get("ai_history") or []
+        if len(history) >= 2 and history[-2]["content"].lower().endswith(asked.lower()):
+            del history[-2:]
+        turns_kept = self.state.get("turns") or []
+        if turns_kept and turns_kept[-1].get("you", "").lower() == asked.lower():
+            turns_kept.pop()
+
+    def _run(self, text, metas, token=None):
+        turns.reserve(token)
         try:
             if metas:
                 from jarvis.frontend import answer, ocr
@@ -275,7 +392,15 @@ class Bridge:
             from jarvis import persona
 
             self.said(persona.line("ai_trouble"), "web")
+        finally:
+            self._finish(token)
         return {"ok": True}
+
+    @staticmethod
+    def _finish(token):
+        turns.take_reserved()
+        if token is not None:
+            token.end()  # (already over, unless the turn never got going)
 
     def _ocr_tip(self):
         from jarvis.frontend import ocr
@@ -289,10 +414,23 @@ class Bridge:
             self.publish({"type": "notice", "text": tip})
 
     # ------------------------------------------------------------ the buttons on a reply
-    def regenerate(self):
-        """Answer the last message again. Only talk: an action is never done twice."""
-        if self.turn or self._asking:
-            return {"error": "Wait for this answer first."}
+    def regenerate(self, wait=True):
+        """Answer the last message again (stopping the answer that's still coming). Only talk: an action is never
+        done twice."""
+        running = self.control.running()
+        if running is not None and running.skill not in AGAIN | {None}:
+            return {"error": "Wait for this one to finish first."}
+        token = None
+        if running is not None:
+            token = self._open_turn()
+            self.control.wait_for_previous(token)
+        job = self._again(token)
+        if not callable(job):
+            self._finish(token)
+            return job
+        return job() if wait else self._start(job)
+
+    def _again(self, token):
         asked, replies = self.chats.last_exchange()
         skill = replies[-1].get("skill") if replies else None
         if asked is None or skill not in AGAIN:
@@ -301,25 +439,31 @@ class Bridge:
         metas = [uploads.get(i) for i in ids]
         if any(m is None for m in metas):
             return {"error": "That file isn't here any more. Please upload it again."}
+        token = token or self._open_turn()
         self.chats.drop_last_reply()
-        history = self.state.get("ai_history") or []
-        if len(history) >= 2 and history[-2]["content"].endswith(asked["text"]):
-            del history[-2:]
+        self._forget_exchange(asked["text"])
         self.publish({"type": "again"})
         if metas or skill not in CHAT_REPLIES:
-            return self._run(asked["text"], metas)
+            return lambda: self._run(asked["text"], metas, token)
 
         def run(ctx, command):  # straight to the chat AI: routing it again could pick an action this time
             done = router._deliver(ctx, router.FALLBACK, router._run(ctx, router.FALLBACK, command, None) or "")
             router.remember_turn(ctx, command, done)
             return done
 
-        try:
-            router.turn(self.web, asked["text"], run)
-        except Exception:
-            log.exception("[chat] regenerating failed")
-            return {"error": "That didn't work. Try again."}
-        return {"ok": True}
+        def job():
+            turns.reserve(token)
+            try:
+                router.turn(self.web, asked["text"], run)
+            except Exception:
+                log.exception("[chat] regenerating failed")
+                self.publish({"type": "notice", "text": "That didn't work. Try again."})
+                return {"error": "That didn't work. Try again."}
+            finally:
+                self._finish(token)
+            return {"ok": True}
+
+        return job
 
     def speak_again(self, text):
         from jarvis.skills import ai
@@ -336,14 +480,18 @@ class Bridge:
 
     # ------------------------------------------------------------ listening / thinking / speaking
     def current_state(self):
-        voice = self.real_voice
+        voice, running = self.real_voice, self.control.running()
+        if running is not None and running.cancelled:  # an action that must not stop half-way, or just leaving
+            return "finishing" if running.finishing else "stopped"
         try:
             if voice is not None and self.voice_on and voice.is_speaking():
                 return "speaking"
         except Exception:
             pass
-        if self.turn:
+        if self.turn or (running is not None and running.source == "web"):
             return "thinking"
+        if time.monotonic() < self._stopped_until:
+            return "stopped"
         assistant = self.assistant
         if assistant is None:
             return "idle"
@@ -411,12 +559,14 @@ class Bridge:
         return True
 
     def stop(self):
-        """The Stop button / Esc: stop talking, writing the reply, and any long action. A question gets no answer."""
+        """The Stop button / Esc: the running turn (its AI request, search, action or question) and the voice stop now."""
         from jarvis import stop_listener
         from jarvis.skills import app_agent
 
         voice, assistant = self.real_voice, self.assistant
         listening = self.current_state() == "listening"
+        if self.control.cancel("the Stop button") or self.current_state() == "speaking":
+            self._show_stopped()
         self.web.voice._hushed = True
         halt = getattr(voice, "stop_speaking", None)
         if halt:
@@ -424,15 +574,14 @@ class Bridge:
         if app_agent.RUNNING.is_set():
             app_agent.request_stop()
         stop_listener.request_if_active()
-        if self._asking:
-            self._answers.put("")
+        self.no_answer()
         if listening and assistant is not None and not assistant.conversation:
             assistant.cancel_listening()
         self._push_state()
 
     def run_by_voice(self, text):
         """A chip that needs the microphone (parrot mode): run it in the voice loop. False: not possible now."""
-        if self.assistant is None or self.turn:
+        if self.assistant is None:
             return False
         self.assistant.run_command(text)
         return True
@@ -457,7 +606,14 @@ class Bridge:
                 stop()
         self.publish({"type": "voice", "on": self.voice_on})
 
+    def _leave_chat(self):
+        """Another chat comes on screen: an answer still on its way must not land in it."""
+        running = self.control.running()
+        if running is not None and running.cancel("another chat was opened"):
+            running.ended.wait(turns.WIND_DOWN)
+
     def new_chat(self):
+        self._leave_chat()
         self.state["ai_history"] = []
         self.state.pop("turns", None)
         return self.chats.new()
@@ -466,10 +622,11 @@ class Bridge:
         """Carry on a past chat: it becomes the current one, and the AI remembers its last turns."""
         from jarvis.skills import ai
 
+        self._leave_chat()
         chat = self.chats.open(chat_id)
         if chat is None:
             return None
-        history = [{"role": "user" if m["role"] == "user" else "assistant", "content": m["text"]}
+        history = [{"role": "user" if m["role"] == "user" else "assistant", "content": m["text"] + (ai.INTERRUPTED if m.get("stopped") else "")}
                    for m in chat["messages"] if m.get("source") != "telegram"]  # that's another conversation
         self.state["ai_history"] = history[-ai.MAX_TURNS * 2:]
         return chat
@@ -477,10 +634,13 @@ class Bridge:
     def delete_chat(self, chat_id):
         """Delete one chat; if it's the one on screen, start fresh. Returns {"deleted", "chat"}."""
         current = self.chats.current()["id"] == chat_id
+        if current:
+            self._leave_chat()
         deleted = self.chats.delete(chat_id)
         return {"deleted": deleted, "chat": self.new_chat() if deleted and current else None}
 
     def clear_history(self):
+        self._leave_chat()
         self.state["ai_history"] = []
         self.state.pop("turns", None)
         return self.chats.clear()

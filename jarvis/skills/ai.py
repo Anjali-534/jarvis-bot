@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import config
-from jarvis import budget, grammar, http, language, mood, persona, personality, roast
+from jarvis import budget, grammar, http, language, mood, persona, personality, roast, turns
 from jarvis.router import fallback, on_startup, skill
 
 log = logging.getLogger(__name__)
@@ -304,7 +304,7 @@ def _sse_events(response, end=None):
 
     response.encoding = "utf-8"
     try:
-        for line in response.iter_lines(decode_unicode=True):
+        for line in http.lines(response):  # the user's Stop closes it at once
             if not line or not line.startswith("data:"):
                 continue
             data = line[5:].strip()
@@ -609,7 +609,7 @@ RETRY_PAUSE = 0.8  # seconds before asking the same AI again after a dropped con
 
 
 def _pause():
-    time.sleep(RETRY_PAUSE)
+    turns.sleep(RETRY_PAUSE)
 
 
 def attempt(call, label, what="chat"):
@@ -1018,6 +1018,7 @@ def ai(ctx, command, match=None, attach=None):
         tokens = max(tokens, RICH_TOKENS)
     held, retried, continued, finishing, dropped = None, False, False, False, False
     aloud = {"chars": 0, "told": set()}
+    asked = attach.history_text(command) if attach else command  # "[shared notes.pdf] summarise it", not the file
     try:
         status, chunks = first(system, recent, command, tokens)
         while True:
@@ -1035,6 +1036,7 @@ def ai(ctx, command, match=None, attach=None):
                 for sentence in (rich_blocks(chunks) if rich else sentences(chunks)):
                     if rich:
                         text = _rich(ctx, sentence, aloud)
+                        turns.check()
                         if getattr(ctx.voice, "_hushed", False):
                             break
                         if text.strip():
@@ -1076,6 +1078,7 @@ def ai(ctx, command, match=None, attach=None):
                         handled = intent.reroute_capable(ctx, command, said=text)
                         if handled:
                             return ""
+                    turns.check()
                     if getattr(ctx.voice, "_hushed", False):
                         break  # barge-in: stop reading the rest
                     ctx.say(text, wait=False)  # speak this sentence while the next one is still being generated
@@ -1110,6 +1113,9 @@ def ai(ctx, command, match=None, attach=None):
                 status, chunks = again(system, recent, command, tokens)
                 if status == 429:
                     return persona.line("rate_limited")
+    except turns.Cancelled:  # Stop, or a new message: what was said so far stays in the conversation, as cut off
+        remember_reply(ctx, history, asked, spoken, rich, stopped=True)
+        raise
     except BothFailed as exc:
         return down_line(exc)
     except Blocked as exc:
@@ -1128,22 +1134,35 @@ def ai(ctx, command, match=None, attach=None):
         wait()  # finish speaking before listening again
     if not spoken:
         return persona.line("roast_me" if dropped else "no_reply")
+    reply = remember_reply(ctx, history, asked, spoken, rich)
+    if attach is None:
+        personality.note_offer(ctx, command, reply)  # "pakka nahi pata, online dekh loon?" -> "haan" searches, by voice
+    _after_reply(ctx)
+    return ""
+
+
+INTERRUPTED = " [the user interrupted here]"
+
+
+def remember_reply(ctx, history, asked, spoken, rich=False, stopped=False):
+    """Add this exchange to the AI's history and return the reply as it's remembered. If the user cut it off, only
+    what reached them is kept (heard out loud, or shown for a typed message), marked, so it isn't said again."""
+    if not spoken:
+        return ""
     reply = ("\n\n" if rich else " ").join(spoken)
-    if getattr(ctx.voice, "interrupted", False) is True:  # the user talked over it: remember only what they heard
+    if getattr(ctx.voice, "interrupted", False) is True:  # they talked over it: remember only what they heard
         from jarvis.voice import speakable
 
         played, cut = ctx.voice.reply_cut()
         was_played = getattr(ctx.voice, "was_played", None)
         heard = [s for s in spoken if (was_played(s) if callable(was_played) else False) or s in played
                  or speakable(s) in played or speakable(s, True) in played]
-        reply = " ".join(heard + ([cut + "..."] if cut else [])) + " [the user interrupted here]"
-    asked = attach.history_text(command) if attach else command  # "[shared notes.pdf] summarise it", not the file
+        reply = " ".join(heard + ([cut + "..."] if cut else [])) + INTERRUPTED
+    elif stopped:
+        reply += INTERRUPTED
     history.extend([{"role": "user", "content": asked}, {"role": "assistant", "content": reply}])
     del history[:-MAX_TURNS * 2]
-    if attach is None:
-        personality.note_offer(ctx, command, reply)  # "pakka nahi pata, online dekh loon?" -> "haan" searches, by voice
-    _after_reply(ctx)
-    return ""
+    return reply
 
 
 def _after_reply(ctx):

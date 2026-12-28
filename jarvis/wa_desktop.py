@@ -11,7 +11,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from jarvis import uia
+from jarvis import turns, uia
 
 log = logging.getLogger(__name__)
 
@@ -181,7 +181,7 @@ def reopen_if_lost(launch, within=10.0, poll=0.5, first=1.5):
 
     def watch():
         end = time.monotonic() + within
-        time.sleep(first)  # a cold start may not have its process yet
+        turns.sleep(first)  # a cold start may not have its process yet
         while time.monotonic() < end:
             try:
                 if _window_up():
@@ -193,7 +193,7 @@ def reopen_if_lost(launch, within=10.0, poll=0.5, first=1.5):
             except Exception as exc:
                 log.debug("[whatsapp] couldn't check the launch: %s", exc)
                 return
-            time.sleep(poll)
+            turns.sleep(poll)
 
     thread = threading.Thread(target=watch, name="whatsapp-reopen", daemon=True)
     thread.start()
@@ -330,7 +330,7 @@ class Session:
         else:
             self._guard(chat=False, what="closing the secret code dialog")
             uia.press("esc")
-        time.sleep(0.4)
+        turns.sleep(0.4)
 
     def close_panels(self):
         """Close a side panel (New chat...) or the secret code dialog left open: at most twice."""
@@ -341,7 +341,7 @@ class Session:
                 return
             self._guard(chat=False, what="closing a panel")
             uia.press("esc")
-            time.sleep(0.4)
+            turns.sleep(0.4)
 
     def _composer_or_none(self):
         return next((e for e in self._edits() if COMPOSER.match(_name(e))), None)
@@ -371,7 +371,7 @@ class Session:
             log.info("[whatsapp] before %s: %s%s", what, problem, "; bringing WhatsApp back" if not attempt else "")
             if attempt == 0:
                 uia.bring_to_front(self.window)
-                time.sleep(0.3)
+                turns.sleep(0.3)
         raise Busy(f"WhatsApp wasn't in front with the right chat before {what}, so I stopped.")
 
     # ------------------------------------------------------------ search and open
@@ -396,7 +396,7 @@ class Session:
                 typed = uia._value(box).strip()
                 if squash(typed) == squash(name):
                     break
-                time.sleep(0.1)
+                turns.sleep(0.1)
             if squash(typed) == squash(name):
                 break
             log.info("[whatsapp] the search box shows %r, not %r; trying again", typed, name)
@@ -411,7 +411,7 @@ class Session:
         """Results as soon as one matches the name; otherwise once the list stops changing (or nothing came)."""
         deadline, rows, last = time.monotonic() + RESULT_SECONDS, [], None
         wanted = squash(name)
-        time.sleep(0.3)
+        turns.sleep(0.3)
         while time.monotonic() < deadline:
             rows = self._result_rows()
             titles = [t for t, _ in rows]
@@ -420,7 +420,7 @@ class Session:
             if titles and titles == last:
                 break
             last = titles
-            time.sleep(0.3)
+            turns.sleep(0.3)
         return rows
 
     def _result_rows(self):
@@ -449,7 +449,7 @@ class Session:
                 shown = self.chat_name()
                 raise LayoutUnknown(f"WhatsApp shows the chat {shown!r}, not the one I meant, so I stopped."
                                     if shown else "The chat didn't open, so I stopped.")
-            time.sleep(0.2)
+            turns.sleep(0.2)
 
     def open(self, index):
         """Open a search result (a real click: grid rows don't open through UIA's Invoke). Returns the chat name."""
@@ -531,7 +531,7 @@ class Session:
             self._guard(what="clearing the message box")
             uia.press("ctrl+a")
             uia.press("backspace")
-            time.sleep(0.2)
+            turns.sleep(0.2)
             return not self.draft()
 
     def send(self):
@@ -556,7 +556,7 @@ class Session:
                     return True, None
                 if time.monotonic() >= deadline:
                     return False, "not the last message" if last is not None else "no message"
-                time.sleep(0.3)
+                turns.sleep(0.3)
 
     # ------------------------------------------------------------ reading and calling
     def messages(self, limit=15):
@@ -651,7 +651,7 @@ def open_session(timeout=LOAD_SECONDS):
             if time.monotonic() >= deadline:
                 log.info("[whatsapp] layout not recognised:\n%s", uia.as_text(uia.snapshot(doc, limit=60)))
                 raise LayoutUnknown("I don't recognise WhatsApp's layout, so I stopped instead of typing blindly.")
-            time.sleep(1.0)
+            turns.sleep(1.0)
 
 
 # ---------------------------------------------------------------- layout dump (for fixing selectors)

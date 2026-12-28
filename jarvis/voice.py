@@ -128,6 +128,7 @@ class Voice:
         self._hold_until = 0.0        # hold to talk is down until then (it ends by itself after a minute)
         self._abort = threading.Event()  # "X" in the window: drop the phrase being recorded, back to the wake word
         self.recording = False        # a phrase is being recorded (not: waiting for the wake word)
+        self.on_interrupt = None      # the user talked over the reply (or the thinking): stop that turn (jarvis.turns)
         self.stop_is_command = None   # is a bare "bas" over the reply more than "be quiet" (a roast)?
 
         tts_ready = threading.Event()
@@ -224,9 +225,12 @@ class Voice:
             text = part.text if part is not None else ""
             audio = self._pending.pop(done, None)
             self._style_now = getattr(self, "_styles", {}).pop(done, None)
+            # the stop that was in force when this was queued: a later reply gets a new one, so it can't un-stop this
+            stop = getattr(done, "stop", self._stop_speech)
             try:
-                if self._stop_speech.is_set() or not text:
+                if stop.is_set() or not text:
                     continue
+                self._stop_now = stop
                 self._current = text
                 self._playing.set()
                 self._watch()
@@ -241,7 +245,7 @@ class Voice:
             finally:
                 self._playing.clear()
                 self._clips.pop(done, None)
-                if text and not self._stop_speech.is_set() and part is not None and part.lang != "clip":
+                if text and not stop.is_set() and part is not None and part.lang != "clip":
                     self._played.append(text)
                 done.set()
 
@@ -314,8 +318,9 @@ class Voice:
         from jarvis import tts
 
         text = getattr(part, "text", part) or ""
+        stop = self._stop_event()
         try:
-            mp3 = audio.result(timeout=self._wait_for())
+            mp3 = self._audio_or_stop(audio, stop)
         except tts.Unsayable as exc:  # this text, not the service: the offline voice tries it
             log.info("[voice] %s", exc)
             return False
@@ -323,21 +328,21 @@ class Voice:
             if self._neural is not None:
                 self._neural.mark_down(str(exc)[:80] or exc.__class__.__name__)
             return False
-        if self._stop_speech.is_set():
+        if stop.is_set():
             return True
         started = time.perf_counter()
         if isinstance(mp3, tuple) and mp3 and mp3[0] == "pcm":  # an effect or your own voice: samples, not mp3
             import numpy as np
 
             _, samples, rate = mp3
-            self._player.play_pcm(np.asarray(samples, dtype=np.int16).tobytes(), rate, self._stop_speech,
+            self._player.play_pcm(np.asarray(samples, dtype=np.int16).tobytes(), rate, stop,
                                   self._control, text, source=f"neural-{getattr(part, 'lang', 'en')}")
             return True
         if self._control is not None:
-            self._player.play(mp3, self._stop_speech, self._control, text,
+            self._player.play(mp3, stop, self._control, text,
                               source=f"neural-{getattr(part, 'lang', 'en')}")
         else:
-            self._player.play(mp3, self._stop_speech)
+            self._player.play(mp3, stop)
         log.debug("[voice] played %.1f s of neural speech", time.perf_counter() - started)
         return True
 
@@ -379,7 +384,7 @@ class Voice:
                 pcm = voice_fx.apply(np.frombuffer(pcm, dtype=np.int16), 24000, effect).tobytes()
             except Exception as exc:
                 log.debug("[voice] couldn't apply %s: %s", effect, exc)
-        self._player.play_pcm(pcm, 24000, self._stop_speech, self._control, text, source=source)
+        self._player.play_pcm(pcm, 24000, self._stop_event(), self._control, text, source=source)
         return True
 
     def _style(self):
@@ -498,8 +503,7 @@ class Voice:
         from jarvis.devanagari import Part
 
         self._spoke = True
-        self._stop_speech.clear()
-        done = threading.Event()
+        done = self._ticket()
         self._clips[done] = (samples, rate, level)
         self._queue.put((Part(text or "(sound)", "clip"), done))
         if wait:
@@ -508,12 +512,13 @@ class Voice:
 
     def _play_clip(self, done, part):
         samples, rate, level = self._clips.pop(done, (None, 0, False))
-        if samples is None or self._stop_speech.is_set():
+        stop = self._stop_event()
+        if samples is None or stop.is_set():
             return
         import numpy as np
 
         pcm = np.asarray(samples, dtype=np.int16).tobytes()
-        self._player.play_pcm(pcm, rate, self._stop_speech, self._control, part.text, source="clip", even=level)
+        self._player.play_pcm(pcm, rate, stop, self._control, part.text, source="clip", even=level)
 
     def _apply_sapi_rate(self, sapi):
         try:  # the mood's speaking rate: SAPI's Rate is -10..10, roughly 10 % per step
@@ -528,7 +533,7 @@ class Voice:
         self._apply_sapi_rate(sapi)
         sapi.Speak(text, 1)  # SVSFlagsAsync
         while not sapi.WaitUntilDone(30):
-            if self._stop_speech.is_set():
+            if self._stop_event().is_set():
                 sapi.Speak("", 3)  # SVSFPurgeBeforeSpeak | async: stop right now
                 break
 
@@ -565,11 +570,10 @@ class Voice:
             self._said_while_listening = (getattr(self, "_said_while_listening", None) or [])[-8:] + [text]
         if not self._tts_ok or self._hushed:
             return
-        self._stop_speech.clear()
         last = None
         style = self._style()
         for part in devanagari.plan(text, language.lean()):
-            done = threading.Event()
+            done = self._ticket()
             audio = self._synthesise(part, style) if style is not None else self._synthesise(part)
             if audio is not None:
                 self._pending[done] = audio
@@ -581,6 +585,31 @@ class Voice:
             started = time.perf_counter()
             last.wait(timeout=120)
             timing.add("tts", time.perf_counter() - started)
+
+    def _ticket(self):
+        """The "done" event of something about to be queued, with the stop event that applies to it."""
+        if self._stop_speech.is_set():  # the last reply was stopped: that stays so, even while its last sentence
+            self._stop_speech = threading.Event()  # is still on its way out
+        done = threading.Event()
+        done.stop = self._stop_speech
+        return done
+
+    def _stop_event(self):
+        """The stop event of the sentence playing now."""
+        return getattr(self, "_stop_now", None) or self._stop_speech
+
+    def _audio_or_stop(self, audio, stop):
+        """The sentence's audio, or None as soon as it's stopped (the voice service can take seconds to answer)."""
+        end = time.monotonic() + self._wait_for()
+        while not stop.is_set():
+            left = end - time.monotonic()
+            if audio.done() or left <= 0:
+                return audio.result(timeout=0)
+            try:
+                return audio.result(timeout=min(0.05, left))
+            except TimeoutError:
+                continue
+        return None
 
     def was_played(self, text):
         """Was every sentence of `text` spoken in full (since the last listen)?"""
@@ -600,6 +629,7 @@ class Voice:
             return
         done = threading.Event()
         started = time.perf_counter()
+        done.stop = self._stop_speech
         self._queue.put(("", done))
         done.wait(timeout=120)
         timing.add("tts", time.perf_counter() - started)
@@ -622,6 +652,9 @@ class Voice:
             self._pending.pop(done, None)
             getattr(self, "_styles", {}).pop(done, None)
             done.set()
+        tell = getattr(self, "on_interrupt", None)
+        if interrupted and tell is not None:
+            tell()  # the turn behind this reply stops too: its AI request, its search, its next step
 
     def cancel_wait(self):
         """Stop waiting for the wake word (hotkey pressed): the next listen() records straight away."""

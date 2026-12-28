@@ -78,7 +78,7 @@ def live(monkeypatch):
     chat_bridge.close()
 
 
-def call(live, method, path, body=None, headers=None, token=TOKEN, raw=None):
+def call(live, method, path, body=None, headers=None, token=TOKEN, raw=None, wait=True):
     """(status, json or text, headers) for one request to the chat server."""
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     request = urllib.request.Request(live["base"] + path, data=data, method=method)
@@ -91,6 +91,8 @@ def call(live, method, path, body=None, headers=None, token=TOKEN, raw=None):
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
             status, payload, got = response.status, response.read(), response.headers
+        if wait and method == "POST" and path in ("/api/chat", "/api/regenerate"):
+            live["bridge"].join()  # the server answers at once; the reply comes through the live events
     except urllib.error.HTTPError as exc:
         status, payload, got = exc.code, exc.read(), exc.headers
     try:
@@ -224,7 +226,8 @@ def test_turns_never_overlap(live):
 
     spoken = threading.Thread(target=router.turn, args=(live["ctx"], "spoken", slow))
     spoken.start()
-    time.sleep(0.03)
+    while not overlaps:  # (a turn replaced before it began doesn't run at all)
+        time.sleep(0.01)
     router.turn(live["bridge"].web, "typed", slow)
     spoken.join()
     assert overlaps == [0, 0]

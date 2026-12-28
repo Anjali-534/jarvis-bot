@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import time
 
-from jarvis import hinglish as hi
+from jarvis import hinglish as hi, turns
 from jarvis.router import skill
 from jarvis.skills import system, web
 
@@ -215,7 +215,7 @@ def close_skill(ctx, command, match):
         result = app_index.close_app(ctx, key)
         if result is None and app_index.running_process(key):  # just launched: its window may not be up yet
             for _ in range(4):
-                time.sleep(0.5)
+                turns.sleep(0.5)
                 result = app_index.close_app(ctx, key)
                 if result is not None:
                     break

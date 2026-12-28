@@ -92,13 +92,18 @@ class Chats:
             self._save(chat)
         return message
 
-    def tag(self, ids, skill):
-        """Remember which skill gave these replies (only chat replies can be regenerated)."""
+    def tag(self, ids, skill, stopped=False, did=False):
+        """Remember which skill gave these replies (only chat replies can be regenerated). stopped: the last one was
+        cut off by the user. did: the turn changed something (a message sent, a file moved)."""
         with self._lock:
             chat = self._current
             found = [m for m in (chat or {}).get("messages", ())[-40:] if m.get("id") in ids]
             for message in found:
                 message["skill"] = skill
+                if did:
+                    message["did"] = True
+            if found and stopped:
+                found[-1]["stopped"] = True
             if found:
                 self._save(chat)
 
@@ -114,6 +119,18 @@ class Chats:
             del messages[last + 1:]
             self._save(self._current)
             return messages[last], replies
+
+    def drop_last_exchange(self):
+        """Take the user's last message and the replies to it out of the current chat (it was edited)."""
+        with self._lock:
+            messages = (self._current or {}).get("messages", [])
+            last = next((i for i in range(len(messages) - 1, -1, -1) if messages[i]["role"] == "user"), None)
+            if last is None:
+                return
+            if last == 0:
+                self._current["title"] = ""  # the edited message names the chat
+            del messages[last:]
+            self._save(self._current)
 
     def last_exchange(self):
         """(the user's last message, Jarvis's replies to it) in the current chat."""

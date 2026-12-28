@@ -22,10 +22,21 @@ import time
 from contextlib import contextmanager
 
 import config
+from jarvis import turns
 
 log = logging.getLogger(__name__)
 
-ABORT = threading.Event()
+
+
+class _Flag(threading.Event):
+    """Set by "Hey Jarvis, ruk" (request()), or while the turn this thread works for is stopped (jarvis.turns). A
+    turn's own stop is never cleared, and never touches the turn that comes after it."""
+
+    def is_set(self):
+        return super().is_set() or turns.cancelled()
+
+
+ABORT = _Flag()
 ACTIVE = threading.Event()   # a long action is running (inside listening())
 STOP_WORDS = re.compile(r"\b(?:ruk|ruko|rukk|ruk\s+ja|ruk\s+jao|stop|bas|bas\s+karo|cancel|abort|rehne\s+de|rehne\s+do|"
                         r"rahne\s+de|rahne\s+do|band\s+kar\w*|रुको|रुक|बस|रहने\s+दो|रहने\s+दे)\b", re.IGNORECASE)

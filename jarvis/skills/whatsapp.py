@@ -17,7 +17,7 @@ import urllib.parse
 import webbrowser
 
 import config
-from jarvis import persona
+from jarvis import persona, turns
 from jarvis.router import app_followup, join_and, skill
 
 log = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ def press_enter():
 
 
 def sleep(seconds):
-    time.sleep(seconds)
+    turns.sleep(seconds)
 
 
 def whatsapp_installed():
@@ -310,13 +310,31 @@ def with_focus_retry(ctx, attempt):
         return str(exc)
 
 
+def _take_draft_back(session):
+    from jarvis import wa_desktop
+
+    try:
+        with turns.undoing("Message nahi bheja, message box bhi saaf kar diya",
+                           "The message wasn't sent, and I cleared the message box"):
+            cleared = session.clear_draft()
+    except wa_desktop.WhatsAppError as exc:
+        log.info("[whatsapp] couldn't clear the draft after a stop: %s", exc)
+        cleared = False
+    if not cleared:
+        with turns.undoing("Message nahi bheja, par box mein draft reh gaya; use hata dena",
+                           "The message wasn't sent, but the draft is still in the message box"):
+            pass
+
+
 def deliver(ctx, session, chat, message, me=False):
     """Paste the message into the open chat, read the box back, ask "<chat> ko bhejun: '<message>'?", and only on
     yes press Enter (the session checks the chat header first) and check the chat's last outgoing message."""
     from jarvis import wa_desktop
 
+    pasted = False
     try:
         session.paste_message(message)
+        pasted = True
         draft = session.draft()
         if not _same(message, draft):
             cleared = session.clear_draft()
@@ -330,11 +348,18 @@ def deliver(ctx, session, chat, message, me=False):
                 return hl("Theek hai, nahi bheja. Message box saaf kar diya.", "Okay, not sent. I cleared the message box.")
             return hl("Theek hai, nahi bheja, par message box mein draft reh gaya; use hata dena.",
                       "Okay, not sent, but the draft is still in the message box.")
-        session.send()
+        with turns.finish("Message bhej diya tha", "The message had already been sent") as sending:
+            session.send()
+            ok, why = session.sent_ok(message, any_direction=me)
+            if not ok:
+                sending.not_done()  # what to say about it is below
     except wa_desktop.Busy:
         ctx.state["wa_draft_left"] = chat
         raise
-    ok, why = session.sent_ok(message, any_direction=me)
+    except turns.Cancelled:  # stopped before Enter: nothing was sent, and no draft is left behind
+        if pasted:
+            _take_draft_back(session)
+        raise
     if ok:
         from jarvis import learning
 
@@ -494,7 +519,8 @@ def handle_request(ctx, request):
     ctx.state["wa_contact"] = name
     if not ctx.confirm(hl(f"{name} ko bhejun: '{message}'?", f"Send '{message}' to {name}?")):
         return hl("Theek hai, nahi bheja.", "Okay, I didn't send it.")
-    send(number, message)  # WhatsApp Web (no Desktop app)
+    with turns.finish("Message bhej diya tha", "The message had already been sent"):
+        send(number, message)  # WhatsApp Web (no Desktop app)
     return (f"Sent to {name} using WhatsApp Web. "
             "If it asked you to scan a QR code, log in and try again.")
 
@@ -546,7 +572,8 @@ def call_contact(ctx, command, match):
         session, name = opened
         if not ctx.confirm(hl(f"{name} ko WhatsApp {kind} call karun?", f"Start a WhatsApp {kind} call with {name}?")):
             return hl(f"Theek hai, {name} ki chat khuli hai, call nahi kiya.", f"Okay, {name}'s chat is open; no call.")
-        session.call(video=video)
+        with turns.finish(f"{name} ko call laga di thi", f"The call to {name} had already started"):
+            session.call(video=video)
         return hl(f"{name} ko call kar raha hoon.", f"Calling {name}.")
 
     def attempt():

@@ -1,4 +1,6 @@
 """AI tests (HTTP mocked): Gemini + OpenAI-compatible request shapes, streaming speech, short replies, errors."""
+import time
+
 import pytest
 from helpers import FakeVoice, StreamResponse, gemini_stream, make_ctx, openai_stream
 
@@ -130,7 +132,10 @@ def test_first_sentence_is_spoken_while_the_rest_is_generating(groq, monkeypatch
     class SlowStream(StreamResponse):
         def iter_lines(self, decode_unicode=False):
             yield 'data: {"choices": [{"delta": {"content": "Delhi winters are cold and foggy. "}}]}'
-            seen_before_second.extend(ctx.voice.said)  # the stream is paused here, mid-generation
+            deadline = time.monotonic() + 5  # the network pauses here, mid-generation
+            while not ctx.voice.said and time.monotonic() < deadline:
+                time.sleep(0.01)
+            seen_before_second.extend(ctx.voice.said)
             yield 'data: {"choices": [{"delta": {"content": "Have some hot chai!"}}]}'
             yield "data: [DONE]"
 

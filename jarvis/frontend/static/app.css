@@ -183,7 +183,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .status[data-state="listening"] { color: var(--orange-deep); }
 .status[data-state="listening"] .status-icon i { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); animation: ping 1.2s ease-out infinite; }
 .status[data-state="listening"] .status-icon i:not(:first-child) { display: none; }
-.status[data-state="thinking"] { color: var(--ink-2); }
+.status[data-state="thinking"], .status[data-state="finishing"] { color: var(--ink-2); }
 .status[data-state="thinking"] .status-icon i { width: 5px; height: 5px; border-radius: 50%; animation: hop 1s infinite; }
 .status[data-state="thinking"] .status-icon i:nth-child(2) { animation-delay: .15s; }
 .status[data-state="thinking"] .status-icon i:nth-child(3) { animation-delay: .3s; }
@@ -241,6 +241,11 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .act { border: 0; background: transparent; color: var(--ink-3); width: 28px; height: 26px; border-radius: 8px; display: grid; place-items: center; }
 .act:hover { background: var(--orange-tint); color: var(--ink); }
 .act svg { width: 15px; height: 15px; }
+.act[hidden] { display: none; }
+.msg .act.edit { opacity: 0; transition: opacity .15s; }
+.msg.me:hover .act.edit, .msg.me:focus-within .act.edit { opacity: 1; }
+.msg.me.editing .bubble { outline: 2px dashed var(--orange); outline-offset: 3px; }
+.stopped { color: var(--ink-3); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .msg.partial .bubble { opacity: .62; font-style: italic; }
 .msg.me .meta { justify-content: flex-end; }
 .msg .meta svg { width: 12px; height: 12px; }
@@ -348,6 +353,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   width: 40px; height: 40px; border-radius: 16px; border: 0; background: var(--orange); color: #fff; display: grid;
   place-items: center; transition: transform .12s, opacity .15s;
 }
+.send-btn .when-stop, .send-btn.is-stop .when-send { display: none; }
+.send-btn.is-stop .when-stop { display: block; fill: currentColor; stroke: none; }
+.send-btn.is-stop { background: var(--ink); color: var(--bg); }
 .send-btn:disabled { opacity: .35; cursor: default; }
 .send-btn:not(:disabled):hover { transform: rotate(-8deg) scale(1.05); }
 .hint { text-align: center; font-size: 11.5px; color: var(--ink-3); padding-top: 7px; }
@@ -509,7 +517,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .empty h2 { margin-top: 10px; font-size: 24px; }
   .panel { inset: 10px; }
 }
-@media (hover: none) { .row-act, .msg time, .msg .acts { opacity: 1; } }
+@media (hover: none) { .row-act, .msg time, .msg .acts, .msg .act.edit { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .messages { scroll-behavior: auto; }
   .orb i, .mini-orb i { transform: none !important; }

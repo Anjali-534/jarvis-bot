@@ -173,10 +173,11 @@ class Handler(BaseHTTPRequestHandler):
         if route == ("POST", "/api/chat"):
             data = self._json_body()
             files = [f for f in data.get("files") or [] if isinstance(f, str)][:10]
-            waiting = bridge.needs_consent(files) if not bridge._asking else []
+            waiting = bridge.needs_consent(files) if not bridge._answering() else []
             if waiting:
                 return self._json(409, {"needs_consent": waiting})
-            result = bridge.chat(str(data.get("text") or "")[:4000], files, followup=bool(data.get("followup")))
+            result = bridge.submit(str(data.get("text") or "")[:4000], files, followup=bool(data.get("followup")),
+                                   edit=bool(data.get("edit")))  # the answer comes through /api/events
             return self._json(400 if "error" in result else 200, result)
         if route == ("POST", "/api/upload"):
             return self._upload()
@@ -204,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
             ok = bridge.speak_again(str(self._json_body().get("text") or ""))
             return self._json(200 if ok else 409, {"ok": ok} if ok else {"error": "There's no voice to say it with."})
         if route == ("POST", "/api/regenerate"):
-            result = bridge.regenerate()
+            result = bridge.regenerate(wait=False)
             return self._json(400 if "error" in result else 200, result)
         if route == ("POST", "/api/run"):
             if bridge.run_by_voice(str(self._json_body().get("text") or "")[:200]):

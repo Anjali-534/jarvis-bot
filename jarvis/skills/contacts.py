@@ -13,7 +13,7 @@ import logging
 import re
 
 import config
-from jarvis import google_contacts, persona
+from jarvis import google_contacts, persona, turns
 from jarvis.google_auth import friendly_errors
 from jarvis.router import SpokenError, skill, speak_list
 from jarvis.skills import whatsapp
@@ -162,8 +162,9 @@ def _google_update(name, number):
 
 
 def _update(ctx, key, number, google):
-    whatsapp.save_contact(key, number)
-    note = _google_update(key, number) if google else ""
+    with turns.finish(f"{title(key)} ka number badal diya tha", f"{title(key)}'s number had already been changed"):
+        whatsapp.save_contact(key, number)
+        note = _google_update(key, number) if google else ""
     return hl(f"Ho gaya, {title(key)} ka number ab {whatsapp.spoken_number(number)} hai.",
               f"Done. {title(key)} is now {whatsapp.spoken_number(number)}.") + note
 
@@ -214,8 +215,9 @@ def save_contact(ctx, command, match):
     if not ctx.confirm(hl(f"{title(name)} ko {whatsapp.spoken_number(number)}{where} save karun?",
                           f"Save {title(name)} as {whatsapp.spoken_number(number)}{where}?")):
         return hl("Theek hai, save nahi kiya.", "Okay, I didn't save it.")
-    whatsapp.save_contact(name, number)
-    note = _google_save(name, number) if google else ""
+    with turns.finish(f"{title(name)} save ho gaya tha", f"{title(name)} had already been saved"):
+        whatsapp.save_contact(name, number)
+        note = _google_save(name, number) if google else ""
     phone = hl(" Phone pe bhi aa jayega.", " It'll sync to your phone too.") if google and not note else ""
     return hl(f"Saved! {title(name)} ab contacts mein hai.", f"Saved {title(name)}.") + phone + note + \
         ("" if google or local_only else reconnect_hint())
@@ -305,15 +307,16 @@ def delete_contact(ctx, command, match):
     shown = f" ({whatsapp.spoken_number(number)})" if number else ""
     if not ctx.confirm(hl(f"{who}{shown} ko {where} se delete kar dun?", f"Delete {who}{shown} from {where}?")):
         return hl("Theek hai, delete nahi kiya.", "Okay, I kept it.")
-    if local:
-        delete_local(local[0])
     note = ""
-    if google_match:
-        try:
-            google_contacts.delete(google_match)
-        except Exception as exc:
-            log.warning("[contacts] Google delete failed: %s", exc)
-            note = hl(" Google se delete nahi hua.", " Google Contacts didn't delete it, though.")
+    with turns.finish(f"{who} delete ho gaya tha", f"{who} had already been deleted"):  # from both places, or neither
+        if local:
+            delete_local(local[0])
+        if google_match:
+            try:
+                google_contacts.delete(google_match)
+            except Exception as exc:
+                log.warning("[contacts] Google delete failed: %s", exc)
+                note = hl(" Google se delete nahi hua.", " Google Contacts didn't delete it, though.")
     return hl(f"{who} delete ho gaya.", f"Deleted {who}.") + note
 
 

@@ -10,7 +10,7 @@ import threading
 from datetime import datetime, time, timedelta, timezone
 
 import config
-from jarvis import google_auth, notify
+from jarvis import google_auth, notify, turns
 from jarvis.google_auth import friendly_errors
 from jarvis.router import on_startup, skill, speak_list
 from jarvis.timeparse import (
@@ -231,7 +231,10 @@ def add_event(ctx, command, match):
               f"for {say_duration(event['minutes'] * 60)}?")
     if not ctx.confirm(spoken):
         return "Okay, I didn't add it."
-    create_event(calendar_api(), event["title"], start, event["minutes"])
+    service = calendar_api()
+    with turns.finish(f"{event['title']} calendar mein add ho gaya tha",
+                      f"{event['title']} had already been added to your calendar"):
+        create_event(service, event["title"], start, event["minutes"])
     return f"Done. {event['title']} is on your calendar {say_day(start, current)} at {say_clock(start, start)}."
 
 
@@ -282,7 +285,9 @@ def cancel_event(ctx, command, match):
     note = f"I found {len(matches)} matches; the first is " if len(matches) > 1 else ""
     if not ctx.confirm(f"{note}{describe(event, current, with_day=True)}. Cancel it?"):
         return "Okay, I kept it."
-    service.events().delete(calendarId="primary", eventId=event["id"]).execute()
+    with turns.finish(f"{title_of(event)} calendar se hat gaya tha",
+                      f"{title_of(event)} had already been cancelled"):
+        service.events().delete(calendarId="primary", eventId=event["id"]).execute()
     return f"Cancelled {title_of(event)}."
 
 

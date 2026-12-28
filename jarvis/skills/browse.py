@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from urllib.parse import quote_plus, urlparse
 
 import config
-from jarvis import cache, grammar, http, persona, timing
+from jarvis import cache, grammar, http, persona, timing, turns
 from jarvis.router import on_startup, skill
 
 log = logging.getLogger(__name__)
@@ -63,19 +63,28 @@ def remaining(deadline):
 
 
 def within(fn, seconds):
-    """fn() in a daemon thread; TimeoutError after `seconds` (the thread then finishes in the background)."""
-    box = {}
+    """fn() in a daemon thread; TimeoutError after `seconds` (the thread then finishes in the background). When the
+    user stops the turn this returns at once, and the thread's downloads are cut off."""
+    box, done = {}, threading.Event()
+    token = turns.current()
 
     def run():
         try:
             box["value"] = fn()
         except BaseException as exc:  # noqa: BLE001 - handed to the caller
             box["error"] = exc
+        finally:
+            done.set()
 
-    thread = threading.Thread(target=run, name="browse", daemon=True)
-    thread.start()
-    thread.join(max(0.0, seconds))
-    if thread.is_alive():
+    threading.Thread(target=turns.carry(run), name="browse", daemon=True).start()
+    forget = token.on_cancel(done.set) if token is not None else None
+    try:
+        finished = done.wait(max(0.0, seconds))
+    finally:
+        if forget is not None:
+            forget()
+    turns.check()
+    if not finished:
         raise TimeoutError(f"no result within {seconds:.1f} s")
     if "error" in box:
         raise box["error"]
@@ -99,7 +108,7 @@ def fetchable(url):
 
 def download(url, timeout=PAGE_TIMEOUT):
     """The page's HTML (at most 2 MB), or None for errors, PDFs and other non-HTML."""
-    response = http.session().get(url, timeout=timeout, stream=True, headers={"User-Agent": USER_AGENT})
+    response = http.send("get", url, timeout=timeout, stream=True, headers={"User-Agent": USER_AGENT})
     try:
         kind = response.headers.get("Content-Type", "").lower()
         if response.status_code != 200 or ("html" not in kind and "text/plain" not in kind):
@@ -111,6 +120,7 @@ def download(url, timeout=PAGE_TIMEOUT):
                 break
         return body.decode(response.encoding or "utf-8", errors="replace")
     finally:
+        http.release(response)
         response.close()
 
 
@@ -142,13 +152,18 @@ def read_pages(urls, deadline):
                     texts[url] = text
             except Exception as exc:
                 log.info("[browse] couldn't read %s: %s", url, exc)
+            except turns.Cancelled:
+                pass
 
-        thread = threading.Thread(target=work, name="browse-page", daemon=True)
+        thread = threading.Thread(target=turns.carry(work), name="browse-page", daemon=True)
         thread.start()
         threads.append(thread)
     stop = time.monotonic() + min(PAGE_TIMEOUT, remaining(deadline))
     for thread in threads:
-        thread.join(max(0.0, stop - time.monotonic()))
+        while thread.is_alive() and time.monotonic() < stop:
+            turns.check()
+            thread.join(min(0.1, max(0.0, stop - time.monotonic())))
+    turns.check()
     return dict(texts)
 
 
@@ -275,9 +290,11 @@ def ddgs_text(query):
             answers.put((backend, ddgs_backend(query, backend), None))
         except Exception as exc:  # noqa: BLE001 - "No results found." happens now and then
             answers.put((backend, [], exc))
+        except turns.Cancelled as exc:
+            answers.put((backend, [], exc))
 
     for backend in DDGS_BACKENDS:
-        threading.Thread(target=ask, args=(backend,), name=f"ddgs-{backend}", daemon=True).start()
+        threading.Thread(target=turns.carry(ask), args=(backend,), name=f"ddgs-{backend}", daemon=True).start()
     last = None
     for _ in DDGS_BACKENDS:
         backend, results, error = answers.get()  # the caller's within() bounds the wait
@@ -505,10 +522,16 @@ def _stream_answer(ctx, question, found, detail, earlier, pages_can_help, hold_n
                 if hold_no_answer and _no_answer(text):
                     return spoken, None  # the caller says its own "not sure" line instead
                 timing.mark("answer")
+            turns.check()
             if getattr(ctx.voice, "_hushed", False):
                 break  # barge-in
             ctx.say(text, wait=False)
             spoken.append(text)
+    except turns.Cancelled:
+        if spoken:  # "tell me more" and "aur batao" know how far this answer got
+            answer = " ".join(spoken) + ai.INTERRUPTED
+            ctx.state["last_search"]["answer"] = ctx.state["last_said"] = answer
+        raise
     except ai.BothFailed:
         return spoken, ai.BOTH_DOWN
     except _NeedPages:

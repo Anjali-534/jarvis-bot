@@ -30,7 +30,7 @@ import logging
 import re
 
 import config
-from jarvis import budget, http, mood, persona, personality, roast, timing
+from jarvis import budget, http, mood, persona, personality, roast, timing, turns
 
 log = logging.getLogger(__name__)
 
@@ -1110,14 +1110,21 @@ def _answer(ctx, command, text):
     if not reply:
         return None
     ai.announce_switch(ctx)
-    for sentence in ai.sentences([reply]):
-        ctx.say(sentence, wait=False)
+    history, spoken = ctx.state.setdefault("ai_history", []), []
+    try:
+        for sentence in ai.sentences([reply]):
+            ctx.say(sentence, wait=False)
+            spoken.append(sentence)
+    except turns.Cancelled:
+        ai.remember_reply(ctx, history, command, spoken, stopped=True)
+        raise
     wait = getattr(ctx.voice, "wait_idle", None)
     if wait:
         wait()
-    history = ctx.state.setdefault("ai_history", [])
-    history.extend([{"role": "user", "content": command}, {"role": "assistant", "content": reply}])
-    del history[:-ai.MAX_TURNS * 2]
+    if turns.cancelled() and getattr(ctx.voice, "interrupted", False) is True:
+        ai.remember_reply(ctx, history, command, spoken)  # talked over: only what was heard
+    else:
+        ai.remember_reply(ctx, history, command, [reply])
     personality.note_offer(ctx, command, reply)  # "online dekh loon?" -> "haan" searches the web, by voice
     ai._after_reply(ctx)
     ctx.last_skill = "ai"

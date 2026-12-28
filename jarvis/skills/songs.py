@@ -10,7 +10,7 @@ import re
 import time
 
 import config
-from jarvis import persona
+from jarvis import persona, turns
 from jarvis.router import skill
 
 log = logging.getLogger(__name__)
@@ -226,13 +226,15 @@ def perform(ctx, style, topic="", lines=None):
     st = singing.STYLES[style]
     bar, sung = 0, 0
     for i, text in enumerate(lines):
+        turns.check()
         if _stopped(voice):
             break
         parts = devanagari.plan(text, language.lean())
         hindi = sum(len(p.text) for p in parts if p.lang == "hi") > sum(len(p.text) for p in parts if p.lang == "en")
         said = " ".join(p.text for p in parts) if hindi else devanagari.to_roman(text)
         try:
-            audio, bar = _singer(voice, hindi).line(said, st, i, bar, intro=(i == 0), last=(i == len(lines) - 1))
+            audio, bar = turns.run(lambda: _singer(voice, hindi).line(said, st, i, bar, intro=(i == 0),
+                                                                      last=(i == len(lines) - 1)))
         except Exception as exc:
             log.warning("[sing] couldn't sing line %d: %s", i + 1, exc)
             if not sung:
@@ -240,6 +242,7 @@ def perform(ctx, style, topic="", lines=None):
             break
         if _stopped(voice):
             break
+        turns.check()
         voice.play_clip(audio, singing.RATE, text=f"♪ {text}", wait=(i == len(lines) - 1))
         sung += 1
     wait = getattr(voice, "wait_idle", None)

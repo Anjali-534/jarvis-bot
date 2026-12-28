@@ -108,6 +108,12 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
+      <div class="about" id="editing" hidden>
+        <span>Editing your last message</span>
+        <button type="button" class="icon-btn small" id="editing-close" aria-label="Cancel editing" title="Cancel editing (Esc)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
       <div class="file-tray" id="file-tray"></div>
       <form class="composer-row" id="form" autocomplete="off">
         <button class="icon-btn attach" id="attach" type="button" title="Add a photo or document" aria-label="Add a photo or document">
@@ -120,7 +126,8 @@
                accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.pptx,.xlsx,.txt,.md,.csv">
         <textarea id="input" rows="1" placeholder="Message Jarvis..." aria-label="Message"></textarea>
         <button class="send-btn" id="send" type="submit" title="Send (Enter)" aria-label="Send" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+          <svg class="when-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+          <svg class="when-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
         </button>
         <button class="mic-btn" id="mic" type="button" aria-label="Talk to Jarvis"
                 title="Tap to talk, hold to talk while held, double-tap for voice chat">

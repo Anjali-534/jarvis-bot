@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 import config
-from jarvis import notify
+from jarvis import notify, turns
 from jarvis.router import on_startup, skill
 
 log = logging.getLogger(__name__)
@@ -181,11 +181,11 @@ def gather(ctx, jobs, timeout=SECTION_TIMEOUT):
     results = {}
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(jobs)), thread_name_prefix="briefing")
     try:
-        futures = {name: pool.submit(fn, ctx) for name, fn in jobs.items()}
+        futures = {name: pool.submit(turns.carry(fn), ctx) for name, fn in jobs.items()}
         deadline = time.monotonic() + timeout
         for name, future in futures.items():
             try:
-                section = future.result(timeout=max(0.0, deadline - time.monotonic()))
+                section = turns.result(future, max(0.0, deadline - time.monotonic()))
             except concurrent.futures.TimeoutError:
                 log.info("[briefing] %s took longer than %.0f s, skipped", name, timeout)
                 continue

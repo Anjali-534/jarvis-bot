@@ -1,6 +1,14 @@
 **Jarvis is a free voice assistant for Windows 10 and 11.** Say "Hey Jarvis" (or press Ctrl+Alt+J) and talk in English, Hinglish or Hindi: open apps, find files, switch windows, change settings, play music, set reminders and real alarms, save contacts, send WhatsApp messages, do things inside apps ("notepad mein likh shopping list"), check weather and air quality, search the web, or just chat. It can also be controlled from your phone through Telegram.
 
-### What's new in 1.4.9
+### What's new in 1.4.10
+- **Stop him any time.** While Jarvis is thinking, searching, doing something or talking, the Send button is a Stop button (■). Esc does the same, and so do "ruk" / "stop" by voice and Ctrl+Alt+J. The AI request, the web search and the voice all end there.
+- **No more waiting for your turn.** You can type and use the mic while he's busy. A new message, typed or spoken, stops the old one and is answered straight away. What he had already said stays in the chat, marked "(stopped)", and he remembers he was cut off.
+- **Nothing is left half-done.** A WhatsApp message, a file move or delete, or a calendar event that has already started is finished, and he tells you: "Message bhej diya tha, uske baad roka." If it hadn't started, it doesn't happen.
+- **Edit and Regenerate.** The pencil under your last message (or the Up arrow in the empty box) lets you change it and send it again. *Regenerate* on his last reply gives you another answer. Actions are never repeated by Regenerate.
+- **The chat window is now the main window.** Tap the mic to talk, hold it to talk while held, double-tap for voice chat. Quick-action buttons, webcam photos, formatted code and tables, chat search and pins, all the settings, and light and dark themes.
+- **Roast mode.** Mild, medium or spicy, photo roasts, and best-of-five roast battles. Some topics are always off limits, and "bas" stops it at once.
+
+### Also new in 1.4.9
 - **Train "Hey Jarvis" on every mic you use.** Train once with the laptop's mic and once with your earphones: each training adds to your earlier clips instead of replacing them. For each mic, Jarvis tests one shared model, a model of that mic's own and the old way on clips it didn't learn from. It keeps whichever wakes up least by mistake, but never one that catches fewer of your "Hey Jarvis" than before. Then it switches by itself when you plug in or unplug.
 - **Silence and hiss can't wake him any more.** Every training now also learns from a minute of your room (recorded in the session) and a minute of generated silence, hiss and hum. On held-out tests, hiss went from hundreds of false wake-ups an hour to none, and your "Hey Jarvis" was caught at least as often.
 - **No more deaf start in a noisy room.** If Jarvis starts while it's loud, he used to keep a strict "is that speech?" level for 10 minutes. Now he checks the room every 45 seconds while idle and relaxes as soon as it's quieter (never below the mic's floor).

@@ -18,7 +18,7 @@ import subprocess
 import threading
 import time
 
-from jarvis import actions, hinglish as hi, settings_pages
+from jarvis import actions, hinglish as hi, settings_pages, turns
 from jarvis.router import skill
 from jarvis.skills import system
 
@@ -58,7 +58,7 @@ def settings_window(timeout=PAGE_SECONDS):
                 return wrapper
         if time.monotonic() >= deadline:
             return None
-        time.sleep(0.4)
+        turns.sleep(0.4)
 
 
 def wait_for(window, name, kind=None, timeout=PAGE_SECONDS):
@@ -75,7 +75,7 @@ def wait_for(window, name, kind=None, timeout=PAGE_SECONDS):
             return found[0]
         if time.monotonic() >= deadline:
             return None
-        time.sleep(0.4)
+        turns.sleep(0.4)
 
 
 def toggle_state(control):

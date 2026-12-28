@@ -10,7 +10,7 @@ import threading
 import time
 
 import config
-from jarvis import persona, timing
+from jarvis import persona, timing, turns
 from jarvis import telegram_remote  # noqa: F401  (registers the phone remote's startup hook)
 from jarvis.frontend import server as chat_window  # noqa: F401  (registers the chat window's startup hook)
 from jarvis.router import Context, handle, run_startup
@@ -220,6 +220,7 @@ class Assistant:
 
         try:  # "bas" over a roast is for the roast, not just "be quiet"
             voice.stop_is_command = lambda: roast_rules.just_roasted(self.ctx)
+            voice.on_interrupt = lambda: turns.control(self.ctx.state).cancel("you spoke")
         except AttributeError:
             pass
 
@@ -250,11 +251,12 @@ class Assistant:
                 log.exception("status callback failed")
 
     def wake(self, chime=True):
-        """Hotkey / tray: stop talking (barge-in) and listen right now, no wake word needed.
-        It also stops the app agent before its next step ("In notepad, ..." running)."""
+        """Hotkey / tray: stop whatever is going on (thinking, a search, a long action, talking) and listen right
+        now, no wake word needed."""
         from jarvis import stop_listener
         from jarvis.skills import app_agent
 
+        turns.control(self.ctx.state).cancel("the hotkey or the mic button")
         app_agent.request_stop()
         stop_listener.request_if_active()  # a routine or long typing too
         for action in ("stop_speaking", "cancel_wait"):
@@ -405,6 +407,9 @@ class Assistant:
             self.end_conversation()
             self.ctx.say(persona.line("conversation_off"))
             return "conversation"
+        if command and self._stops_other_turn(command):
+            self._last_reply = time.monotonic()
+            return "stop"
         if self.ctx.sleeping:
             if not woke:
                 return None
@@ -443,6 +448,16 @@ class Assistant:
                               and not getattr(voice, "interrupted", False) and not self.ctx.sleeping)
         self._notify_status()  # "go to sleep" may have changed it
         return handled
+
+    def _stops_other_turn(self, command):
+        """"Ruk" / "stop" while a typed message is being answered: stop that; nothing else to do."""
+        from jarvis import duplex, roast_rules
+
+        control = turns.control(self.ctx.state)
+        if control.running() is None or not duplex.is_stop(command) or roast_rules.just_roasted(self.ctx):
+            return False
+        control.cancel(f"you said {command}")
+        return True
 
     def greet(self):
         self.ctx.say(persona.online_greeting())

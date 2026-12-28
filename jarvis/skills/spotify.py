@@ -14,6 +14,7 @@ import time
 import urllib.parse
 
 import config
+from jarvis import turns
 from jarvis.router import SpokenError, skill
 
 log = logging.getLogger(__name__)
@@ -49,7 +50,7 @@ def open_uri(uri):
 
 
 def sleep(seconds):
-    time.sleep(seconds)
+    turns.sleep(seconds)
 
 
 def media_key(key):

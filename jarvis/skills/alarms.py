@@ -8,7 +8,7 @@ This module is first in the skill order: "stop" / "bas" / "snooze" go to a RINGI
 """
 import re
 
-from jarvis import alarms, persona, timeparse
+from jarvis import alarms, persona, timeparse, turns
 from jarvis.router import join_and, skill, speak_list
 
 
@@ -102,8 +102,9 @@ def cancel_alarm(ctx, command, match):
         count = len(upcoming)
         if not ctx.confirm(hl(f"Saare {count} alarm hata dun?", f"Cancel all {count} alarms?")):
             return hl("Theek hai, sab lage rahenge.", "Okay, I kept them.")
-        for alarm in upcoming:
-            alarms.cancel(alarm)
+        with turns.finish("Saare alarm hata diye the", "All the alarms had already been cancelled"):
+            for alarm in upcoming:
+                alarms.cancel(alarm)
         return hl(f"{count} alarm hata diye.", f"Cancelled {count} alarm{'s' if count != 1 else ''}.")
     chosen = [a for a in upcoming if _matches(a, command)]
     if not chosen and len(upcoming) == 1 and not timeparse.clock_parts(alarms.to_english(command)):
@@ -117,9 +118,10 @@ def cancel_alarm(ctx, command, match):
         chosen = [a for a in upcoming if answer and _matches(a, answer)]
         if not chosen:
             return hl("Samajh nahi aaya kaunsa, kuch nahi hataya.", "I didn't catch which one, so I left them all.")
-    for alarm in chosen:
-        alarms.cancel(alarm)
     said = join_and([alarms.describe(a) for a in chosen])
+    with turns.finish(f"{_cap(said)} wala alarm hata diya tha", f"The alarm for {said} had already been cancelled"):
+        for alarm in chosen:
+            alarms.cancel(alarm)
     return hl(f"{_cap(said)} wala alarm hata diya.", f"Cancelled the alarm for {said}.")
 
 
@@ -161,7 +163,8 @@ def set_alarm(ctx, command, match):
     if not ctx.confirm(hl(f"{_cap(said)} ka alarm lagaun?", f"Set an alarm for {said}?")):
         return hl("Theek hai, nahi lagaya.", "Okay, I didn't set it.")
     try:
-        alarms.add(parsed["time"], parsed["day"], parsed["days"], parsed["label"])
+        with turns.finish(f"{_cap(said)} ka alarm lag gaya tha", f"The alarm for {said} had already been set"):
+            alarms.add(parsed["time"], parsed["day"], parsed["days"], parsed["label"])
     except alarms.SchedulerError as exc:
         return str(exc)
     return hl(f"Done! {_cap(said)} ka alarm laga diya. Jarvis band ho tab bhi bajega.",

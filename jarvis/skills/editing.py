@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 import config
-from jarvis import actions, hinglish as hi
+from jarvis import actions, hinglish as hi, turns
 from jarvis.router import SpokenError, skill
 from jarvis.skills import keyboard_control as kb
 from jarvis.skills import system
@@ -253,7 +253,16 @@ def save_as(ctx, name):
     window, still = _dialog_box()
     texts = " ".join(uia._value(e) or e.element_info.name or "" for e in uia.find(window, kind="Text")) if window else ""
     if EXISTS.search(texts):
-        if ctx.confirm(hl(f"{name} pehle se hai. Uske upar save kar doon?", f"{name} already exists. Replace it?")):
+        try:
+            replace_it = ctx.confirm(hl(f"{name} pehle se hai. Uske upar save kar doon?",
+                                        f"{name} already exists. Replace it?"))
+        except turns.Cancelled:  # don't leave the dialogs standing there
+            with turns.undoing("Save nahi kiya, dialog band kar diya", "It wasn't saved; I closed the dialog"):
+                system.press("esc")
+                time.sleep(0.3)
+                system.press("esc")
+            raise
+        if replace_it:
             system.hotkey("alt", "y")
         else:
             system.press("esc")
@@ -304,8 +313,10 @@ def delete_selected(ctx):
                           f"Move the {kind} {path.name} to the Recycle Bin?")):
         actions.note(f"Didn't delete {path} (you said no)")
         return hl("Theek hai, delete nahi kiya.", "Okay, I didn't delete it.")
-    files.trash(path)
-    files.drop_from_index(path)
+    with turns.finish(f"{path.name} Recycle Bin mein chali gayi thi",
+                      f"{path.name} had already gone to the Recycle Bin"):
+        files.trash(path)
+        files.drop_from_index(path)
     actions.record(f"Sent {path} to the Recycle Bin", undo=lambda: files.restore_from_bin(path),
                    undo_text=f"restore {path.name} from the Recycle Bin")
     return hl(f"{path.name} Recycle Bin mein bhej di. 'Undo that' bolo to wapas aa jayegi.",
@@ -342,7 +353,7 @@ def edit_file(ctx, name, old, new):
                               f"Open {path.name} and change '{old}' to '{new}'?")):
             return hl("Theek hai, kuch nahi badla.", "Okay, I didn't change anything.")
         files.open_path(path)
-        time.sleep(3)
+        turns.sleep(3)
         from jarvis.skills import app_agent
 
         return app_agent.run(ctx, app, f"replace every '{old}' with '{new}', then save")
@@ -357,11 +368,12 @@ def edit_file(ctx, name, old, new):
         return hl("Theek hai, kuch nahi badla.", "Okay, I didn't change anything.")
     backup_dir().mkdir(parents=True, exist_ok=True)
     backup = backup_dir() / f"{path.stem}.{datetime.now():%Y%m%d-%H%M%S}{path.suffix}"
-    shutil.copy2(path, backup)
     flags = 0 if old in text else re.IGNORECASE
     updated = re.sub(re.escape(old), lambda m: new, text, flags=flags)
-    with open(path, "w", encoding="utf-8" if encoding == "utf-8-sig" else encoding, newline="") as out:
-        out.write(updated)
+    with turns.finish(f"{path.name} badal di thi", f"{path.name} had already been changed"):
+        shutil.copy2(path, backup)
+        with open(path, "w", encoding="utf-8" if encoding == "utf-8-sig" else encoding, newline="") as out:
+            out.write(updated)
 
     def undo():
         shutil.copy2(backup, path)

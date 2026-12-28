@@ -23,7 +23,7 @@ import threading
 import time
 
 import config
-from jarvis import actions, persona, stop_listener, uia
+from jarvis import actions, persona, stop_listener, turns, uia
 from jarvis.router import SpokenError, skill
 
 log = logging.getLogger(__name__)
@@ -287,7 +287,7 @@ def _run(ctx, app, task):
             said = f"press {EDITORS[app]} (new document)"
             log.info("[agent] %s step 0: %s", app, said)
             history.append(said)
-            time.sleep(STEP_PAUSE)
+            turns.sleep(STEP_PAUSE)
         for step in range(1, MAX_STEPS + 1):
             if STOP.is_set():
                 return stopped()
@@ -341,7 +341,7 @@ def _run(ctx, app, task):
             history.append(said)
             if kind == "type":
                 last_typed = node
-            time.sleep(STEP_PAUSE)
+            turns.sleep(STEP_PAUSE)
         return hl(f"{MAX_STEPS} steps ho gaye, kaam poora nahi hua. Aakhri step tha: {history[-1]}.",
                   f"I stopped after {MAX_STEPS} steps without finishing. The last step was: {history[-1]}.")
     finally:

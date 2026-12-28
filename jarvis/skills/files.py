@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import config
-from jarvis import actions, desktop, file_index, hinglish as hi, names
+from jarvis import actions, desktop, file_index, hinglish as hi, names, turns
 from jarvis.file_index import SKIP_FILES, Entry
 from jarvis.router import SpokenError, on_startup, skill, speak_list
 
@@ -306,6 +306,7 @@ def fresh_matches(query):
     if not wanted:
         return found
     for base in known_folders().values():
+        turns.check()
         try:
             children = list(base.iterdir())
         except OSError:
@@ -766,8 +767,9 @@ def create_folder(ctx, command, match):
     if not ctx.confirm(f"Create a folder called {name} in {where_to.name}?"):
         actions.note(f"Didn't create {path} (you said no)")
         return "Okay, I didn't create it."
-    path.mkdir(parents=False)
-    add_to_index(path)
+    with turns.finish(f"{name} folder ban gaya tha", f"The folder {name} had already been made"):
+        path.mkdir(parents=False)
+        add_to_index(path)
 
     def undo():
         if any(path.iterdir()):
@@ -798,9 +800,10 @@ def rename_file(ctx, command, match):
     if not ctx.confirm(f"Rename {old.name} to {new_name}?"):
         actions.note(f"Didn't rename {old} (you said no)")
         return "Okay, I didn't rename it."
-    old.rename(new)
-    drop_from_index(old)
-    add_to_index(new)
+    with turns.finish(f"Naam badal ke {new_name} kar diya tha", f"It had already been renamed to {new_name}"):
+        old.rename(new)
+        drop_from_index(old)
+        add_to_index(new)
 
     def undo():
         if old.exists():
@@ -839,9 +842,11 @@ def move_file(ctx, command, match):
     if not ctx.confirm(f"Move {source.name} from {source.parent.name} to {destination.name}?"):
         actions.note(f"Didn't move {source} (you said no)")
         return "Okay, I didn't move it."
-    shutil.move(str(source), str(target))
-    drop_from_index(source)
-    add_to_index(target)
+    with turns.finish(f"{source.name} {destination.name} mein move ho gayi thi",
+                      f"{source.name} had already been moved to {destination.name}"):
+        shutil.move(str(source), str(target))
+        drop_from_index(source)
+        add_to_index(target)
 
     def undo():
         if source.exists():
@@ -869,15 +874,17 @@ def zip_file(ctx, command, match):
     if not ctx.confirm(f"Zip {source.name} into {archive.name}?"):
         actions.note(f"Didn't zip {source} (you said no)")
         return "Okay, I didn't zip it."
-    if entry.is_dir:
-        made = shutil.make_archive(str(archive.with_suffix("")), "zip", root_dir=str(source.parent), base_dir=source.name)
-    else:
-        import zipfile
+    with turns.finish(f"{archive.name} ban gayi thi", f"{archive.name} had already been made"):
+        if entry.is_dir:
+            made = shutil.make_archive(str(archive.with_suffix("")), "zip", root_dir=str(source.parent),
+                                       base_dir=source.name)
+        else:
+            import zipfile
 
-        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
-            out.write(source, source.name)
-        made = str(archive)
-    add_to_index(made)
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
+                out.write(source, source.name)
+            made = str(archive)
+        add_to_index(made)
 
     def undo():
         trash(made)
@@ -904,8 +911,10 @@ def delete_file(ctx, command, match):
     if not ctx.confirm(f"Move the {kind} {path.name} from {path.parent.name} to the Recycle Bin?"):
         actions.note(f"Didn't delete {path} (you said no)")
         return "Okay, I didn't delete it."
-    trash(path)
-    drop_from_index(path)
+    with turns.finish(f"{path.name} Recycle Bin mein chali gayi thi",
+                      f"{path.name} had already gone to the Recycle Bin"):
+        trash(path)
+        drop_from_index(path)
 
     def undo():
         restore_from_bin(path)
